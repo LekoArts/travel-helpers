@@ -7,6 +7,8 @@
 	"scripts": {
 		"dev": "vite dev",
 		"build": "vite build",
+		"mastra:dev": "mastra dev",
+		"mastra:build": "mastra build",
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
@@ -17,7 +19,13 @@
 		"lint:fix": "eslint --fix"
 	},
 	"dependencies": {
-		"mode-watcher": "^1.1.0"
+		"@mastra/core": "1.0.0-beta.5",
+		"@mastra/libsql": "1.0.0-beta.2",
+		"@mastra/loggers": "1.0.0-beta.1",
+		"@mastra/memory": "1.0.0-beta.2",
+		"@mastra/observability": "1.0.0-beta.1",
+		"mode-watcher": "^1.1.0",
+		"zod": "^4.1.13"
 	},
 	"devDependencies": {
 		"@antfu/eslint-config": "^6.2.0",
@@ -32,6 +40,7 @@
 		"eslint": "^9.38.0",
 		"eslint-plugin-format": "^1.0.2",
 		"eslint-plugin-svelte": "^3.13.0",
+		"mastra": "1.0.0-beta.4",
 		"svelte": "^5.43.8",
 		"svelte-check": "^4.3.4",
 		"svelte-eslint-parser": "^1.4.0",
