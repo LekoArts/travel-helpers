@@ -1,0 +1,41 @@
+## Reisevorbereitungen
+
+- Reisezeitraum
+  - Lokale Feiertage zuhause checken um nach Brückentagen zu suchen. Evtl. Reisezeit anpassen
+- Flüge
+  - Abflugort / Ankunftsort
+  - Direktflug oder mit Zwischenstopp?
+  - Flugzeiten
+  - Preis in Economy
+- Checken ob im Reisezeitraum lokale Feiertage stattfinden
+- Typisches Wetter für den Reisezeitraum
+- Reisemodalitäten
+  - Währung und Wechselkurse. 10€ in lokale Währung
+  - Visa / Einreisebestimmungen
+  - Impfungen / Gesundheitshinweise
+  - Bargeld nötig? Wenn ja, wie bekommt man Bargeld und wie viel für wie lange?
+- Öffentliche Verkehrsmittel
+  - Welche gibt es?
+  - Wo tickets kaufen? Wie? App, Papier, Automat?
+  - Preise
+  - Railpass oder ähnliche Pässe?
+- Apps
+  - Navigation
+  - Öffis
+  - Kann ich Google Maps benutzen und ist es nützlich?
+- Aktivitäten
+  - Beliebteste 20 Sehenswürdigkeiten
+  - Empfehlungen auf Reddit
+  - Museen
+  - Aussichtspunkte
+  - Parks / Natur
+  - Lokale Events im Reisezeitraum
+  - Traditionelle Orte / Viertel /
+- Essen & Trinken
+  - Typische Gerichte
+  - Lokale Spezialitäten zum Mitnehmen
+- Fotografie
+  - Fotospots
+  - Empfehlungen auf Reddit
+  - Fotospots für Natur
+  - Regeln für Fotografie
