@@ -35,5 +35,19 @@ Do not include any explanations or additional text outside the JSON structure.`,
 		germanHolidaysTool,
 		globalHolidaysTool,
 	},
-	memory: new Memory(),
+	memory: new Memory({
+		options: {
+			workingMemory: {
+				enabled: true,
+				scope: 'thread',
+				template: `# Trip Details
+- **Current Location**:
+- **Destination**:
+- **Start Date**:
+- **End Date**:
+- **Additional Context**:
+`,
+			},
+		},
+	}),
 })

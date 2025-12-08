@@ -1,6 +1,6 @@
-import type { CountryCode } from '$lib/utils/country-list'
-import type { GlobalHoliday } from '$lib/utils/holidays'
-import { CountryCodeSchema } from '$lib/utils/country-list'
+import type { CountryCode } from '$lib/mastra/country-list'
+import type { GlobalHoliday } from '$lib/mastra/holidays'
+import { CountryCodeSchema } from '$lib/mastra/country-list'
 import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
 

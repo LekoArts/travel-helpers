@@ -1,5 +1,5 @@
-import type { GermanHoliday } from '$lib/utils/holidays'
-import { GermanStateCodeSchema, getLocalGermanHolidays } from '$lib/utils/holidays'
+import type { GermanHoliday } from '$lib/mastra/holidays'
+import { GermanStateCodeSchema, getLocalGermanHolidays } from '$lib/mastra/holidays'
 import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
 

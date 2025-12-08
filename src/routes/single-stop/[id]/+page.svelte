@@ -12,11 +12,7 @@
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down'
 	import { createSingleTrip } from './data.remote'
 
-	const items = [
-		{ title: 'Trip to Paris', url: '/trips/paris' },
-		{ title: 'Business Trip to NYC', url: '/trips/nyc' },
-		{ title: 'Family Vacation to Hawaii', url: '/trips/hawaii' },
-	]
+	const { data } = $props()
 
 	const start = today(getLocalTimeZone())
 	const end = start.add({ days: 7 })
@@ -57,7 +53,7 @@
 	})
 </script>
 
-<AppSidebar {items} />
+<AppSidebar items={data.items} />
 <Sidebar.Inset>
 	<h1 class='sr-only'>Title</h1>
 	<Field.Set>
@@ -65,6 +61,7 @@
 		<Field.Description>Select your travel dates and locations</Field.Description>
 
 		<form {...createSingleTrip} oninput={() => createSingleTrip.validate()}>
+			<input type='hidden' name='threadId' value={data.threadId} />
 			<Field.Group class='grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4'>
 				<Field.Field orientation='vertical'>
 					<Field.Label for='current'>Current location</Field.Label>

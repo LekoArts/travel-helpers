@@ -1,4 +1,5 @@
 import { form, query } from '$app/server'
+import { RESOURCE_ID } from '$lib/constants'
 import { mastra } from '$mastra'
 import { invalid } from '@sveltejs/kit'
 import * as v from 'valibot'
@@ -22,6 +23,7 @@ export const getHolidaysAgent = query(HolidaysAgentSchema, async ({ current, tar
 })
 
 const SingleTripSchema = v.object({
+	threadId: v.pipe(v.string(), v.nonEmpty('Thread ID is required')),
 	current: v.pipe(v.string(), v.nonEmpty('Current location is required')),
 	target: v.pipe(v.string(), v.nonEmpty('Target location is required')),
 	startDate: v.pipe(
@@ -45,10 +47,35 @@ export const createSingleTrip = form(SingleTripSchema, async (data) => {
 		invalid('End date must be after start date')
 	}
 
+	const memory = await holidaysAgent.getMemory()
+
+	const thread = await memory?.getThreadById({ threadId: data.threadId })
+
+	if (!thread) {
+		await memory?.createThread({
+			threadId: data.threadId,
+			resourceId: RESOURCE_ID,
+			title: data.target,
+			metadata: {
+				current: data.current,
+				target: data.target,
+				startDate: data.startDate,
+				endDate: data.endDate,
+				context: data.context,
+			},
+		})
+	}
+
 	const dateRange = `${data.startDate} to ${data.endDate}`
-	const result = await holidaysAgent.generate([
-		`Current location: ${data.current}, Target location: ${data.target}, Date range: ${dateRange}`,
-	])
+	const result = await holidaysAgent.generate(
+		`Current location: ${data.current}, Target location: ${data.target}, Date range: ${dateRange}${data.context ? `, Additional context: ${data.context}` : ''}`,
+		{
+			memory: {
+				thread: data.threadId,
+				resource: RESOURCE_ID,
+			},
+		},
+	)
 
 	return {
 		success: true,
