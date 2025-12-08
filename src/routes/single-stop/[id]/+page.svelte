@@ -12,6 +12,7 @@
 	import { deleteMemoryThread } from '$lib/mastra/apis'
 	import { getLocalTimeZone, parseDate, today } from '@internationalized/date'
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down'
+	import { untrack } from 'svelte'
 	import { createSingleTrip as createSingleTripBase } from './data.remote'
 
 	const { data } = $props()
@@ -50,82 +51,77 @@
 	})
 
 	// Prefill form with thread metadata when navigating to existing thread
+	// This effect only runs when threadId or metadata changes
 	$effect(() => {
-		if (data.threadData?.metadata) {
-			const metadata = data.threadData.metadata as {
-				current?: string
-				target?: string
-				startDate?: string
-				endDate?: string
-				context?: string
-			}
+		// Track only threadId and metadata changes
+		const threadId = data.threadId
+		const metadata = data.threadData?.metadata as {
+			current?: string
+			target?: string
+			startDate?: string
+			endDate?: string
+			context?: string
+		} | undefined
 
-			// Set form fields from metadata
-			createSingleTrip.fields.set({
-				current: metadata.current || '',
-				target: metadata.target || '',
-				startDate: metadata.startDate || start.toString(),
-				endDate: metadata.endDate || end.toString(),
-				context: metadata.context || '',
-			})
+		// Use untrack to set form and calendar without triggering other effects
+		untrack(() => {
+			if (metadata) {
+				// Set form fields from metadata
+				createSingleTrip.fields.set({
+					threadId,
+					current: metadata.current || '',
+					target: metadata.target || '',
+					startDate: metadata.startDate || start.toString(),
+					endDate: metadata.endDate || end.toString(),
+					context: metadata.context || '',
+				})
 
-			// Set calendar value from metadata dates
-			if (metadata.startDate && metadata.endDate) {
-				try {
-					calendarValue = {
-						start: parseDate(metadata.startDate),
-						end: parseDate(metadata.endDate),
+				// Set calendar value from metadata dates
+				if (metadata.startDate && metadata.endDate) {
+					try {
+						calendarValue = {
+							start: parseDate(metadata.startDate),
+							end: parseDate(metadata.endDate),
+						}
+					}
+					catch (e) {
+						console.error('Failed to parse dates from metadata:', e)
 					}
 				}
-				catch (e) {
-					console.error('Failed to parse dates from metadata:', e)
-				}
 			}
-		}
-		else {
-			// Reset to defaults for new thread
-			createSingleTrip.fields.set({
-				current: '',
-				target: '',
-				startDate: start.toString(),
-				endDate: end.toString(),
-				context: '',
-			})
+			else {
+				// Reset to defaults for new thread
+				createSingleTrip.fields.set({
+					threadId,
+					current: '',
+					target: '',
+					startDate: start.toString(),
+					endDate: end.toString(),
+					context: '',
+				})
 
-			calendarValue = {
-				start,
-				end,
-			}
-		}
-	})
-
-	// Sync calendar value to form fields whenever it changes
-	$effect(() => {
-		if (calendarValue?.start && calendarValue?.end) {
-			const startStr = calendarValue.start.toString()
-			const endStr = calendarValue.end.toString()
-
-			createSingleTrip.fields.startDate.set(startStr)
-			createSingleTrip.fields.endDate.set(endStr)
-		}
-	})
-
-	// Sync form fields back to calendar when form is populated (e.g., after validation error)
-	$effect(() => {
-		const startValue = createSingleTrip.fields.startDate.value()
-		const endValue = createSingleTrip.fields.endDate.value()
-
-		if (startValue && endValue) {
-			try {
 				calendarValue = {
-					start: parseDate(startValue),
-					end: parseDate(endValue),
+					start,
+					end,
 				}
 			}
-			catch (e) {
-				// Invalid date format, keep current calendar value
-				console.error('Failed to parse dates:', e)
-			}
+		})
+	})
+
+	// Sync calendar value to form fields whenever calendar changes (user interaction)
+	$effect(() => {
+		// Only react to calendarValue changes
+		const currentCalendar = calendarValue
+		
+		if (currentCalendar?.start && currentCalendar?.end) {
+			const startStr = currentCalendar.start.toString()
+			const endStr = currentCalendar.end.toString()
+
+			// Use untrack to avoid triggering the form → calendar sync effect
+			untrack(() => {
+				createSingleTrip.fields.startDate.set(startStr)
+				createSingleTrip.fields.endDate.set(endStr)
+			})
 		}
 	})
 </script>
@@ -171,7 +167,7 @@
 							{#snippet child({ props })}
 								<Button {...props} variant='outline' class='w-56 justify-between font-normal'>
 									{calendarValue?.start && calendarValue?.end
-										? `${calendarValue.start.toDate(getLocalTimeZone()).toLocaleDateString()} - ${calendarValue.end.toDate(getLocalTimeZone()).toLocaleDateString()}`
+										? `${calendarValue.start.toDate(getLocalTimeZone()).toLocaleDateString('en-GB')} - ${calendarValue.end.toDate(getLocalTimeZone()).toLocaleDateString('en-GB')}`
 										: 'Select date'}
 									<ChevronDownIcon />
 								</Button>
