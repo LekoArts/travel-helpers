@@ -1,5 +1,5 @@
 <script lang='ts'>
-	import Button, { buttonVariants } from '$lib/components/ui/button/button.svelte'
+	import { buttonVariants } from '$lib/components/ui/button/button.svelte'
 	import * as Sidebar from '$lib/components/ui/sidebar'
 	import PlusIcon from '@lucide/svelte/icons/plus'
 

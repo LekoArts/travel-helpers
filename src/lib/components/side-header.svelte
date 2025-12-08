@@ -1,6 +1,7 @@
 <script lang='ts'>
 	import { page } from '$app/state'
 	import { buttonVariants } from '$lib/components/ui/button'
+	import * as Sidebar from '$lib/components/ui/sidebar'
 	import { getFirstURLSegment } from '$lib/utils'
 
 	const NAVIGATION = [
@@ -33,4 +34,5 @@
 			</ul>
 		</nav>
 	</div>
+	<Sidebar.Trigger class='mr-2 block md:hidden' />
 </header>
