@@ -1,5 +1,5 @@
 import { form, query } from '$app/server'
-import { RESOURCE_ID } from '$lib/constants'
+import { PUBLIC_RESOURCE_ID } from '$env/static/public'
 import { mastra } from '$mastra'
 import { invalid } from '@sveltejs/kit'
 import * as v from 'valibot'
@@ -54,7 +54,7 @@ export const createSingleTrip = form(SingleTripSchema, async (data) => {
 	if (!thread) {
 		await memory?.createThread({
 			threadId: data.threadId,
-			resourceId: RESOURCE_ID,
+			resourceId: PUBLIC_RESOURCE_ID,
 			title: data.target,
 			metadata: {
 				current: data.current,
@@ -72,7 +72,7 @@ export const createSingleTrip = form(SingleTripSchema, async (data) => {
 		{
 			memory: {
 				thread: data.threadId,
-				resource: RESOURCE_ID,
+				resource: PUBLIC_RESOURCE_ID,
 			},
 		},
 	)

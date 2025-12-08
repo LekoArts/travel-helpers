@@ -1,4 +1,5 @@
 <script lang='ts'>
+	import { goto, invalidateAll } from '$app/navigation'
 	import AppSidebar from '$lib/components/app-sidebar.svelte'
 	import { Button } from '$lib/components/ui/button'
 	import * as Field from '$lib/components/ui/field'
@@ -8,11 +9,34 @@
 	import * as Sidebar from '$lib/components/ui/sidebar'
 	import { Spinner } from '$lib/components/ui/spinner'
 	import { Textarea } from '$lib/components/ui/textarea'
+	import { deleteMemoryThread } from '$lib/mastra/apis'
 	import { getLocalTimeZone, parseDate, today } from '@internationalized/date'
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down'
 	import { createSingleTrip } from './data.remote'
 
 	const { data } = $props()
+
+	async function handleDeleteTrip(threadId: string) {
+		if (!confirm('Are you sure you want to delete this trip?')) {
+			return
+		}
+
+		try {
+			await deleteMemoryThread(threadId, 'holidays-agent')
+
+			// Invalidate all data to refresh the sidebar
+			await invalidateAll()
+
+			// If we deleted the currently viewed trip, redirect to new
+			if (data.threadId === threadId) {
+				await goto('/single-stop/new')
+			}
+		}
+		catch (error) {
+			console.error('Failed to delete trip:', error)
+			alert('Failed to delete trip. Please try again.')
+		}
+	}
 
 	const start = today(getLocalTimeZone())
 	const end = start.add({ days: 7 })
@@ -53,7 +77,7 @@
 	})
 </script>
 
-<AppSidebar items={data.items} />
+<AppSidebar items={data.items} onDelete={handleDeleteTrip} />
 <Sidebar.Inset>
 	<h1 class='sr-only'>Title</h1>
 	<Field.Set>

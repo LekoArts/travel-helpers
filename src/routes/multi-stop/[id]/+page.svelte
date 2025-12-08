@@ -3,7 +3,7 @@
 	import * as Sidebar from '$lib/components/ui/sidebar'
 
 	const items = [
-		{ title: 'Trip to Paris', url: '/trips/paris' },
+		{ id: 'paris', title: 'Trip to Paris', url: '/trips/paris' },
 	]
 </script>
 
