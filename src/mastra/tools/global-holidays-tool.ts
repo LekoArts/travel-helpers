@@ -6,9 +6,10 @@ import { z } from 'zod'
 
 export const globalHolidaysTool = createTool({
 	id: 'global-holidays-tool',
-	description: 'A tool to get global public holidays of a country (current year).',
+	description: 'A tool to get global public holidays of a country',
 	inputSchema: z.object({
 		countryCode: CountryCodeSchema,
+		year: z.number(),
 	}),
 	outputSchema: z.discriminatedUnion('status', [
 		z.object({
@@ -26,9 +27,9 @@ export const globalHolidaysTool = createTool({
 	]),
 	execute: async (inputData) => {
 		try {
-			const { countryCode } = inputData
+			const { countryCode, year } = inputData
 
-			const holidays = await getHolidays(countryCode)
+			const holidays = await getHolidays(countryCode, year)
 
 			return {
 				status: 'success' as const,
@@ -48,9 +49,8 @@ export const globalHolidaysTool = createTool({
 	},
 })
 
-async function getHolidays(countryCode: CountryCode): Promise<GlobalHoliday[]> {
-	const currentYear = new Date().getFullYear()
-	const res = await fetch(`https://date.nager.at/api/v3/PublicHolidays/${currentYear}/${countryCode}`)
+async function getHolidays(countryCode: CountryCode, year: number): Promise<GlobalHoliday[]> {
+	const res = await fetch(`https://date.nager.at/api/v3/PublicHolidays/${year}/${countryCode}`)
 
 	if (!res.ok) {
 		throw new Error('Failed to fetch global holidays')

@@ -5,7 +5,7 @@ import { z } from 'zod'
 
 export const germanHolidaysTool = createTool({
 	id: 'german-holidays-tool',
-	description: 'A tool to get public holidays in Germany for a specific state (current year).',
+	description: 'A tool to get public holidays in Germany for a specific state (current year + 2 years in future)',
 	inputSchema: z.object({
 		state: GermanStateCodeSchema,
 	}),

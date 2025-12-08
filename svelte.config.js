@@ -9,6 +9,9 @@ const config = {
 		experimental: {
 			remoteFunctions: true,
 		},
+		alias: {
+			$mastra: 'src/mastra',
+		},
 	},
 	compilerOptions: {
 		experimental: {

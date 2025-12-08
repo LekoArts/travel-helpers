@@ -8,6 +8,14 @@
 				"-y",
 				"@sveltejs/mcp"
 			]
+		},
+		"mastra": {
+			"type": "local",
+			"command": [
+				"npx",
+				"-y",
+				"@mastra/mcp-docs-server@beta"
+			]
 		}
 	}
 }

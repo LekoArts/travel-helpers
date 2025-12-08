@@ -13,7 +13,10 @@
   - Währung und Wechselkurse. 10€ in lokale Währung
   - Visa / Einreisebestimmungen
   - Impfungen / Gesundheitshinweise
+  - Führerschein (internationaler falls erforderlich)
   - Bargeld nötig? Wenn ja, wie bekommt man Bargeld und wie viel für wie lange?
+  - Zeitzonenunterschiede
+  - Steckertypen und Spannung
 - Öffentliche Verkehrsmittel
   - Welche gibt es?
   - Wo tickets kaufen? Wie? App, Papier, Automat?
@@ -30,7 +33,9 @@
   - Aussichtspunkte
   - Parks / Natur
   - Lokale Events im Reisezeitraum
-  - Traditionelle Orte / Viertel /
+  - Traditionelle Orte / Viertel
+  - Öffnungszeiten von Touristenattraktionen und Ticketbuchungen
+  - Tagesausflugsmöglichkeiten
 - Essen & Trinken
   - Typische Gerichte
   - Lokale Spezialitäten zum Mitnehmen

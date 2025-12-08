@@ -1,23 +1,22 @@
 <script lang='ts'>
-	import Button from '$lib/components/ui/button/button.svelte'
+	import Button, { buttonVariants } from '$lib/components/ui/button/button.svelte'
 	import * as Sidebar from '$lib/components/ui/sidebar'
 	import PlusIcon from '@lucide/svelte/icons/plus'
 
-	// Menu items.
-	const items = [
-		{
-			title: 'Home',
-			url: '#',
-		},
-	]
+	type Item = {
+		title: string
+		url: string
+	}
+
+	const { items = [] as Item[] } = $props()
 </script>
 
-<Sidebar.Root variant='inset'>
+<Sidebar.Root class='top-(--header-height) h-[calc(100svh-var(--header-height))]!' variant='inset'>
 	<Sidebar.Header>
 		<Sidebar.Menu class='mt-1'>
-			<Button>
+			<a href='new' class={buttonVariants({ variant: 'default' })}>
 				<PlusIcon /> New
-			</Button>
+			</a>
 		</Sidebar.Menu>
 	</Sidebar.Header>
 	<Sidebar.Content>
