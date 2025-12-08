@@ -18,8 +18,27 @@ export async function load({ params }: { params: { id: string } }) {
 		url: `/single-stop/${thread.id}`,
 	})) || []
 
+	// Load existing thread data if not creating new
+	let threadData = null
+	if (params.id !== 'new') {
+		const thread = await memory?.getThreadById({ threadId: params.id })
+		if (thread) {
+			const { messages } = await memory?.recall({
+				threadId: params.id,
+				resourceId: PUBLIC_RESOURCE_ID,
+				perPage: false, // Fetch all messages
+			}) || { messages: [] }
+
+			threadData = {
+				metadata: thread.metadata,
+				messages,
+			}
+		}
+	}
+
 	return {
 		threadId: params.id,
 		items,
+		threadData,
 	}
 }

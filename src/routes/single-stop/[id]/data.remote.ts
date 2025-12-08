@@ -1,5 +1,6 @@
 import { form, query } from '$app/server'
 import { PUBLIC_RESOURCE_ID } from '$env/static/public'
+import { updateMemoryThread } from '$lib/mastra/apis'
 import { mastra } from '$mastra'
 import { invalid } from '@sveltejs/kit'
 import * as v from 'valibot'
@@ -48,21 +49,30 @@ export const createSingleTrip = form(SingleTripSchema, async (data) => {
 	}
 
 	const memory = await holidaysAgent.getMemory()
-
 	const thread = await memory?.getThreadById({ threadId: data.threadId })
 
+	const threadMetadata = {
+		current: data.current,
+		target: data.target,
+		startDate: data.startDate,
+		endDate: data.endDate,
+		context: data.context,
+	}
+
 	if (!thread) {
+		// Create new thread with metadata
 		await memory?.createThread({
 			threadId: data.threadId,
 			resourceId: PUBLIC_RESOURCE_ID,
 			title: data.target,
-			metadata: {
-				current: data.current,
-				target: data.target,
-				startDate: data.startDate,
-				endDate: data.endDate,
-				context: data.context,
-			},
+			metadata: threadMetadata,
+		})
+	}
+	else {
+		// Update existing thread metadata
+		await updateMemoryThread(data.threadId, 'holidays-agent', {
+			title: data.target,
+			metadata: threadMetadata,
 		})
 	}
 

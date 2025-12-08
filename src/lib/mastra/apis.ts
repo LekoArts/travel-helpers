@@ -28,3 +28,11 @@ async function fetchWrapper(method: 'GET' | 'PATCH' | 'DELETE', url: string, bod
 export async function deleteMemoryThread(threadId: string, agentId: string) {
 	return fetchWrapper('DELETE', `/api/memory/threads/${threadId}?agentId=${agentId}`)
 }
+
+export async function updateMemoryThread(
+	threadId: string,
+	agentId: string,
+	data: { title?: string; metadata?: Record<string, unknown>; resourceId?: string },
+) {
+	return fetchWrapper('PATCH', `/api/memory/threads/${threadId}?agentId=${agentId}`, data)
+}

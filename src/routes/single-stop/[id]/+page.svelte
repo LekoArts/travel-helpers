@@ -49,6 +49,56 @@
 		end,
 	})
 
+	// Prefill form with thread metadata when navigating to existing thread
+	$effect(() => {
+		if (data.threadData?.metadata) {
+			const metadata = data.threadData.metadata as {
+				current?: string
+				target?: string
+				startDate?: string
+				endDate?: string
+				context?: string
+			}
+
+			// Set form fields from metadata
+			createSingleTrip.fields.set({
+				current: metadata.current || '',
+				target: metadata.target || '',
+				startDate: metadata.startDate || start.toString(),
+				endDate: metadata.endDate || end.toString(),
+				context: metadata.context || '',
+			})
+
+			// Set calendar value from metadata dates
+			if (metadata.startDate && metadata.endDate) {
+				try {
+					calendarValue = {
+						start: parseDate(metadata.startDate),
+						end: parseDate(metadata.endDate),
+					}
+				}
+				catch (e) {
+					console.error('Failed to parse dates from metadata:', e)
+				}
+			}
+		}
+		else {
+			// Reset to defaults for new thread
+			createSingleTrip.fields.set({
+				current: '',
+				target: '',
+				startDate: start.toString(),
+				endDate: end.toString(),
+				context: '',
+			})
+
+			calendarValue = {
+				start,
+				end,
+			}
+		}
+	})
+
 	// Sync calendar value to form fields whenever it changes
 	$effect(() => {
 		if (calendarValue?.start && calendarValue?.end) {
@@ -167,5 +217,17 @@
 				</div>
 			{/if}
 		</form>
+
+		{#if data.threadData?.messages && data.threadData.messages.length > 0}
+			<div class='mt-8'>
+				<h2 class='text-xl font-semibold mb-4'>Conversation History</h2>
+				{#each data.threadData.messages as message}
+					<div class='mb-4 rounded-lg border p-4' class:bg-blue-500={message.role === 'user'} class:bg-green-500={message.role === 'assistant'}>
+						<div class='font-semibold text-sm mb-1 capitalize'>{message.role}</div>
+						<div class='text-sm whitespace-pre-wrap'>{message.content.content}</div>
+					</div>
+				{/each}
+			</div>
+		{/if}
 	</Field.Set>
 </Sidebar.Inset>
