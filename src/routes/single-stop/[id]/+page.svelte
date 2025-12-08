@@ -12,9 +12,12 @@
 	import { deleteMemoryThread } from '$lib/mastra/apis'
 	import { getLocalTimeZone, parseDate, today } from '@internationalized/date'
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down'
-	import { createSingleTrip } from './data.remote'
+	import { createSingleTrip as createSingleTripBase } from './data.remote'
 
 	const { data } = $props()
+
+	// Create an isolated form instance for this thread
+	const createSingleTrip = $derived(createSingleTripBase.for(data.threadId))
 
 	async function handleDeleteTrip(threadId: string) {
 		if (!confirm('Are you sure you want to delete this trip?')) {

@@ -1,3 +1,4 @@
+/* eslint-disable node/prefer-global/process */
 import { holidaysAgent } from '$mastra/agents/holidays-agent'
 import { Mastra } from '@mastra/core/mastra'
 import { LibSQLStore } from '@mastra/libsql'
@@ -11,8 +12,7 @@ export const mastra = new Mastra({
 	},
 	storage: new LibSQLStore({
 		id: 'mastra-storage',
-		// stores observability, scores, ... into memory storage, if it needs to persist, change to file:../mastra.db
-		url: 'file:../../mastra.db',
+		url: process.env.MASTRA_DB_URL || 'file:./mastra.db',
 	}),
 	logger: new PinoLogger({
 		name: 'Mastra',
