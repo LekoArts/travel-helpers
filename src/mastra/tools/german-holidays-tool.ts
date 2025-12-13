@@ -1,5 +1,5 @@
-import type { GermanHoliday } from '$lib/mastra/holidays'
-import { GermanStateCodeSchema, getLocalGermanHolidays } from '$lib/mastra/holidays'
+import { getGermanHolidays } from '$lib/mastra/apis'
+import { filterLocalGermanHolidays, GermanStateCodeSchema } from '$lib/mastra/holidays'
 import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
 
@@ -27,8 +27,8 @@ export const germanHolidaysTool = createTool({
 		try {
 			const { state } = inputData
 
-			const holidays = await getHolidays()
-			const localHolidays = getLocalGermanHolidays(holidays, state)
+			const holidays = await getGermanHolidays()
+			const localHolidays = filterLocalGermanHolidays(holidays, state)
 
 			return {
 				status: 'success' as const,
@@ -47,19 +47,3 @@ export const germanHolidaysTool = createTool({
 		}
 	},
 })
-
-async function getHolidays(): Promise<GermanHoliday[]> {
-	const res = await fetch('https://get.api-feiertage.de/')
-
-	if (!res.ok) {
-		throw new Error('Failed to fetch German holidays')
-	}
-
-	const data = await res.json() as { status: string, feiertage: GermanHoliday[] }
-
-	if (data.status !== 'success') {
-		throw new Error('Failed to fetch German holidays')
-	}
-
-	return data.feiertage
-}

@@ -1,13 +1,11 @@
 ## Reisevorbereitungen
 
-- Reisezeitraum
-  - Lokale Feiertage zuhause checken um nach Brückentagen zu suchen. Evtl. Reisezeit anpassen
 - Flüge
   - Abflugort / Ankunftsort
   - Direktflug oder mit Zwischenstopp?
   - Flugzeiten
   - Preis in Economy
-- Checken ob im Reisezeitraum lokale Feiertage stattfinden
+  - Sind andere Routen günstiger?
 - Typisches Wetter für den Reisezeitraum
 - Reisemodalitäten
   - Währung und Wechselkurse. 10€ in lokale Währung
@@ -44,3 +42,32 @@
   - Empfehlungen auf Reddit
   - Fotospots für Natur
   - Regeln für Fotografie
+
+- Einreise & Dokumente
+  - Pass: Restgültigkeit ≥ 6 Monate, genug freie Seiten, digitale Kopien offline
+  - Einreise pro Land: visafrei vs. eVisa/ETA/Visum + benötigte Unterlagen (Foto, Adresse, Ausreise)
+  - Onward-/Return-Ticket: Nachweis der Ausreise (Airline/Immigration)
+  - China: Hotel/Airbnb → Ausländer-Check + ggf. Polizeiregistrierung
+  - Zoll/Einfuhr: Powerbank-Regeln (Wh/Anzahl), Drohne, Medikamente (BTM/ADHS/Schlafmittel), Vapes prüfen
+- Gesundheit & Risiken
+  - Saison: Taifun (JP/TW), Smog/AQI (CN), Regen/Feuchte → Puffer & Plan B
+  - Mückenrisiko: Dengue (v. a. TW saisonal) → Schutzstrategie
+  - Versicherung: ambulant/stationär, Rücktransport, Selbstbeteiligung; Verkehr/roller explizit abgedeckt?
+- Geld & Bezahlen
+  - China: Alipay/WeChat Pay Setup vor Abreise testen + Backup-Karte
+  - Cash-Fallback: kleine Scheine, wo wechseln/abheben, ATM-Gebühren & Limits
+  - DCC vermeiden (immer in lokaler Währung abrechnen)
+- Internet & Apps
+  - SIM/eSIM je Land: Abdeckung, Hotspot erlaubt?, ID-Registrierung
+  - China: VPN vor Abreise einrichten + Alternative zu Google (Maps/Translate/Messenger)
+  - Offline: Karten + Übersetzung offline, Hoteladresse in Landesschrift als Screenshot
+- Transport (Städte + Intercity)
+  - Bahn/HSR: Buchungsplattformen + Reservierungspflicht/Peak-Zeiten prüfen (Shinkansen/KTX/HSR/CN Rail)
+  - ÖPNV-Karten: Suica/PASMO (JP), T-money (KR), EasyCard (TW) + Aufladen/Apps
+  - „Last train“ Zeiten, Nachtverkehr/Taxi-Optionen
+- Unterkunft
+  - China: „Foreigner friendly“ vorab verifizieren
+  - Check-in Regeln/Zeiten, Gepäckaufbewahrung, Waschmöglichkeiten (Laundry)
+- Notfall & Backup
+  - Notrufnummern + nächste Botschaft/Konsulat je Land offline speichern
+  - 2FA/Banking: Recovery-Codes offline, 2. Karte + Cash-Reserve, 2. Datenoption (eSIM + physische SIM)

@@ -16,7 +16,7 @@
 	]
 </script>
 
-<header class='bg-background sticky top-0 z-50 flex w-full items-center border-b'>
+<header class='bg-background fixed top-0 z-50 flex w-full items-center border-b'>
 	<div class='h-(--header-height) flex w-full items-center gap-2 px-4'>
 		<nav aria-label='Primary Navigation'>
 			<ul class='flex flex-row gap-2'>

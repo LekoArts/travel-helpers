@@ -13,9 +13,9 @@ export interface GlobalHoliday {
 }
 
 /**
- * Get the "global" (non-regional) holidays from the https://date.nager.at/API response
+ * Filter the "global" (non-regional) holidays from the https://date.nager.at/API response
  */
-export function getGlobalHolidays(holidays: GlobalHoliday[]): GlobalHoliday[] {
+export function filterGlobalHolidays(holidays: GlobalHoliday[]): GlobalHoliday[] {
 	return holidays.filter(holiday => holiday.global)
 }
 
@@ -90,8 +90,8 @@ export const GermanHolidaySchema = z.object({
 export type GermanHoliday = z.infer<typeof GermanHolidaySchema>
 
 /**
- * Get the local holidays that are celebrated in a specific state in Germany (including nationwide holidays)
+ * Filter the local holidays that are celebrated in a specific state in Germany (including nationwide holidays)
  */
-export function getLocalGermanHolidays(holidays: GermanHoliday[], state: GermanStateCodes): GermanHoliday[] {
+export function filterLocalGermanHolidays(holidays: GermanHoliday[], state: GermanStateCodes): GermanHoliday[] {
 	return holidays.filter(holiday => holiday.all_states === '1' || holiday[state] === '1')
 }

@@ -1,9 +1,9 @@
 import { form, query } from '$app/server'
-import { PUBLIC_RESOURCE_ID } from '$env/static/public'
 import { updateMemoryThread } from '$lib/mastra/apis'
 import { mastra } from '$mastra'
 import { invalid } from '@sveltejs/kit'
 import * as v from 'valibot'
+import { SINGLE_STOP_RESOURCE_ID } from './constants'
 
 const holidaysAgent = mastra.getAgentById('holidays-agent')
 
@@ -63,7 +63,7 @@ export const createSingleTrip = form(SingleTripSchema, async (data) => {
 		// Create new thread with metadata
 		await memory?.createThread({
 			threadId: data.threadId,
-			resourceId: PUBLIC_RESOURCE_ID,
+			resourceId: SINGLE_STOP_RESOURCE_ID,
 			title: data.target,
 			metadata: threadMetadata,
 		})
@@ -82,7 +82,7 @@ export const createSingleTrip = form(SingleTripSchema, async (data) => {
 		{
 			memory: {
 				thread: data.threadId,
-				resource: PUBLIC_RESOURCE_ID,
+				resource: SINGLE_STOP_RESOURCE_ID,
 			},
 		},
 	)

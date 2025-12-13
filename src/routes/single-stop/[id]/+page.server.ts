@@ -1,12 +1,12 @@
-import { PUBLIC_RESOURCE_ID } from '$env/static/public'
 import { mastra } from '$mastra'
+import { SINGLE_STOP_RESOURCE_ID } from './constants'
 
 export async function load({ params }: { params: { id: string } }) {
 	const holidaysAgent = mastra.getAgentById('holidays-agent')
 	const memory = await holidaysAgent.getMemory()
 
 	const result = await memory?.listThreadsByResourceId({
-		resourceId: PUBLIC_RESOURCE_ID,
+		resourceId: SINGLE_STOP_RESOURCE_ID,
 		page: 0,
 		perPage: 100,
 		orderBy: { field: 'updatedAt', direction: 'DESC' },
@@ -25,7 +25,7 @@ export async function load({ params }: { params: { id: string } }) {
 		if (thread) {
 			const { messages } = await memory?.recall({
 				threadId: params.id,
-				resourceId: PUBLIC_RESOURCE_ID,
+				resourceId: SINGLE_STOP_RESOURCE_ID,
 				perPage: false, // Fetch all messages
 			}) || { messages: [] }
 

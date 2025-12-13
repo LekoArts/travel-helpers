@@ -1,5 +1,5 @@
 <script lang='ts'>
-	import { Button, buttonVariants } from '$lib/components/ui/button'
+	import { buttonVariants } from '$lib/components/ui/button'
 	import * as Sidebar from '$lib/components/ui/sidebar'
 	import PlusIcon from '@lucide/svelte/icons/plus'
 	import XIcon from '@lucide/svelte/icons/x'
@@ -30,21 +30,18 @@
 						<Sidebar.MenuItem>
 							<Sidebar.MenuButton>
 								{#snippet child({ props })}
-									<a href={item.url} {...props} class='flex-1'>
-										<span>{item.title}</span>
+									<a href={item.url} {...props}>
+										{item.title}
 									</a>
 								{/snippet}
 							</Sidebar.MenuButton>
 							{#if onDelete}
-								<Button
-									variant='ghost'
-									size='icon'
-									class='h-8 w-8'
+								<Sidebar.MenuAction
 									onclick={() => onDelete(item.id)}
 								>
-									<XIcon class='h-4 w-4' />
+									<XIcon class='hover:cursor-pointer ' />
 									<span class='sr-only'>Delete trip</span>
-								</Button>
+								</Sidebar.MenuAction>
 							{/if}
 						</Sidebar.MenuItem>
 					{/each}
