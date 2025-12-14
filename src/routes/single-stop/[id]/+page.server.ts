@@ -1,3 +1,5 @@
+import { geocodeLocation } from '$lib/mastra/geocoding'
+import { getWeatherInsights } from '$lib/mastra/weather'
 import { mastra } from '$mastra'
 import { SINGLE_STOP_RESOURCE_ID } from './constants'
 
@@ -20,6 +22,8 @@ export async function load({ params }: { params: { id: string } }) {
 
 	// Load existing thread data if not creating new
 	let threadData = null
+	let weatherInsights = null
+
 	if (params.id !== 'new') {
 		const thread = await memory?.getThreadById({ threadId: params.id })
 		if (thread) {
@@ -33,6 +37,31 @@ export async function load({ params }: { params: { id: string } }) {
 				metadata: thread.metadata,
 				messages,
 			}
+
+			// Fetch weather insights if we have location and date data
+			const metadata = thread.metadata as {
+				target?: string
+				startDate?: string
+				endDate?: string
+			} | undefined
+
+			if (metadata?.target && metadata?.startDate && metadata?.endDate) {
+				try {
+					const location = await geocodeLocation(metadata.target)
+					if (location) {
+						weatherInsights = await getWeatherInsights(
+							location.latitude,
+							location.longitude,
+							metadata.startDate,
+							metadata.endDate,
+						)
+					}
+				}
+				catch (error) {
+					console.error('Failed to fetch weather insights:', error)
+					// Don't fail the page load, just log the error
+				}
+			}
 		}
 	}
 
@@ -40,5 +69,6 @@ export async function load({ params }: { params: { id: string } }) {
 		threadId: params.id,
 		items,
 		threadData,
+		weatherInsights,
 	}
 }

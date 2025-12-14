@@ -9,6 +9,7 @@
 	import * as Sidebar from '$lib/components/ui/sidebar'
 	import { Spinner } from '$lib/components/ui/spinner'
 	import { Textarea } from '$lib/components/ui/textarea'
+	import WeatherInsights from '$lib/components/weather-insights.svelte'
 	import { deleteMemoryThread } from '$lib/mastra/apis'
 	import { getLocalTimeZone, parseDate, today } from '@internationalized/date'
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down'
@@ -179,6 +180,7 @@
 									locale='en-GB'
 									bind:value={calendarValue}
 									captionLayout='dropdown'
+									minValue={today(getLocalTimeZone())}
 									id='dateRange'
 								/>
 							</Popover.Content>
@@ -215,6 +217,13 @@
 				{/if}
 			</form>
 		{/key}
+
+		{#if data.weatherInsights}
+			<div class='mt-8'>
+				<h2 class='text-xl font-semibold mb-4'>Weather Insights</h2>
+				<WeatherInsights insights={data.weatherInsights} />
+			</div>
+		{/if}
 
 		{#if data.threadData?.messages && data.threadData.messages.length > 0}
 			<div class='mt-8'>
