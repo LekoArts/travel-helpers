@@ -104,7 +104,7 @@ interface WeatherForecastComparison {
 	reason?: string
 }
 
-export interface WeatherInsights {
+export interface WeatherData {
 	location: {
 		latitude: number
 		longitude: number
@@ -363,12 +363,12 @@ export function analyzeSeasonalForecast(
 /**
  * Main function to get comprehensive weather insights for a trip
  */
-export async function getWeatherInsights(
+export async function getWeatherData(
 	latitude: number,
 	longitude: number,
 	startDate: string,
 	endDate: string,
-): Promise<WeatherInsights> {
+): Promise<WeatherData> {
 	const historicalData = await fetchHistoricalWeather({
 		latitude,
 		longitude,

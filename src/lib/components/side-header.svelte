@@ -3,6 +3,7 @@
 	import { buttonVariants } from '$lib/components/ui/button'
 	import * as Sidebar from '$lib/components/ui/sidebar'
 	import { getFirstURLSegment } from '$lib/utils'
+	import ThemeToggle from './theme-toggle.svelte'
 
 	const NAVIGATION = [
 		{
@@ -16,8 +17,8 @@
 	]
 </script>
 
-<header class='bg-background fixed top-0 z-50 flex w-full items-center border-b'>
-	<div class='h-(--header-height) flex w-full items-center gap-2 px-4'>
+<header class='bg-background sticky top-0 z-50 flex w-full items-center border-b'>
+	<div class='h-(--header-height) flex w-full items-center justify-between gap-2 px-4'>
 		<nav aria-label='Primary Navigation'>
 			<ul class='flex flex-row gap-2'>
 				{#each NAVIGATION as item}
@@ -33,6 +34,9 @@
 				{/each}
 			</ul>
 		</nav>
+		<div class='flex flex-row gap-2'>
+			<ThemeToggle />
+			<Sidebar.Trigger class='flex md:hidden' />
+		</div>
 	</div>
-	<Sidebar.Trigger class='mr-2 block md:hidden' />
 </header>

@@ -1,14 +1,15 @@
 /* eslint-disable node/prefer-global/process */
-import { holidaysAgent } from '$mastra/agents/holidays-agent'
 import { Mastra } from '@mastra/core/mastra'
 import { LibSQLStore } from '@mastra/libsql'
 import { PinoLogger } from '@mastra/loggers'
-import { Observability } from '@mastra/observability'
+import { basicsAgent } from './agents/basics-agent'
+import { holidaysAgent } from './agents/holidays-agent'
 
 export const mastra = new Mastra({
 	workflows: { },
 	agents: {
 		holidaysAgent,
+		basicsAgent,
 	},
 	storage: new LibSQLStore({
 		id: 'mastra-storage',
@@ -17,8 +18,5 @@ export const mastra = new Mastra({
 	logger: new PinoLogger({
 		name: 'Mastra',
 		level: 'info',
-	}),
-	observability: new Observability({
-		default: { enabled: true },
 	}),
 })

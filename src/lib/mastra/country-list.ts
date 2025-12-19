@@ -259,3 +259,22 @@ export type Country = (typeof COUNTRY_LIST)[number]
 export type CountryCode = Country['code']
 
 export const CountryCodeSchema = z.enum(COUNTRY_LIST.map(country => country.code))
+
+export const CountryBasicsSchema = z.object({
+	name: z.object({
+		common: z.string(),
+		official: z.string(),
+	}),
+	currencies: z.record(z.string(), z.object({
+		name: z.string(),
+		symbol: z.string(),
+	})).optional(),
+	capital: z.array(z.string()).optional(),
+	region: z.string(),
+	subregion: z.string().optional(),
+	languages: z.record(z.string(), z.string()).optional(),
+	flag: z.string(),
+	timezones: z.array(z.string()),
+})
+
+export type CountryBasics = z.infer<typeof CountryBasicsSchema>

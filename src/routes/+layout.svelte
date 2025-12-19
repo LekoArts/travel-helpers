@@ -17,7 +17,7 @@
 <div class='[--header-height:calc(--spacing(14))]'>
 	<Sidebar.Provider class='flex flex-col'>
 		<SideHeader />
-		<div class='flex flex-1 pt-(--header-height)'>
+		<div class='flex flex-1'>
 			{@render children()}
 		</div>
 	</Sidebar.Provider>

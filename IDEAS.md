@@ -1,20 +1,10 @@
 ## Reisevorbereitungen
 
 - Flüge
-  - Abflugort / Ankunftsort
   - Direktflug oder mit Zwischenstopp?
   - Flugzeiten
   - Preis in Economy
   - Sind andere Routen günstiger?
-- Typisches Wetter für den Reisezeitraum
-- Reisemodalitäten
-  - Währung und Wechselkurse. 10€ in lokale Währung
-  - Visa / Einreisebestimmungen
-  - Impfungen / Gesundheitshinweise
-  - Führerschein (internationaler falls erforderlich)
-  - Bargeld nötig? Wenn ja, wie bekommt man Bargeld und wie viel für wie lange?
-  - Zeitzonenunterschiede
-  - Steckertypen und Spannung
 - Öffentliche Verkehrsmittel
   - Welche gibt es?
   - Wo tickets kaufen? Wie? App, Papier, Automat?
@@ -43,12 +33,6 @@
   - Fotospots für Natur
   - Regeln für Fotografie
 
-- Einreise & Dokumente
-  - Pass: Restgültigkeit ≥ 6 Monate, genug freie Seiten, digitale Kopien offline
-  - Einreise pro Land: visafrei vs. eVisa/ETA/Visum + benötigte Unterlagen (Foto, Adresse, Ausreise)
-  - Onward-/Return-Ticket: Nachweis der Ausreise (Airline/Immigration)
-  - China: Hotel/Airbnb → Ausländer-Check + ggf. Polizeiregistrierung
-  - Zoll/Einfuhr: Powerbank-Regeln (Wh/Anzahl), Drohne, Medikamente (BTM/ADHS/Schlafmittel), Vapes prüfen
 - Gesundheit & Risiken
   - Saison: Taifun (JP/TW), Smog/AQI (CN), Regen/Feuchte → Puffer & Plan B
   - Mückenrisiko: Dengue (v. a. TW saisonal) → Schutzstrategie

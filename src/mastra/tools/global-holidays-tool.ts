@@ -1,7 +1,7 @@
-import { getGlobalHolidays } from '$lib/mastra/apis'
-import { CountryCodeSchema } from '$lib/mastra/country-list'
 import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
+import { getGlobalHolidays } from '../../lib/mastra/apis'
+import { CountryCodeSchema } from '../../lib/mastra/country-list'
 
 export const globalHolidaysTool = createTool({
 	id: 'global-holidays-tool',

@@ -1,7 +1,7 @@
-import { getGermanHolidays } from '$lib/mastra/apis'
-import { filterLocalGermanHolidays, GermanStateCodeSchema } from '$lib/mastra/holidays'
 import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
+import { getGermanHolidays } from '../../lib/mastra/apis'
+import { filterLocalGermanHolidays, GermanStateCodeSchema } from '../../lib/mastra/holidays'
 
 export const germanHolidaysTool = createTool({
 	id: 'german-holidays-tool',

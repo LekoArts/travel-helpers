@@ -13,9 +13,9 @@
 	const { items = [] as Item[], onDelete }: { items?: Item[], onDelete?: (id: string) => void } = $props()
 </script>
 
-<Sidebar.Root class='top-(--header-height) h-[calc(100svh-var(--header-height))]!' variant='inset'>
+<Sidebar.Root class='top-(--header-height) h-[calc(100svh-var(--header-height))]!' variant='sidebar'>
 	<Sidebar.Header>
-		<Sidebar.Menu class='mt-1'>
+		<Sidebar.Menu class='mt-2 px-2'>
 			<a href='new' class={buttonVariants({ variant: 'default' })}>
 				<PlusIcon /> New
 			</a>

@@ -1,5 +1,4 @@
 <script lang='ts'>
-	import { goto, invalidateAll } from '$app/navigation'
 	import AppSidebar from '$lib/components/app-sidebar.svelte'
 	import { Button } from '$lib/components/ui/button'
 	import * as Field from '$lib/components/ui/field'
@@ -10,36 +9,21 @@
 	import { Spinner } from '$lib/components/ui/spinner'
 	import { Textarea } from '$lib/components/ui/textarea'
 	import WeatherInsights from '$lib/components/weather-insights.svelte'
-	import { deleteMemoryThread } from '$lib/mastra/apis'
-	import { getLocalTimeZone, parseDate, today } from '@internationalized/date'
+	import { getLocalTimeZone, today } from '@internationalized/date'
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down'
 	import { untrack } from 'svelte'
 	import { createSingleTrip as createSingleTripBase } from './data.remote'
 
 	const { data } = $props()
 
-	// Create an isolated form instance for this thread
 	const createSingleTrip = $derived(createSingleTripBase.for(data.threadId))
 
-	async function handleDeleteTrip(threadId: string) {
-		if (!confirm('Are you sure you want to delete this trip?')) {
-			return
-		}
-
+	async function handleDeleteTrip(_threadId: string) {
 		try {
-			await deleteMemoryThread(threadId, 'holidays-agent')
-
-			// Invalidate all data to refresh the sidebar
-			await invalidateAll()
-
-			// If we deleted the currently viewed trip, redirect to new
-			if (data.threadId === threadId) {
-				await goto('/single-stop/new')
-			}
+		// TODO
 		}
 		catch (error) {
 			console.error('Failed to delete trip:', error)
-			alert('Failed to delete trip. Please try again.')
 		}
 	}
 
@@ -49,64 +33,6 @@
 	let calendarValue = $state({
 		start,
 		end,
-	})
-
-	// Prefill form with thread metadata when navigating to existing thread
-	// This effect only runs when threadId or metadata changes
-	$effect(() => {
-		// Track only threadId and metadata changes
-		const threadId = data.threadId
-		const metadata = data.threadData?.metadata as {
-			current?: string
-			target?: string
-			startDate?: string
-			endDate?: string
-			context?: string
-		} | undefined
-
-		// Use untrack to set form and calendar without triggering other effects
-		untrack(() => {
-			if (metadata) {
-				// Set form fields from metadata
-				createSingleTrip.fields.set({
-					threadId,
-					current: metadata.current || '',
-					target: metadata.target || '',
-					startDate: metadata.startDate || start.toString(),
-					endDate: metadata.endDate || end.toString(),
-					context: metadata.context || '',
-				})
-
-				// Set calendar value from metadata dates
-				if (metadata.startDate && metadata.endDate) {
-					try {
-						calendarValue = {
-							start: parseDate(metadata.startDate),
-							end: parseDate(metadata.endDate),
-						}
-					}
-					catch (e) {
-						console.error('Failed to parse dates from metadata:', e)
-					}
-				}
-			}
-			else {
-				// Reset to defaults for new thread
-				createSingleTrip.fields.set({
-					threadId,
-					current: '',
-					target: '',
-					startDate: start.toString(),
-					endDate: end.toString(),
-					context: '',
-				})
-
-				calendarValue = {
-					start,
-					end,
-				}
-			}
-		})
 	})
 
 	// Sync calendar value to form fields whenever calendar changes (user interaction)
@@ -129,15 +55,14 @@
 
 <AppSidebar items={data.items} onDelete={handleDeleteTrip} />
 <Sidebar.Inset>
-	<h1 class='sr-only'>Title</h1>
-	<Field.Set>
-		<Field.Legend class='text-2xl! font-bold!'>Travel Details</Field.Legend>
-		<Field.Description>Select your travel dates and location</Field.Description>
-
+	<h1 class='sr-only'>Single Trip</h1>
+	<div>
 		{#key data.threadId}
-			<form {...createSingleTrip} oninput={() => createSingleTrip.validate()}>
+			<form {...createSingleTrip} oninput={() => createSingleTrip.validate()} class='border border-card-foreground/15 bg-muted p-4 rounded-lg shadow'>
+				<h2 class='text-2xl! font-bold!'>Travel Details</h2>
+				<p class='text-muted-foreground'>Select your travel dates and location</p>
 				<input type='hidden' name='threadId' value={data.threadId} />
-				<Field.Group class='grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4'>
+				<Field.Group class='grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4 mt-4'>
 					<Field.Field orientation='vertical'>
 						<Field.Label for='current'>Current location</Field.Label>
 						<Input
@@ -152,11 +77,11 @@
 					<Field.Field orientation='vertical'>
 						<Field.Label for='destination'>Destination</Field.Label>
 						<Input
-							{...createSingleTrip.fields.target.as('text')}
-							id='target'
+							{...createSingleTrip.fields.destination.as('text')}
+							id='destination'
 							placeholder='Seoul'
 						/>
-						{#each createSingleTrip.fields.target.issues() as issue}
+						{#each createSingleTrip.fields.destination.issues() as issue}
 							<Field.Error>{issue.message}</Field.Error>
 						{/each}
 					</Field.Field>
@@ -193,48 +118,31 @@
 						{/each}
 					</Field.Field>
 					<Field.Field>
-						<Field.Label for='context'>Additional context</Field.Label>
-						<Textarea placeholder="Anything else you'd like to add?" id='context' {...createSingleTrip.fields.context.as('text')} class='resize-none h-20' />
+						<Field.Label for='context'>Additional questions</Field.Label>
+						<Textarea placeholder="Anything else you'd like to know?" id='context' {...createSingleTrip.fields.context.as('text')} class='resize-none h-20' />
 						{#each createSingleTrip.fields.context.issues() as issue}
 							<Field.Error>{issue.message}</Field.Error>
 						{/each}
 					</Field.Field>
 				</Field.Group>
-				<Field.Separator class='my-6' />
-				<Button type='submit' disabled={!!createSingleTrip.pending}>
+				<Button type='submit' disabled={!!createSingleTrip.pending} class='mt-4'>
 					{#if createSingleTrip.pending}
 						<Spinner /> Creating Trip...
 					{:else}
 						Create Trip
 					{/if}
 				</Button>
-
-				{#if createSingleTrip.result?.success}
-					<div class='rounded-lg border border-green-500 bg-green-50 p-4'>
-						<h3 class='font-semibold text-green-900'>Trip Created Successfully!</h3>
-						<p class='text-sm text-green-700 mt-1'>{createSingleTrip.result.text}</p>
-					</div>
-				{/if}
 			</form>
+			{#if createSingleTrip.result?.success}
+				<div class='rounded-lg border border-green-500 bg-green-50 p-4'>
+					<h3 class='font-semibold text-green-900'>Trip Created Successfully!</h3>
+					<p class='text-sm text-green-700 mt-1'>{createSingleTrip.result.data.text}</p>
+				</div>
+				<div class='mt-8'>
+					<h2 class='text-xl font-semibold mb-4'>Weather Insights</h2>
+					<WeatherInsights data={createSingleTrip.result.data.weather} />
+				</div>
+			{/if}
 		{/key}
-
-		{#if data.weatherInsights}
-			<div class='mt-8'>
-				<h2 class='text-xl font-semibold mb-4'>Weather Insights</h2>
-				<WeatherInsights insights={data.weatherInsights} />
-			</div>
-		{/if}
-
-		{#if data.threadData?.messages && data.threadData.messages.length > 0}
-			<div class='mt-8'>
-				<h2 class='text-xl font-semibold mb-4'>Conversation History</h2>
-				{#each data.threadData.messages as message}
-					<div class='mb-4 rounded-lg border p-4' class:bg-blue-500={message.role === 'user'} class:bg-green-500={message.role === 'assistant'}>
-						<div class='font-semibold text-sm mb-1 capitalize'>{message.role}</div>
-						<div class='text-sm whitespace-pre-wrap'>{message.content.content}</div>
-					</div>
-				{/each}
-			</div>
-		{/if}
-	</Field.Set>
+	</div>
 </Sidebar.Inset>

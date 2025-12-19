@@ -1,7 +1,8 @@
-import { germanHolidaysTool } from '$mastra/tools/german-holidays-tool'
-import { globalHolidaysTool } from '$mastra/tools/global-holidays-tool'
 import { Agent } from '@mastra/core/agent'
 import { Memory } from '@mastra/memory'
+import { HolidaysOutputSchema } from '../../lib/schema'
+import { germanHolidaysTool } from '../tools/german-holidays-tool'
+import { globalHolidaysTool } from '../tools/global-holidays-tool'
 
 export const holidaysAgent = new Agent({
 	id: 'holidays-agent',
@@ -13,41 +14,21 @@ You'll be given three inputs:
 - Target location
 - Date range
 
-Your task is to determine the public holidays in the current and target locations within the specified date ranges. You have two tools at your disposal:
+Your task is to determine the public holidays in the current and target locations within the specified date ranges. You need to use one of the two tools available to you:
 
 - germanHolidaysTool: Use this tool if the location is in Germany
 - globalHolidaysTool: Use this tool for all other locations
 
-You MUST return the results in stringified JSON format with the following structure:
-
-{
-  "status: "success" | "error",
-  "currentLocationHolidays": [ { "date": "YYYY-MM-DD", "name": "Holiday Name" }],
-  "targetLocationHolidays": [ { "date": "YYYY-MM-DD", "name": "Holiday Name" }],
-  "errorMessage"?: "Error details if status is error"
-}
-  
-If you encounter any issues while fetching the holidays, return an error status with an appropriate error message.
-
-Do not include any explanations or additional text outside the JSON structure.`,
+Do not include any explanations or additional text outside the results for the public holidays.`,
 	model: 'openai/gpt-4o-mini',
 	tools: {
 		germanHolidaysTool,
 		globalHolidaysTool,
 	},
-	memory: new Memory({
-		options: {
-			workingMemory: {
-				enabled: true,
-				scope: 'thread',
-				template: `# Trip Details
-- **Current Location**:
-- **Destination**:
-- **Start Date**:
-- **End Date**:
-- **Additional Context**:
-`,
-			},
+	memory: new Memory(),
+	defaultOptions: {
+		structuredOutput: {
+			schema: HolidaysOutputSchema,
 		},
-	}),
+	},
 })
