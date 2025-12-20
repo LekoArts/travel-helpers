@@ -1,5 +1,12 @@
 ## Reisevorbereitungen
 
+Quick Facts
+
+- Top 5 Sehenswürdigkeiten
+- Top 5 Aussichtspunkte
+- Top 5 lokale Gerichte
+- Top 5 Fotospots
+
 - Flüge
   - Direktflug oder mit Zwischenstopp?
   - Flugzeiten

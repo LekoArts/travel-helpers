@@ -1,7 +1,9 @@
 <script lang='ts'>
 	/* eslint-disable svelte/no-at-html-tags */
 	import AppSidebar from '$lib/components/app-sidebar.svelte'
+	import Collapsible from '$lib/components/collapsible.svelte'
 	import ResultItem from '$lib/components/result-item.svelte'
+	import Badge from '$lib/components/ui/badge/badge.svelte'
 	import { Button } from '$lib/components/ui/button'
 	import * as Field from '$lib/components/ui/field'
 	import { Input } from '$lib/components/ui/input'
@@ -11,6 +13,7 @@
 	import { Spinner } from '$lib/components/ui/spinner'
 	import { Textarea } from '$lib/components/ui/textarea'
 	import WeatherInsights from '$lib/components/weather-insights.svelte'
+	import { formatDateShort } from '$lib/utils'
 	import { getLocalTimeZone, today } from '@internationalized/date'
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down'
 	import { untrack } from 'svelte'
@@ -63,19 +66,19 @@
 			{@const fields = createSingleStop.fields}
 			{@const result = createSingleStop.result}
 			{@const pending = createSingleStop.pending}
-			<form {...createSingleStop} oninput={() => createSingleStop.validate()} class='border border-card-foreground/15 bg-muted p-4 rounded-lg shadow'>
+			<form {...createSingleStop} oninput={() => createSingleStop.validate()} class='border bg-muted p-4 rounded-lg shadow'>
 				<h2 class='text-2xl! font-bold!'>Travel Details</h2>
 				<p class='text-muted-foreground'>Select your travel dates and location</p>
 				<input type='hidden' name='threadId' value={data.threadId} />
 				<Field.Group class='grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4 mt-4'>
 					<Field.Field orientation='vertical'>
-						<Field.Label for='current'>Current location</Field.Label>
+						<Field.Label for='start'>Start</Field.Label>
 						<Input
-							{...fields.current.as('text')}
-							id='current'
+							{...fields.start.as('text')}
+							id='start'
 							placeholder='Frankfurt am Main'
 						/>
-						{#each fields.current.issues() as issue}
+						{#each fields.start.issues() as issue}
 							<Field.Error>{issue.message}</Field.Error>
 						{/each}
 					</Field.Field>
@@ -140,25 +143,28 @@
 			</form>
 			<div class='h-18 w-full'></div>
 			<div class='flex flex-col gap-6'>
+				<ResultItem type='text' success={!!result?.success} pending={!!pending} title='Basics'>
+					<div class='flex flex-col gap-4'>
+						<div class='flex flex-row flex-wrap gap-x-4 gap-y-2 border rounded-lg p-1'>
+							<Badge class='rounded-md'>Holidays</Badge>
+							<div class='flex flex-row items-center gap-2'>
+								<div class='font-semibold text-sm'>Start:</div>
+								<div class='text-sm'>{result!.data.holidays.start.map(i => formatDateShort(i.date)).join(', ')}</div>
+							</div>
+							<div class='flex flex-row items-center gap-2'>
+								<div class='font-semibold text-sm'>Destination:</div>
+								<div class='text-sm'>{result!.data.holidays.destination.map(i => formatDateShort(i.date)).join(', ')}</div>
+							</div>
+						</div>
+						<Collapsible summary='Learn more about your destination'>
+							<div class='prose dark:prose-invert'>
+								{@html result!.data.basics}
+							</div>
+						</Collapsible>
+					</div>
+				</ResultItem>
 				<ResultItem type='card' success={!!result?.success} pending={!!pending} title='Weather Insights'>
 					<WeatherInsights data={result!.data.weather} />
-				</ResultItem>
-				<ResultItem type='text' success={!!result?.success} pending={!!pending} title='Holidays'>
-					<h3>Current</h3>
-					<ul>
-						{#each result!.data.holidays.current as holiday}
-							<li>{holiday.date}: {holiday.name}</li>
-						{/each}
-					</ul>
-					<h3>Destination</h3>
-					<ul>
-						{#each result!.data.holidays.destination as holiday}
-							<li>{holiday.date}: {holiday.name}</li>
-						{/each}
-					</ul>
-				</ResultItem>
-				<ResultItem type='text' success={!!result?.success} pending={!!pending} title='Basics'>
-					{@html result!.data.basics}
 				</ResultItem>
 			</div>
 		{/key}

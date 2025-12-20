@@ -11,11 +11,9 @@
 
 	interface Props {
 		data: WeatherData | null
-		loading?: boolean
-		error?: string | null
 	}
 
-	const { data, loading = false }: Props = $props()
+	const { data }: Props = $props()
 
 	function formatTemp(temp: number): string {
 		return `${temp}°C`
@@ -49,14 +47,13 @@
 	})
 </script>
 
-{#if loading}
+{#if !data}
 	<div class='rounded-lg border bg-card p-6'>
 		<div class='flex items-center gap-2'>
-			<div class='h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent'></div>
-			<span class='text-sm text-muted-foreground'>Loading weather insights...</span>
+			<span class='text-muted-foreground'>No weather data available</span>
 		</div>
 	</div>
-{:else if data}
+{:else}
 	<div class='space-y-4'>
 		<Card.Root>
 			<Card.Header>

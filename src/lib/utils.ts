@@ -15,3 +15,15 @@ export function getFirstURLSegment(url: string) {
 	const segments = url.split('/').filter(Boolean)
 	return segments.length > 0 ? segments[0] : null
 }
+
+/**
+ * Format a date (YYYY-MM-DD) to a human-readable, short string (Jan 1, 2026)
+ */
+export function formatDateShort(dateString: string): string {
+	const date = new Date(dateString)
+	return date.toLocaleDateString('en-GB', {
+		year: 'numeric',
+		month: 'short',
+		day: 'numeric',
+	})
+}

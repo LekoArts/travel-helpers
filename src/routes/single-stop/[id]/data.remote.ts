@@ -18,27 +18,40 @@ export const createSingleStop = form(SingleStopSchema, async (data) => {
 		invalid('End date must be after start date')
 	}
 
-	const msg = `Current location: ${data.current}, Target location: ${data.destination}, Date range: ${data.startDate} to ${data.endDate}`
+	const [holidaysResult, basicsResult, weatherResult] = await Promise.allSettled([
+		holidaysAgent.generate(
+			`Start location: ${data.start}, Target location: ${data.destination}, Date range: ${data.startDate} to ${data.endDate}`,
+		),
+		basicsAgent.generate(`Start location: ${data.start}, Destination: ${data.destination}`),
+		(async () => {
+			const location = await geocodeLocation(data.destination)
+			if (!location)
+				return null
+			return getWeatherData(location.latitude, location.longitude, data.startDate, data.endDate)
+		})(),
+	])
 
-	const holidaysResult = await holidaysAgent.generate(msg)
-	const basicsResult = await basicsAgent.generate(`Current location: ${data.current}, Destination: ${data.destination}`)
-	const basicsHtml = micromark(basicsResult.text)
+	if (holidaysResult.status === 'rejected') {
+		error(500, `Failed to fetch holidays: ${holidaysResult.reason}`)
+	}
+
+	if (basicsResult.status === 'rejected') {
+		error(500, `Failed to fetch basics: ${basicsResult.reason}`)
+	}
+	const basicsHtml = micromark(basicsResult.value.text)
 
 	let weather = null
-	try {
-		const location = await geocodeLocation(data.destination)
-		if (location) {
-			weather = await getWeatherData(location.latitude, location.longitude, data.startDate, data.endDate)
-		}
+	if (weatherResult.status === 'fulfilled') {
+		weather = weatherResult.value
 	}
-	catch (err) {
-		error(err instanceof Error ? 500 : 400, err instanceof Error ? err.message : 'Unknown error while fetching weather data')
+	else {
+		console.warn('Weather data unavailable:', weatherResult.reason)
 	}
 
 	return {
 		success: true,
 		data: {
-			holidays: holidaysResult.object as unknown as HolidayOutput,
+			holidays: holidaysResult.value.object as unknown as HolidayOutput,
 			weather,
 			basics: basicsHtml,
 		},
