@@ -1,15 +1,16 @@
+import type { HolidayOutput } from '$lib/schema'
 import { form } from '$app/server'
-import { updateMemoryThread } from '$lib/mastra/apis'
 import { geocodeLocation } from '$lib/mastra/geocoding'
 import { getWeatherData } from '$lib/mastra/weather'
-import { SingleTripSchema } from '$lib/schema'
+import { SingleStopSchema } from '$lib/schema'
 import { mastra } from '$mastra'
-import { invalid } from '@sveltejs/kit'
-import { SINGLE_STOP_RESOURCE_ID } from './constants'
+import { error, invalid } from '@sveltejs/kit'
+import { micromark } from 'micromark'
 
 const holidaysAgent = mastra.getAgentById('holidays-agent')
+const basicsAgent = mastra.getAgentById('basics-agent')
 
-export const createSingleTrip = form(SingleTripSchema, async (data) => {
+export const createSingleStop = form(SingleStopSchema, async (data) => {
 	const start = new Date(data.startDate)
 	const end = new Date(data.endDate)
 
@@ -17,44 +18,11 @@ export const createSingleTrip = form(SingleTripSchema, async (data) => {
 		invalid('End date must be after start date')
 	}
 
-	const memory = await holidaysAgent.getMemory()
-	const thread = await memory?.getThreadById({ threadId: data.threadId })
+	const msg = `Current location: ${data.current}, Target location: ${data.destination}, Date range: ${data.startDate} to ${data.endDate}`
 
-	const threadMetadata = {
-		current: data.current,
-		target: data.destination,
-		startDate: data.startDate,
-		endDate: data.endDate,
-		context: data.context,
-	}
-
-	if (!thread) {
-		// Create new thread with metadata
-		await memory?.createThread({
-			threadId: data.threadId,
-			resourceId: SINGLE_STOP_RESOURCE_ID,
-			title: data.destination,
-			metadata: threadMetadata,
-		})
-	}
-	else {
-		// Update existing thread metadata
-		await updateMemoryThread(data.threadId, 'holidays-agent', {
-			title: data.destination,
-			metadata: threadMetadata,
-		})
-	}
-
-	const dateRange = `${data.startDate} to ${data.endDate}`
-	const result = await holidaysAgent.generate(
-		`Current location: ${data.current}, Target location: ${data.destination}, Date range: ${dateRange}${data.context ? `, Additional context: ${data.context}` : ''}`,
-		{
-			memory: {
-				thread: data.threadId,
-				resource: SINGLE_STOP_RESOURCE_ID,
-			},
-		},
-	)
+	const holidaysResult = await holidaysAgent.generate(msg)
+	const basicsResult = await basicsAgent.generate(`Current location: ${data.current}, Destination: ${data.destination}`)
+	const basicsHtml = micromark(basicsResult.text)
 
 	let weather = null
 	try {
@@ -63,15 +31,16 @@ export const createSingleTrip = form(SingleTripSchema, async (data) => {
 			weather = await getWeatherData(location.latitude, location.longitude, data.startDate, data.endDate)
 		}
 	}
-	catch (error) {
-		console.error('Error fetching weather insights:', error)
+	catch (err) {
+		error(err instanceof Error ? 500 : 400, err instanceof Error ? err.message : 'Unknown error while fetching weather data')
 	}
 
 	return {
 		success: true,
 		data: {
-			text: result.text,
+			holidays: holidaysResult.object as unknown as HolidayOutput,
 			weather,
+			basics: basicsHtml,
 		},
 	}
 })

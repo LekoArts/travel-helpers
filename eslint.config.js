@@ -9,4 +9,8 @@ export default antfu({
 		indent: 'tab',
 		quotes: 'single',
 	},
+}, {
+	rules: {
+		'pnpm/yaml-enforce-settings': 'off',
+	},
 })

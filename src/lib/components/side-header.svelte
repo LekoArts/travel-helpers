@@ -34,7 +34,7 @@
 				{/each}
 			</ul>
 		</nav>
-		<div class='flex flex-row gap-2'>
+		<div class='flex flex-row gap-2 lg:mr-2'>
 			<ThemeToggle />
 			<Sidebar.Trigger class='flex md:hidden' />
 		</div>

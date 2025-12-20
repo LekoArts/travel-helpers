@@ -1,5 +1,7 @@
 <script lang='ts'>
+	/* eslint-disable svelte/no-at-html-tags */
 	import AppSidebar from '$lib/components/app-sidebar.svelte'
+	import ResultItem from '$lib/components/result-item.svelte'
 	import { Button } from '$lib/components/ui/button'
 	import * as Field from '$lib/components/ui/field'
 	import { Input } from '$lib/components/ui/input'
@@ -12,11 +14,11 @@
 	import { getLocalTimeZone, today } from '@internationalized/date'
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down'
 	import { untrack } from 'svelte'
-	import { createSingleTrip as createSingleTripBase } from './data.remote'
+	import { createSingleStop as createSingleStopBase } from './data.remote'
 
 	const { data } = $props()
 
-	const createSingleTrip = $derived(createSingleTripBase.for(data.threadId))
+	const createSingleStop = $derived(createSingleStopBase.for(data.threadId))
 
 	async function handleDeleteTrip(_threadId: string) {
 		try {
@@ -46,8 +48,8 @@
 
 			// Use untrack to avoid triggering the form → calendar sync effect
 			untrack(() => {
-				createSingleTrip.fields.startDate.set(startStr)
-				createSingleTrip.fields.endDate.set(endStr)
+				createSingleStop.fields.startDate.set(startStr)
+				createSingleStop.fields.endDate.set(endStr)
 			})
 		}
 	})
@@ -55,10 +57,13 @@
 
 <AppSidebar items={data.items} onDelete={handleDeleteTrip} />
 <Sidebar.Inset>
-	<h1 class='sr-only'>Single Trip</h1>
+	<h1 class='sr-only'>Single Stop</h1>
 	<div>
 		{#key data.threadId}
-			<form {...createSingleTrip} oninput={() => createSingleTrip.validate()} class='border border-card-foreground/15 bg-muted p-4 rounded-lg shadow'>
+			{@const fields = createSingleStop.fields}
+			{@const result = createSingleStop.result}
+			{@const pending = createSingleStop.pending}
+			<form {...createSingleStop} oninput={() => createSingleStop.validate()} class='border border-card-foreground/15 bg-muted p-4 rounded-lg shadow'>
 				<h2 class='text-2xl! font-bold!'>Travel Details</h2>
 				<p class='text-muted-foreground'>Select your travel dates and location</p>
 				<input type='hidden' name='threadId' value={data.threadId} />
@@ -66,29 +71,29 @@
 					<Field.Field orientation='vertical'>
 						<Field.Label for='current'>Current location</Field.Label>
 						<Input
-							{...createSingleTrip.fields.current.as('text')}
+							{...fields.current.as('text')}
 							id='current'
 							placeholder='Frankfurt am Main'
 						/>
-						{#each createSingleTrip.fields.current.issues() as issue}
+						{#each fields.current.issues() as issue}
 							<Field.Error>{issue.message}</Field.Error>
 						{/each}
 					</Field.Field>
 					<Field.Field orientation='vertical'>
 						<Field.Label for='destination'>Destination</Field.Label>
 						<Input
-							{...createSingleTrip.fields.destination.as('text')}
+							{...fields.destination.as('text')}
 							id='destination'
 							placeholder='Seoul'
 						/>
-						{#each createSingleTrip.fields.destination.issues() as issue}
+						{#each fields.destination.issues() as issue}
 							<Field.Error>{issue.message}</Field.Error>
 						{/each}
 					</Field.Field>
 					<Field.Field>
 						<Field.Label for='dateRange'>Travel dates</Field.Label>
-						<input type='hidden' {...createSingleTrip.fields.startDate.as('text')} />
-						<input type='hidden' {...createSingleTrip.fields.endDate.as('text')} />
+						<input type='hidden' {...fields.startDate.as('text')} />
+						<input type='hidden' {...fields.endDate.as('text')} />
 						<Popover.Root>
 							<Popover.Trigger>
 								{#snippet child({ props })}
@@ -110,39 +115,52 @@
 								/>
 							</Popover.Content>
 						</Popover.Root>
-						{#each createSingleTrip.fields.startDate.issues() as issue}
+						{#each fields.startDate.issues() as issue}
 							<Field.Error>{issue.message}</Field.Error>
 						{/each}
-						{#each createSingleTrip.fields.endDate.issues() as issue}
+						{#each fields.endDate.issues() as issue}
 							<Field.Error>{issue.message}</Field.Error>
 						{/each}
 					</Field.Field>
 					<Field.Field>
 						<Field.Label for='context'>Additional questions</Field.Label>
-						<Textarea placeholder="Anything else you'd like to know?" id='context' {...createSingleTrip.fields.context.as('text')} class='resize-none h-20' />
-						{#each createSingleTrip.fields.context.issues() as issue}
+						<Textarea placeholder="Anything else you'd like to know?" id='context' {...fields.context.as('text')} class='resize-none h-20' />
+						{#each fields.context.issues() as issue}
 							<Field.Error>{issue.message}</Field.Error>
 						{/each}
 					</Field.Field>
 				</Field.Group>
-				<Button type='submit' disabled={!!createSingleTrip.pending} class='mt-4'>
-					{#if createSingleTrip.pending}
+				<Button type='submit' disabled={!!pending} class='mt-4'>
+					{#if pending}
 						<Spinner /> Creating Trip...
 					{:else}
 						Create Trip
 					{/if}
 				</Button>
 			</form>
-			{#if createSingleTrip.result?.success}
-				<div class='rounded-lg border border-green-500 bg-green-50 p-4'>
-					<h3 class='font-semibold text-green-900'>Trip Created Successfully!</h3>
-					<p class='text-sm text-green-700 mt-1'>{createSingleTrip.result.data.text}</p>
-				</div>
-				<div class='mt-8'>
-					<h2 class='text-xl font-semibold mb-4'>Weather Insights</h2>
-					<WeatherInsights data={createSingleTrip.result.data.weather} />
-				</div>
-			{/if}
+			<div class='h-18 w-full'></div>
+			<div class='flex flex-col gap-6'>
+				<ResultItem type='card' success={!!result?.success} pending={!!pending} title='Weather Insights'>
+					<WeatherInsights data={result!.data.weather} />
+				</ResultItem>
+				<ResultItem type='text' success={!!result?.success} pending={!!pending} title='Holidays'>
+					<h3>Current</h3>
+					<ul>
+						{#each result!.data.holidays.current as holiday}
+							<li>{holiday.date}: {holiday.name}</li>
+						{/each}
+					</ul>
+					<h3>Destination</h3>
+					<ul>
+						{#each result!.data.holidays.destination as holiday}
+							<li>{holiday.date}: {holiday.name}</li>
+						{/each}
+					</ul>
+				</ResultItem>
+				<ResultItem type='text' success={!!result?.success} pending={!!pending} title='Basics'>
+					{@html result!.data.basics}
+				</ResultItem>
+			</div>
 		{/key}
 	</div>
 </Sidebar.Inset>

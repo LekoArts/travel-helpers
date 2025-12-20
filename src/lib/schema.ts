@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const SingleTripRequiredSchema = z.object({
+export const SingleStopRequiredSchema = z.object({
 	current: z.string().nonempty('Current location is required'),
 	destination: z.string().nonempty('Destination location is required'),
 	startDate: z.iso.date().nonempty('Start date is required'),
@@ -8,7 +8,7 @@ export const SingleTripRequiredSchema = z.object({
 	context: z.string().optional(),
 })
 
-export const SingleTripSchema = SingleTripRequiredSchema.extend({
+export const SingleStopSchema = SingleStopRequiredSchema.extend({
 	threadId: z.string().nonempty('Thread ID is required'),
 })
 
@@ -22,3 +22,5 @@ export const HolidaysOutputSchema = z.object({
 		name: z.string(),
 	})),
 })
+
+export type HolidayOutput = z.infer<typeof HolidaysOutputSchema>

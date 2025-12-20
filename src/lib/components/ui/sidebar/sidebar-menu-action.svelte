@@ -1,4 +1,5 @@
 <script lang='ts'>
+	/* eslint-disable style/indent-binary-ops */
 	import type { WithElementRef } from '$lib/utils.js'
 	import type { Snippet } from 'svelte'
 	import type { HTMLButtonAttributes } from 'svelte/elements'
