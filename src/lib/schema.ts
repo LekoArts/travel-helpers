@@ -24,3 +24,16 @@ export const HolidaysOutputSchema = z.object({
 })
 
 export type HolidayOutput = z.infer<typeof HolidaysOutputSchema>
+
+export const BasicsOutputSchema = z.object({
+	currency: z.object({
+		name: z.string(),
+		symbol: z.string(),
+	}),
+	exchangeRate: z.string(),
+	timezone: z.string(),
+	timeDifference: z.string(),
+	rest: z.string(),
+})
+
+export type BasicsOutput = z.infer<typeof BasicsOutputSchema>

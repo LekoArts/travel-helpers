@@ -1,11 +1,12 @@
 <script lang='ts'>
 	/* eslint-disable svelte/no-at-html-tags */
+
 	import { goto } from '$app/navigation'
 	import { resolve } from '$app/paths'
 	import AppSidebar from '$lib/components/app-sidebar.svelte'
 	import Collapsible from '$lib/components/collapsible.svelte'
 	import ResultItem from '$lib/components/result-item.svelte'
-	import Badge from '$lib/components/ui/badge/badge.svelte'
+	import Snippet from '$lib/components/snippet.svelte'
 	import { Button } from '$lib/components/ui/button'
 	import * as Field from '$lib/components/ui/field'
 	import { Input } from '$lib/components/ui/input'
@@ -185,9 +186,8 @@
 			<div class='h-18 w-full'></div>
 			<div class='flex flex-col gap-6'>
 				<ResultItem type='text' success={!!currentResult} pending={!!pending} title='Basics'>
-					<div class='flex flex-col gap-4'>
-						<div class='flex flex-row flex-wrap gap-x-4 gap-y-2 border rounded-lg p-1'>
-							<Badge class='rounded-md'>Holidays</Badge>
+					<div class='flex flex-col gap-2'>
+						<Snippet title='Holidays'>
 							<div class='flex flex-row items-center gap-2'>
 								<div class='font-semibold text-sm'>Start:</div>
 								<div class='text-sm'>{currentResult!.holidays.start.map(i => formatDateShort(i.date)).join(', ')}</div>
@@ -196,10 +196,29 @@
 								<div class='font-semibold text-sm'>Destination:</div>
 								<div class='text-sm'>{currentResult!.holidays.destination.map(i => formatDateShort(i.date)).join(', ')}</div>
 							</div>
-						</div>
+						</Snippet>
+						<Snippet title='Currency'>
+							<div class='flex flex-row items-center gap-2'>
+								<div class='text-sm'>{currentResult!.basics.currency.name} ({currentResult!.basics.currency.symbol})</div>
+							</div>
+							<div class='flex flex-row items-center gap-2'>
+								<div class='font-semibold text-sm'>Exchange Rate:</div>
+								<div class='text-sm'>{currentResult!.basics.exchangeRate}</div>
+							</div>
+						</Snippet>
+						<Snippet title='Time Zone'>
+							<div class='flex flex-row items-center gap-2'>
+								<div class='text-sm'>{currentResult!.basics.timezone}</div>
+							</div>
+							<div class='flex flex-row items-center gap-2'>
+								<div class='font-semibold text-sm'>Time Difference:</div>
+								<div class='text-sm'>{currentResult!.basics.timeDifference}</div>
+							</div>
+
+						</Snippet>
 						<Collapsible summary='Learn more about your destination'>
 							<div class='prose dark:prose-invert'>
-								{@html currentResult!.basics}
+								{@html currentResult!.basics.rest}
 							</div>
 						</Collapsible>
 					</div>

@@ -1,5 +1,6 @@
 import { Agent } from '@mastra/core/agent'
 import { Memory } from '@mastra/memory'
+import { BasicsOutputSchema } from '../../lib/schema'
 import { countryTool } from '../tools/country-tool'
 import { foreignOfficeTool } from '../tools/foreign-office-tool'
 
@@ -12,10 +13,12 @@ You'll be given two inputs:
 - Start location
 - Destination
 
-Your task is to provide the following information about the destination:
+Your task is to provide the following information about the destination in the provided JSON format. Add these items to the JSON:
 - Currency
 - Exchange rate to Euro (How much is 1€, 5€, and 10€ in the local currency)
 - Time zone of the destination and the time difference to the start location
+
+Add these items to the "rest" key in the JSON:
 - Plug types used and the voltage
 - Visa information for German citizens (Required or visa-free? Necessary documents?)
 - Recommended vaccinations and health advice
@@ -35,5 +38,10 @@ Use the following tools to get accurate information:
 	tools: {
 		countryTool,
 		foreignOfficeTool,
+	},
+	defaultOptions: {
+		structuredOutput: {
+			schema: BasicsOutputSchema,
+		},
 	},
 })

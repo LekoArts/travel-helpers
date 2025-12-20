@@ -1,4 +1,4 @@
-import type { HolidayOutput } from '$lib/schema'
+import type { BasicsOutput, HolidayOutput } from '$lib/schema'
 import { form } from '$app/server'
 import { geocodeLocation } from '$lib/mastra/geocoding'
 import { getWeatherData } from '$lib/mastra/weather'
@@ -39,7 +39,6 @@ export const createSingleStop = form(SingleStopSchema, async (data) => {
 	if (basicsResult.status === 'rejected') {
 		error(500, `Failed to fetch basics: ${basicsResult.reason}`)
 	}
-	const basicsHtml = micromark(basicsResult.value.text)
 
 	let weather = null
 	if (weatherResult.status === 'fulfilled') {
@@ -49,10 +48,17 @@ export const createSingleStop = form(SingleStopSchema, async (data) => {
 		console.warn('Weather data unavailable:', weatherResult.reason)
 	}
 
+	const basicsStructuredOutput = basicsResult.value.object as unknown as BasicsOutput
+
+	const basics: BasicsOutput = {
+		...basicsStructuredOutput,
+		rest: micromark(basicsStructuredOutput.rest),
+	}
+
 	const resultData = {
 		holidays: holidaysResult.value.object as unknown as HolidayOutput,
 		weather,
-		basics: basicsHtml,
+		basics,
 	}
 
 	try {

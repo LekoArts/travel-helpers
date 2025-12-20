@@ -1,4 +1,4 @@
-import type { HolidayOutput } from '$lib/schema'
+import type { BasicsOutput, HolidayOutput } from '$lib/schema'
 import { eq } from 'drizzle-orm'
 import { db } from './index'
 import { trips } from './schema'
@@ -15,7 +15,7 @@ export interface TripFormData {
 export interface TripResultData {
 	holidays: HolidayOutput
 	weather: any
-	basics: string
+	basics: BasicsOutput
 }
 
 export interface Trip extends TripFormData {
@@ -47,7 +47,7 @@ export async function getTripById(threadId: string): Promise<Trip | null> {
 			? {
 					holidays: JSON.parse(trip.resultHolidays),
 					weather: JSON.parse(trip.resultWeather),
-					basics: trip.resultBasics,
+					basics: JSON.parse(trip.resultBasics),
 				}
 			: undefined,
 		createdAt: trip.createdAt,
@@ -72,7 +72,7 @@ export async function getAllTrips(): Promise<Trip[]> {
 			? {
 					holidays: JSON.parse(trip.resultHolidays),
 					weather: JSON.parse(trip.resultWeather),
-					basics: trip.resultBasics,
+					basics: JSON.parse(trip.resultBasics),
 				}
 			: undefined,
 		createdAt: trip.createdAt,
@@ -98,7 +98,7 @@ export async function upsertTrip(
 		context: formData.context ?? null,
 		resultHolidays: resultData ? JSON.stringify(resultData.holidays) : null,
 		resultWeather: resultData ? JSON.stringify(resultData.weather) : null,
-		resultBasics: resultData ? resultData.basics : null,
+		resultBasics: resultData ? JSON.stringify(resultData.basics) : null,
 		updatedAt: now,
 	}
 
