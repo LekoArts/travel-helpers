@@ -1,23 +1,36 @@
-You are able to use the Svelte MCP server, where you have access to comprehensive Svelte 5 and SvelteKit documentation. Here's how to use the available tools effectively:
+# Developer Guide
 
-## Available MCP Tools:
+## Commands
 
-### 1. list-sections
+- **Dev**: `pnpm dev` | **Build**: `pnpm vite:build && pnpm mastra:build`
+- **Test**: `pnpm test` (run once) | `pnpm test:unit` (watch mode) | `pnpm test:unit <filepath>` (single test file)
+- **Lint**: `pnpm lint` | **Fix**: `pnpm lint:fix` | **Type check**: `pnpm check`
 
-Use this FIRST to discover all available documentation sections. Returns a structured list with titles, use_cases, and paths.
-When asked about Svelte or SvelteKit topics, ALWAYS use this tool at the start of the chat to find relevant sections.
+## Code Style
 
-### 2. get-documentation
+- **Formatting**: Tabs for indentation, single quotes, no semicolons (@antfu/eslint-config)
+- **Imports**: Type imports first (`import type { ... }`), then grouped: external packages → internal lib (`$lib/...`) → components
+- **Types**: Use `interface` over `type` aliases; explicit return types on exported functions; add JSDoc comments for public APIs
+- **Naming**: Files `kebab-case.ts`, variables/functions `camelCase`, types/components `PascalCase`
+- **Svelte 5**: Use runes (`$props()`, `$derived`, `$effect`); use `{#snippet}` for reusable markup; always type component props
+- **Error Handling**: Throw errors with descriptive messages; use try-catch with `console.warn` for non-critical failures
+- **Testing**: All tests must include assertions (`expect: { requireAssertions: true }` is enforced in vitest config)
 
-Retrieves full documentation content for specific sections. Accepts single or multiple sections.
-After calling the list-sections tool, you MUST analyze the returned documentation sections (especially the use_cases field) and then use the get-documentation tool to fetch ALL documentation sections that are relevant for the user's task.
+## Project Structure
 
-### 3. svelte-autofixer
+- `/src/lib/`: Shared utilities, components, Mastra integration (tests in `__tests__/` subdirectories)
+- `/src/routes/`: SvelteKit routes (`+page.svelte`, `+page.server.ts`, `+layout.svelte`)
+- `/src/mastra/`: Mastra agents and tools for AI-powered features
 
-Analyzes Svelte code and returns issues and suggestions.
-You MUST use this tool whenever writing Svelte code before sending it to the user. Keep calling it until no issues or suggestions are returned.
+## Svelte MCP Server
 
-### 4. playground-link
+You have access to the Svelte MCP server with comprehensive Svelte 5 and SvelteKit documentation.
 
-Generates a Svelte Playground link with the provided code.
-After completing the code, ask the user if they want a playground link. Only call this tool after user confirmation and NEVER if code was written to files in their project.
+**Available Tools:**
+
+- `list-sections`: Discover available documentation sections (use FIRST when asked about Svelte/SvelteKit)
+- `get-documentation`: Retrieve documentation for specific sections (analyze `use_cases` field from list-sections, then fetch ALL relevant sections)
+- `svelte-autofixer`: Analyze Svelte code for issues/suggestions (use BEFORE sending code to user; iterate until clean)
+- `playground-link`: Generate Svelte Playground link (only after user confirmation; NEVER for project files)
+
+**Workflow**: When writing Svelte code: list-sections → get-documentation (all relevant) → write code → svelte-autofixer (until no issues) → ask user about playground link
