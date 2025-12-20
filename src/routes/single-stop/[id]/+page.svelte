@@ -1,5 +1,7 @@
 <script lang='ts'>
 	/* eslint-disable svelte/no-at-html-tags */
+	import { goto } from '$app/navigation'
+	import { resolve } from '$app/paths'
 	import AppSidebar from '$lib/components/app-sidebar.svelte'
 	import Collapsible from '$lib/components/collapsible.svelte'
 	import ResultItem from '$lib/components/result-item.svelte'
@@ -14,7 +16,7 @@
 	import { Textarea } from '$lib/components/ui/textarea'
 	import WeatherInsights from '$lib/components/weather-insights.svelte'
 	import { formatDateShort } from '$lib/utils'
-	import { getLocalTimeZone, today } from '@internationalized/date'
+	import { getLocalTimeZone, parseDate, today } from '@internationalized/date'
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down'
 	import { untrack } from 'svelte'
 	import { createSingleStop as createSingleStopBase } from './data.remote'
@@ -23,9 +25,18 @@
 
 	const createSingleStop = $derived(createSingleStopBase.for(data.threadId))
 
-	async function handleDeleteTrip(_threadId: string) {
+	async function handleDeleteTrip(threadId: string) {
 		try {
-		// TODO
+			const response = await fetch(`/single-stop/${threadId}/delete`, {
+				method: 'POST',
+			})
+
+			if (!response.ok) {
+				throw new Error('Failed to delete trip')
+			}
+
+			// Redirect to new trip page after successful deletion
+			await goto(resolve('/single-stop/new'))
 		}
 		catch (error) {
 			console.error('Failed to delete trip:', error)
@@ -38,6 +49,33 @@
 	let calendarValue = $state({
 		start,
 		end,
+	})
+
+	// Track form values in local state
+	let startLocation = $state(data.trip?.start || '')
+	let destinationLocation = $state(data.trip?.destination || '')
+
+	// Update local state when trip data changes
+	$effect(() => {
+		if (data.trip) {
+			startLocation = data.trip.start
+			destinationLocation = data.trip.destination
+			calendarValue = {
+				start: parseDate(data.trip.startDate),
+				end: parseDate(data.trip.endDate),
+			}
+		}
+		else {
+			// Reset to defaults for new trip
+			startLocation = ''
+			destinationLocation = ''
+			const defaultStart = today(getLocalTimeZone())
+			const defaultEnd = defaultStart.add({ days: 7 })
+			calendarValue = {
+				start: defaultStart,
+				end: defaultEnd,
+			}
+		}
 	})
 
 	// Sync calendar value to form fields whenever calendar changes (user interaction)
@@ -56,6 +94,7 @@
 			})
 		}
 	})
+
 </script>
 
 <AppSidebar items={data.items} onDelete={handleDeleteTrip} />
@@ -64,8 +103,8 @@
 	<div>
 		{#key data.threadId}
 			{@const fields = createSingleStop.fields}
-			{@const result = createSingleStop.result}
 			{@const pending = createSingleStop.pending}
+			{@const currentResult = createSingleStop.result?.data || data.trip?.result}
 			<form {...createSingleStop} oninput={() => createSingleStop.validate()} class='border bg-muted p-4 rounded-lg shadow'>
 				<h2 class='text-2xl! font-bold!'>Travel Details</h2>
 				<p class='text-muted-foreground'>Select your travel dates and location</p>
@@ -74,9 +113,10 @@
 					<Field.Field orientation='vertical'>
 						<Field.Label for='start'>Start</Field.Label>
 						<Input
-							{...fields.start.as('text')}
+							name='start'
 							id='start'
 							placeholder='Frankfurt am Main'
+							bind:value={startLocation}
 						/>
 						{#each fields.start.issues() as issue}
 							<Field.Error>{issue.message}</Field.Error>
@@ -85,9 +125,10 @@
 					<Field.Field orientation='vertical'>
 						<Field.Label for='destination'>Destination</Field.Label>
 						<Input
-							{...fields.destination.as('text')}
+							name='destination'
 							id='destination'
 							placeholder='Seoul'
+							bind:value={destinationLocation}
 						/>
 						{#each fields.destination.issues() as issue}
 							<Field.Error>{issue.message}</Field.Error>
@@ -143,28 +184,28 @@
 			</form>
 			<div class='h-18 w-full'></div>
 			<div class='flex flex-col gap-6'>
-				<ResultItem type='text' success={!!result?.success} pending={!!pending} title='Basics'>
+				<ResultItem type='text' success={!!currentResult} pending={!!pending} title='Basics'>
 					<div class='flex flex-col gap-4'>
 						<div class='flex flex-row flex-wrap gap-x-4 gap-y-2 border rounded-lg p-1'>
 							<Badge class='rounded-md'>Holidays</Badge>
 							<div class='flex flex-row items-center gap-2'>
 								<div class='font-semibold text-sm'>Start:</div>
-								<div class='text-sm'>{result!.data.holidays.start.map(i => formatDateShort(i.date)).join(', ')}</div>
+								<div class='text-sm'>{currentResult!.holidays.start.map(i => formatDateShort(i.date)).join(', ')}</div>
 							</div>
 							<div class='flex flex-row items-center gap-2'>
 								<div class='font-semibold text-sm'>Destination:</div>
-								<div class='text-sm'>{result!.data.holidays.destination.map(i => formatDateShort(i.date)).join(', ')}</div>
+								<div class='text-sm'>{currentResult!.holidays.destination.map(i => formatDateShort(i.date)).join(', ')}</div>
 							</div>
 						</div>
 						<Collapsible summary='Learn more about your destination'>
 							<div class='prose dark:prose-invert'>
-								{@html result!.data.basics}
+								{@html currentResult!.basics}
 							</div>
 						</Collapsible>
 					</div>
 				</ResultItem>
-				<ResultItem type='card' success={!!result?.success} pending={!!pending} title='Weather Insights'>
-					<WeatherInsights data={result!.data.weather} />
+				<ResultItem type='card' success={!!currentResult} pending={!!pending} title='Weather Insights'>
+					<WeatherInsights data={currentResult!.weather} />
 				</ResultItem>
 			</div>
 		{/key}

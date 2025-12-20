@@ -3,6 +3,7 @@ import { form } from '$app/server'
 import { geocodeLocation } from '$lib/mastra/geocoding'
 import { getWeatherData } from '$lib/mastra/weather'
 import { SingleStopSchema } from '$lib/schema'
+import { upsertTrip } from '$lib/server/db/trips'
 import { mastra } from '$mastra'
 import { error, invalid } from '@sveltejs/kit'
 import { micromark } from 'micromark'
@@ -48,12 +49,32 @@ export const createSingleStop = form(SingleStopSchema, async (data) => {
 		console.warn('Weather data unavailable:', weatherResult.reason)
 	}
 
+	const resultData = {
+		holidays: holidaysResult.value.object as unknown as HolidayOutput,
+		weather,
+		basics: basicsHtml,
+	}
+
+	try {
+		await upsertTrip(
+			{
+				threadId: data.threadId,
+				start: data.start,
+				destination: data.destination,
+				startDate: data.startDate,
+				endDate: data.endDate,
+				context: data.context,
+			},
+			resultData,
+		)
+	}
+	catch (dbError) {
+		console.warn('Failed to save trip to database:', dbError)
+		// Continue anyway - user experience first
+	}
+
 	return {
 		success: true,
-		data: {
-			holidays: holidaysResult.value.object as unknown as HolidayOutput,
-			weather,
-			basics: basicsHtml,
-		},
+		data: resultData,
 	}
 })

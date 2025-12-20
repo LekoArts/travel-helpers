@@ -1,0 +1,126 @@
+import type { HolidayOutput } from '$lib/schema'
+import { eq } from 'drizzle-orm'
+import { db } from './index'
+import { trips } from './schema'
+
+export interface TripFormData {
+	threadId: string
+	start: string
+	destination: string
+	startDate: string
+	endDate: string
+	context?: string
+}
+
+export interface TripResultData {
+	holidays: HolidayOutput
+	weather: any
+	basics: string
+}
+
+export interface Trip extends TripFormData {
+	result?: TripResultData
+	createdAt: Date
+	updatedAt: Date
+}
+
+/**
+ * Fetch a single trip by threadId
+ */
+export async function getTripById(threadId: string): Promise<Trip | null> {
+	const result = await db.select().from(trips).where(eq(trips.threadId, threadId)).limit(1)
+
+	if (result.length === 0) {
+		return null
+	}
+
+	const trip = result[0]
+
+	return {
+		threadId: trip.threadId,
+		start: trip.start,
+		destination: trip.destination,
+		startDate: trip.startDate,
+		endDate: trip.endDate,
+		context: trip.context ?? undefined,
+		result: trip.resultHolidays && trip.resultWeather && trip.resultBasics
+			? {
+					holidays: JSON.parse(trip.resultHolidays),
+					weather: JSON.parse(trip.resultWeather),
+					basics: trip.resultBasics,
+				}
+			: undefined,
+		createdAt: trip.createdAt,
+		updatedAt: trip.updatedAt,
+	}
+}
+
+/**
+ * Fetch all trips ordered by most recently updated
+ */
+export async function getAllTrips(): Promise<Trip[]> {
+	const result = await db.select().from(trips).orderBy(trips.updatedAt)
+
+	return result.map(trip => ({
+		threadId: trip.threadId,
+		start: trip.start,
+		destination: trip.destination,
+		startDate: trip.startDate,
+		endDate: trip.endDate,
+		context: trip.context ?? undefined,
+		result: trip.resultHolidays && trip.resultWeather && trip.resultBasics
+			? {
+					holidays: JSON.parse(trip.resultHolidays),
+					weather: JSON.parse(trip.resultWeather),
+					basics: trip.resultBasics,
+				}
+			: undefined,
+		createdAt: trip.createdAt,
+		updatedAt: trip.updatedAt,
+	}))
+}
+
+/**
+ * Create or update a trip
+ */
+export async function upsertTrip(
+	formData: TripFormData,
+	resultData?: TripResultData,
+): Promise<void> {
+	const now = new Date()
+
+	const tripData = {
+		threadId: formData.threadId,
+		start: formData.start,
+		destination: formData.destination,
+		startDate: formData.startDate,
+		endDate: formData.endDate,
+		context: formData.context ?? null,
+		resultHolidays: resultData ? JSON.stringify(resultData.holidays) : null,
+		resultWeather: resultData ? JSON.stringify(resultData.weather) : null,
+		resultBasics: resultData ? resultData.basics : null,
+		updatedAt: now,
+	}
+
+	// Check if trip exists
+	const existing = await db.select().from(trips).where(eq(trips.threadId, formData.threadId)).limit(1)
+
+	if (existing.length > 0) {
+		// Update existing trip
+		await db.update(trips).set(tripData).where(eq(trips.threadId, formData.threadId))
+	}
+	else {
+		// Insert new trip
+		await db.insert(trips).values({
+			...tripData,
+			createdAt: now,
+		})
+	}
+}
+
+/**
+ * Delete a trip by threadId
+ */
+export async function deleteTrip(threadId: string): Promise<void> {
+	await db.delete(trips).where(eq(trips.threadId, threadId))
+}
