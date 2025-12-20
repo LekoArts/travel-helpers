@@ -23,7 +23,7 @@
 
 	const { data } = $props()
 
-	const createSingleStop = $derived(createSingleStopBase.for(data.threadId))
+	const createSingleStop = $derived.by(() => createSingleStopBase.for(data.threadId))
 
 	async function handleDeleteTrip(threadId: string) {
 		try {
@@ -52,8 +52,8 @@
 	})
 
 	// Track form values in local state
-	let startLocation = $state(data.trip?.start || '')
-	let destinationLocation = $state(data.trip?.destination || '')
+	let startLocation = $state('')
+	let destinationLocation = $state('')
 
 	// Update local state when trip data changes
 	$effect(() => {
