@@ -32,3 +32,6 @@ vite.config.ts.timestamp-*
 .mastra
 mastra.db
 mastra.db-*
+
+# SQLite
+*.db

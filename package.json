@@ -17,7 +17,11 @@
 		"test:unit": "vitest",
 		"test": "pnpm run test:unit -- --run",
 		"lint": "eslint",
-		"lint:fix": "eslint --fix"
+		"lint:fix": "eslint --fix",
+		"db:push": "drizzle-kit push",
+		"db:generate": "drizzle-kit generate",
+		"db:migrate": "drizzle-kit migrate",
+		"db:studio": "drizzle-kit studio"
 	},
 	"dependencies": {
 		"@mastra/core": "1.0.0-beta.14",
@@ -31,15 +35,19 @@
 	"devDependencies": {
 		"@antfu/eslint-config": "^6.2.0",
 		"@internationalized/date": "^3.10.1",
+		"@libsql/client": "^0.15.15",
 		"@lucide/svelte": "^0.562.0",
 		"@sveltejs/adapter-auto": "^7.0.0",
 		"@sveltejs/kit": "^2.48.5",
 		"@sveltejs/vite-plugin-svelte": "^6.2.1",
 		"@tailwindcss/typography": "^0.5.19",
 		"@tailwindcss/vite": "^4.1.17",
+		"@types/node": "^22",
 		"bits-ui": "^2.14.4",
 		"clsx": "^2.1.1",
 		"concurrently": "^9.2.1",
+		"drizzle-kit": "^0.31.8",
+		"drizzle-orm": "^0.45.0",
 		"eslint": "^9.38.0",
 		"eslint-plugin-format": "^1.0.2",
 		"eslint-plugin-svelte": "^3.13.0",

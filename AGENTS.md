@@ -5,6 +5,7 @@
 - **Dev**: `pnpm dev` | **Build**: `pnpm vite:build && pnpm mastra:build`
 - **Test**: `pnpm test` (run once) | `pnpm test:unit` (watch mode) | `pnpm test:unit <filepath>` (single test file)
 - **Lint**: `pnpm lint` | **Fix**: `pnpm lint:fix` | **Type check**: `pnpm check`
+- **Database**: `pnpm db:push` (push schema) | `pnpm db:generate` (generate migrations) | `pnpm db:studio` (open Drizzle Studio)
 
 ## Code Style
 
@@ -19,8 +20,16 @@
 ## Project Structure
 
 - `/src/lib/`: Shared utilities, components, Mastra integration (tests in `__tests__/` subdirectories)
+- `/src/lib/server/db/`: Database setup (`index.ts` exports `db`, `schema.ts` defines tables with Drizzle ORM)
 - `/src/routes/`: SvelteKit routes (`+page.svelte`, `+page.server.ts`, `+layout.svelte`)
 - `/src/mastra/`: Mastra agents and tools for AI-powered features
+
+## Database (Drizzle + libSQL)
+
+- **Schema**: Define tables in `/src/lib/server/db/schema.ts` using `drizzle-orm/sqlite-core` imports
+- **Access**: Import `db` from `$lib/server/db` in server-side code only (`.server.ts` files)
+- **Workflow**: After schema changes → `pnpm db:push` (dev) or `pnpm db:generate && pnpm db:migrate` (production)
+- **Environment**: Requires `DATABASE_URL` environment variable (libSQL/Turso connection string)
 
 ## Svelte MCP Server
 
