@@ -1,4 +1,5 @@
-import type { BasicsOutput, HolidayOutput } from '$lib/schema'
+import type { WeatherData } from '$lib/mastra/weather'
+import type { BasicsOutput, FlightOutput, HolidayOutput } from '$lib/schema'
 import { eq } from 'drizzle-orm'
 import { db } from './index'
 import { trips } from './schema'
@@ -14,8 +15,9 @@ export interface TripFormData {
 
 export interface TripResultData {
 	holidays: HolidayOutput
-	weather: any
+	weather: WeatherData | null
 	basics: BasicsOutput
+	flight: FlightOutput
 }
 
 export interface Trip extends TripFormData {
@@ -43,11 +45,12 @@ export async function getTripById(threadId: string): Promise<Trip | null> {
 		startDate: trip.startDate,
 		endDate: trip.endDate,
 		context: trip.context ?? undefined,
-		result: trip.resultHolidays && trip.resultWeather && trip.resultBasics
+		result: trip.resultHolidays && trip.resultWeather && trip.resultBasics && trip.resultFlight
 			? {
 					holidays: JSON.parse(trip.resultHolidays),
 					weather: JSON.parse(trip.resultWeather),
 					basics: JSON.parse(trip.resultBasics),
+					flight: JSON.parse(trip.resultFlight),
 				}
 			: undefined,
 		createdAt: trip.createdAt,
@@ -68,11 +71,12 @@ export async function getAllTrips(): Promise<Trip[]> {
 		startDate: trip.startDate,
 		endDate: trip.endDate,
 		context: trip.context ?? undefined,
-		result: trip.resultHolidays && trip.resultWeather && trip.resultBasics
+		result: trip.resultHolidays && trip.resultWeather && trip.resultBasics && trip.resultFlight
 			? {
 					holidays: JSON.parse(trip.resultHolidays),
 					weather: JSON.parse(trip.resultWeather),
 					basics: JSON.parse(trip.resultBasics),
+					flight: JSON.parse(trip.resultFlight),
 				}
 			: undefined,
 		createdAt: trip.createdAt,
@@ -99,6 +103,7 @@ export async function upsertTrip(
 		resultHolidays: resultData ? JSON.stringify(resultData.holidays) : null,
 		resultWeather: resultData ? JSON.stringify(resultData.weather) : null,
 		resultBasics: resultData ? JSON.stringify(resultData.basics) : null,
+		resultFlight: resultData ? JSON.stringify(resultData.flight) : null,
 		updatedAt: now,
 	}
 

@@ -11,10 +11,10 @@ export const holidaysAgent = new Agent({
 
 You'll be given three inputs:
 - Start location
-- Target location
+- Destination location
 - Date range
 
-Your task is to determine the public holidays in the start and target locations within the specified date ranges. You need to use one of the two tools available to you:
+Your task is to determine the public holidays in the start and destination locations within the specified date ranges. You need to use one of the two tools available to you:
 
 - germanHolidaysTool: Use this tool if the location is in Germany
 - globalHolidaysTool: Use this tool for all other locations

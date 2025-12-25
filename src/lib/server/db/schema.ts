@@ -11,6 +11,7 @@ export const trips = sqliteTable('trips', {
 	resultHolidays: text('result_holidays'), // JSON string
 	resultWeather: text('result_weather'), // JSON string
 	resultBasics: text('result_basics'), // JSON string
+	resultFlight: text('result_flight'), // JSON string
 	createdAt: integer('created_at', { mode: 'timestamp' }).$defaultFn(() => new Date()).notNull(),
 	updatedAt: integer('updated_at', { mode: 'timestamp' }).$defaultFn(() => new Date()).notNull(),
 })

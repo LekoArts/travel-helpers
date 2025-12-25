@@ -24,6 +24,7 @@
 		"db:studio": "drizzle-kit studio"
 	},
 	"dependencies": {
+		"@ai-sdk/openai": "^2",
 		"@mastra/core": "1.0.0-beta.14",
 		"@mastra/libsql": "1.0.0-beta.8",
 		"@mastra/loggers": "1.0.0-beta.3",

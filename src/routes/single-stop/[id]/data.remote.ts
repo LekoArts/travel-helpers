@@ -1,4 +1,4 @@
-import type { BasicsOutput, HolidayOutput } from '$lib/schema'
+import type { BasicsOutput, FlightOutput, HolidayOutput } from '$lib/schema'
 import { form } from '$app/server'
 import { geocodeLocation } from '$lib/mastra/geocoding'
 import { getWeatherData } from '$lib/mastra/weather'
@@ -10,6 +10,7 @@ import { micromark } from 'micromark'
 
 const holidaysAgent = mastra.getAgentById('holidays-agent')
 const basicsAgent = mastra.getAgentById('basics-agent')
+const flightAgent = mastra.getAgentById('flight-agent')
 
 export const createSingleStop = form(SingleStopSchema, async (data) => {
 	const start = new Date(data.startDate)
@@ -19,17 +20,20 @@ export const createSingleStop = form(SingleStopSchema, async (data) => {
 		invalid('End date must be after start date')
 	}
 
-	const [holidaysResult, basicsResult, weatherResult] = await Promise.allSettled([
+	const [holidaysResult, basicsResult, weatherResult, flightsResult] = await Promise.allSettled([
 		holidaysAgent.generate(
-			`Start location: ${data.start}, Target location: ${data.destination}, Date range: ${data.startDate} to ${data.endDate}`,
+			`Start location: ${data.start}, Destination location: ${data.destination}, Date range: ${data.startDate} to ${data.endDate}`,
 		),
-		basicsAgent.generate(`Start location: ${data.start}, Destination: ${data.destination}`),
+		basicsAgent.generate(`Destination: ${data.destination}`),
 		(async () => {
 			const location = await geocodeLocation(data.destination)
 			if (!location)
 				return null
 			return getWeatherData(location.latitude, location.longitude, data.startDate, data.endDate)
 		})(),
+		flightAgent.generate(
+			`Start location: ${data.start}, Destination location: ${data.destination}, Date range: ${data.startDate} to ${data.endDate}`,
+		),
 	])
 
 	if (holidaysResult.status === 'rejected') {
@@ -38,6 +42,10 @@ export const createSingleStop = form(SingleStopSchema, async (data) => {
 
 	if (basicsResult.status === 'rejected') {
 		error(500, `Failed to fetch basics: ${basicsResult.reason}`)
+	}
+
+	if (flightsResult.status === 'rejected') {
+		error(500, `Failed to fetch flights: ${flightsResult.reason}`)
 	}
 
 	let weather = null
@@ -59,6 +67,7 @@ export const createSingleStop = form(SingleStopSchema, async (data) => {
 		holidays: holidaysResult.value.object as unknown as HolidayOutput,
 		weather,
 		basics,
+		flight: flightsResult.value.object as unknown as FlightOutput,
 	}
 
 	try {

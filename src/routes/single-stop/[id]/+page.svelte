@@ -5,6 +5,7 @@
 	import { resolve } from '$app/paths'
 	import AppSidebar from '$lib/components/app-sidebar.svelte'
 	import Collapsible from '$lib/components/collapsible.svelte'
+	import QuickFacts from '$lib/components/quick-facts.svelte'
 	import ResultItem from '$lib/components/result-item.svelte'
 	import Snippet from '$lib/components/snippet.svelte'
 	import { Button } from '$lib/components/ui/button'
@@ -55,6 +56,7 @@
 	// Track form values in local state
 	let startLocation = $state('')
 	let destinationLocation = $state('')
+	let buttonText = $state('Create Trip')
 
 	// Update local state when trip data changes
 	$effect(() => {
@@ -65,6 +67,7 @@
 				start: parseDate(data.trip.startDate),
 				end: parseDate(data.trip.endDate),
 			}
+			buttonText = 'Update Trip'
 		}
 		else {
 			// Reset to defaults for new trip
@@ -76,6 +79,7 @@
 				start: defaultStart,
 				end: defaultEnd,
 			}
+			buttonText = 'Create Trip'
 		}
 	})
 
@@ -177,9 +181,9 @@
 				</Field.Group>
 				<Button type='submit' disabled={!!pending} class='mt-4'>
 					{#if pending}
-						<Spinner /> Creating Trip...
+						<Spinner /> Loading...
 					{:else}
-						Create Trip
+						{buttonText}
 					{/if}
 				</Button>
 			</form>
@@ -225,6 +229,9 @@
 				</ResultItem>
 				<ResultItem type='card' success={!!currentResult} pending={!!pending} title='Weather Insights'>
 					<WeatherInsights data={currentResult!.weather} />
+				</ResultItem>
+				<ResultItem type='bento' success={!!currentResult} pending={!!pending} title='Flight Information'>
+					<QuickFacts flight={currentResult!.flight} />
 				</ResultItem>
 			</div>
 		{/key}
