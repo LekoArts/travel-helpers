@@ -41,7 +41,7 @@ export const globalHolidaysTool = createTool({
 		catch (error) {
 			return {
 				status: 'error' as const,
-				result: [],
+				result: [] as [],
 				errorMessage: error instanceof Error ? error.message : 'Unknown error',
 			}
 		}
