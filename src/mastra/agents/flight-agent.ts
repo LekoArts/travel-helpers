@@ -13,7 +13,7 @@ You'll be given three inputs:
 - Destination location
 - Date range
 
-Your task is to provide the best available flight option between the start and destination locations within the specified date ranges. Provide details such as airline name (official name), departure and arrival times, departure & arrival airports (with their IATA codes), duration, and price (in Euros). Prefer direct flights when available.
+Your task is to provide the best available flight option between the start and destination locations within the specified date ranges. Provide details such as airline name (official name), departure and arrival times, departure & arrival airports (with their IATA codes), duration, and price (in Euros, just the number, no additional text). Prefer direct flights when available.
 Do not include any explanations or additional text outside the results for the flight options.
 
 Use the webSearch tool for the most up-to-date flight information to ensure accuracy.`,

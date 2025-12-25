@@ -9,15 +9,10 @@ export const quickFactsAgent = new Agent({
 
 You'll be given one input: Destination
 
-Your task is to provide the following information about the destination in the provided JSON format. Add these items to the JSON:
-- Top 5 sightseeing spots with their names and a link to more information
-- Top 5 local dishes with their names and a link to more information
-- Top 5 photo spots with their names and a link to more information
-- Top 5 viewpoints with their names and a link to more information
-- Top 5 activities with their names and a link to more information
+Your task is to provide the information in the provided JSON schema. The imageUrl MUST be a valid link to an image relevant to the name.
 
-Respond in a concise and clear manner, use bullet points. Do not include any other information. Do not add any headings.`,
-	model: 'openai/gpt-4o-mini',
+Respond in a concise and clear manner.`,
+	model: 'openai/gpt-5.2',
 	memory: new Memory(),
 	defaultOptions: {
 		structuredOutput: {
