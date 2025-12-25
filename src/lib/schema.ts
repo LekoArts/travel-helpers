@@ -52,9 +52,25 @@ export const FlightOutputSchema = z.object({
 
 export type FlightOutput = z.infer<typeof FlightOutputSchema>
 
-export const QuickFactsOutputSchema = z.object({
-	viewpoints: z.array(z.object({
-		value: z.string(),
-		url: z.string().optional(),
-	})),
+/**
+ * - Top 5 sightseeing spots with their names and a link to more information
+- Top 5 local dishes with their names and a link to more information
+- Top 5 photo spots with their names and a link to more information
+- Top 5 viewpoints with their names and a link to more information
+- Top 5 activities with their names and a link to more information
+ */
+
+const QuickFactItemSchema = z.object({
+	name: z.string(),
+	link: z.string(),
 })
+
+export const QuickFactsOutputSchema = z.object({
+	sightseeing: z.array(QuickFactItemSchema).max(5),
+	localDishes: z.array(QuickFactItemSchema).max(5),
+	photoSpots: z.array(QuickFactItemSchema).max(5),
+	viewpoints: z.array(QuickFactItemSchema).max(5),
+	activities: z.array(QuickFactItemSchema).max(5),
+})
+
+export type QuickFactsOutput = z.infer<typeof QuickFactsOutputSchema>

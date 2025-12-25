@@ -1,5 +1,5 @@
 import type { WeatherData } from '$lib/mastra/weather'
-import type { BasicsOutput, FlightOutput, HolidayOutput } from '$lib/schema'
+import type { BasicsOutput, FlightOutput, HolidayOutput, QuickFactsOutput } from '$lib/schema'
 import { eq } from 'drizzle-orm'
 import { db } from './index'
 import { trips } from './schema'
@@ -14,10 +14,11 @@ export interface TripFormData {
 }
 
 export interface TripResultData {
-	holidays: HolidayOutput
+	holidays: HolidayOutput | null
 	weather: WeatherData | null
-	basics: BasicsOutput
-	flight: FlightOutput
+	basics: BasicsOutput | null
+	flight: FlightOutput | null
+	quickFacts: QuickFactsOutput | null
 }
 
 export interface Trip extends TripFormData {
@@ -45,12 +46,13 @@ export async function getTripById(threadId: string): Promise<Trip | null> {
 		startDate: trip.startDate,
 		endDate: trip.endDate,
 		context: trip.context ?? undefined,
-		result: trip.resultHolidays && trip.resultWeather && trip.resultBasics && trip.resultFlight
+		result: (trip.resultHolidays || trip.resultWeather || trip.resultBasics || trip.resultFlight || trip.resultQuickFacts)
 			? {
-					holidays: JSON.parse(trip.resultHolidays),
-					weather: JSON.parse(trip.resultWeather),
-					basics: JSON.parse(trip.resultBasics),
-					flight: JSON.parse(trip.resultFlight),
+					holidays: trip.resultHolidays ? JSON.parse(trip.resultHolidays) : null,
+					weather: trip.resultWeather ? JSON.parse(trip.resultWeather) : null,
+					basics: trip.resultBasics ? JSON.parse(trip.resultBasics) : null,
+					flight: trip.resultFlight ? JSON.parse(trip.resultFlight) : null,
+					quickFacts: trip.resultQuickFacts ? JSON.parse(trip.resultQuickFacts) : null,
 				}
 			: undefined,
 		createdAt: trip.createdAt,
@@ -71,12 +73,13 @@ export async function getAllTrips(): Promise<Trip[]> {
 		startDate: trip.startDate,
 		endDate: trip.endDate,
 		context: trip.context ?? undefined,
-		result: trip.resultHolidays && trip.resultWeather && trip.resultBasics && trip.resultFlight
+		result: (trip.resultHolidays || trip.resultWeather || trip.resultBasics || trip.resultFlight || trip.resultQuickFacts)
 			? {
-					holidays: JSON.parse(trip.resultHolidays),
-					weather: JSON.parse(trip.resultWeather),
-					basics: JSON.parse(trip.resultBasics),
-					flight: JSON.parse(trip.resultFlight),
+					holidays: trip.resultHolidays ? JSON.parse(trip.resultHolidays) : null,
+					weather: trip.resultWeather ? JSON.parse(trip.resultWeather) : null,
+					basics: trip.resultBasics ? JSON.parse(trip.resultBasics) : null,
+					flight: trip.resultFlight ? JSON.parse(trip.resultFlight) : null,
+					quickFacts: trip.resultQuickFacts ? JSON.parse(trip.resultQuickFacts) : null,
 				}
 			: undefined,
 		createdAt: trip.createdAt,
@@ -104,6 +107,7 @@ export async function upsertTrip(
 		resultWeather: resultData ? JSON.stringify(resultData.weather) : null,
 		resultBasics: resultData ? JSON.stringify(resultData.basics) : null,
 		resultFlight: resultData ? JSON.stringify(resultData.flight) : null,
+		resultQuickFacts: resultData ? JSON.stringify(resultData.quickFacts) : null,
 		updatedAt: now,
 	}
 

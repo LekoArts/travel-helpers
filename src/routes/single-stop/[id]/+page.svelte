@@ -109,7 +109,7 @@
 		{#key data.threadId}
 			{@const fields = createSingleStop.fields}
 			{@const pending = createSingleStop.pending}
-			{@const currentResult = createSingleStop.result?.data || data.trip?.result}
+			{@const result = createSingleStop.result?.data || data.trip?.result}
 			<form {...createSingleStop} oninput={() => createSingleStop.validate()} class='border bg-muted p-4 rounded-lg shadow'>
 				<h2 class='text-2xl! font-bold!'>Travel Details</h2>
 				<p class='text-muted-foreground'>Select your travel dates and location</p>
@@ -189,49 +189,64 @@
 			</form>
 			<div class='h-18 w-full'></div>
 			<div class='flex flex-col gap-6'>
-				<ResultItem type='text' success={!!currentResult} pending={!!pending} title='Basics'>
+				<ResultItem type='text' success={!!(result?.basics && result?.holidays)} pending={!!pending} title='Basics'>
 					<div class='flex flex-col gap-2'>
 						<Snippet title='Holidays'>
-							<div class='flex flex-row items-center gap-2'>
-								<div class='font-semibold text-sm'>Start:</div>
-								<div class='text-sm'>{currentResult!.holidays.start.map(i => formatDateShort(i.date)).join(', ')}</div>
-							</div>
-							<div class='flex flex-row items-center gap-2'>
-								<div class='font-semibold text-sm'>Destination:</div>
-								<div class='text-sm'>{currentResult!.holidays.destination.map(i => formatDateShort(i.date)).join(', ')}</div>
-							</div>
+							{#if result?.holidays}
+								<div class='flex flex-row items-center gap-2'>
+									<div class='font-semibold text-sm'>Start:</div>
+									<div class='text-sm'>{result.holidays.start.map(i => formatDateShort(i.date)).join(', ')}</div>
+								</div>
+								<div class='flex flex-row items-center gap-2'>
+									<div class='font-semibold text-sm'>Destination:</div>
+									<div class='text-sm'>{result.holidays.destination.map(i => formatDateShort(i.date)).join(', ')}</div>
+								</div>
+							{:else}
+								<div class='text-sm'>No holidays found for the selected dates.</div>
+							{/if}
 						</Snippet>
 						<Snippet title='Currency'>
-							<div class='flex flex-row items-center gap-2'>
-								<div class='text-sm'>{currentResult!.basics.currency.name} ({currentResult!.basics.currency.symbol})</div>
-							</div>
-							<div class='flex flex-row items-center gap-2'>
-								<div class='font-semibold text-sm'>Exchange Rate:</div>
-								<div class='text-sm'>{currentResult!.basics.exchangeRate}</div>
-							</div>
+							{#if result?.basics}
+								<div class='flex flex-row items-center gap-2'>
+									<div class='text-sm'>{result.basics.currency.name} ({result.basics.currency.symbol})</div>
+								</div>
+								<div class='flex flex-row items-center gap-2'>
+									<div class='font-semibold text-sm'>Exchange Rate:</div>
+									<div class='text-sm'>{result.basics.exchangeRate}</div>
+								</div>
+							{:else}
+								<div class='text-sm'>Currency information not available.</div>
+							{/if}
 						</Snippet>
 						<Snippet title='Time Zone'>
-							<div class='flex flex-row items-center gap-2'>
-								<div class='text-sm'>{currentResult!.basics.timezone}</div>
-							</div>
-							<div class='flex flex-row items-center gap-2'>
-								<div class='font-semibold text-sm'>Time Difference:</div>
-								<div class='text-sm'>{currentResult!.basics.timeDifference}</div>
-							</div>
-
+							{#if result?.basics}
+								<div class='flex flex-row items-center gap-2'>
+									<div class='text-sm'>{result.basics.timezone}</div>
+								</div>
+								<div class='flex flex-row items-center gap-2'>
+									<div class='font-semibold text-sm'>Time Difference:</div>
+									<div class='text-sm'>{result.basics.timeDifference}</div>
+								</div>
+							{:else}
+								<div class='text-sm'>Time zone information not available.</div>
+							{/if}
 						</Snippet>
 						<Collapsible summary='Learn more about your destination'>
 							<div class='prose dark:prose-invert'>
-								{@html currentResult!.basics.rest}
+								{@html result?.basics?.rest ?? 'No additional information available.'}
 							</div>
 						</Collapsible>
 					</div>
 				</ResultItem>
-				<ResultItem type='card' success={!!currentResult} pending={!!pending} title='Weather Insights'>
-					<WeatherInsights data={currentResult!.weather} />
+				<ResultItem type='card' success={!!result?.weather} pending={!!pending} title='Weather Insights'>
+					<WeatherInsights data={result?.weather} />
 				</ResultItem>
-				<ResultItem type='bento' success={!!currentResult} pending={!!pending} title='Flight Information'>
-					<QuickFacts flight={currentResult!.flight} />
+				<ResultItem type='bento' success={!!(result?.flight && result?.quickFacts)} pending={!!pending} title='Quick Facts'>
+					{#if result?.flight && result?.quickFacts}
+						<QuickFacts flight={result.flight} quickFacts={result.quickFacts} />
+					{:else}
+						<div class='text-sm'>Quick facts information not available.</div>
+					{/if}
 				</ResultItem>
 			</div>
 		{/key}

@@ -1,8 +1,9 @@
 <script lang='ts'>
-	import type { FlightOutput } from '$lib/schema'
+	import type { FlightOutput, QuickFactsOutput } from '$lib/schema'
 
 	interface Props {
 		flight: FlightOutput
+		quickFacts: QuickFactsOutput
 	}
 
 	const { flight }: Props = $props()

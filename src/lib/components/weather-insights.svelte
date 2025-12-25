@@ -10,7 +10,7 @@
 	import TrendingUpIcon from '@lucide/svelte/icons/trending-up'
 
 	interface Props {
-		data: WeatherData | null
+		data: WeatherData | null | undefined
 	}
 
 	const { data }: Props = $props()

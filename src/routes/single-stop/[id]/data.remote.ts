@@ -1,4 +1,4 @@
-import type { BasicsOutput, FlightOutput, HolidayOutput } from '$lib/schema'
+import type { BasicsOutput, FlightOutput, HolidayOutput, QuickFactsOutput } from '$lib/schema'
 import { form } from '$app/server'
 import { geocodeLocation } from '$lib/mastra/geocoding'
 import { getWeatherData } from '$lib/mastra/weather'
@@ -11,6 +11,7 @@ import { micromark } from 'micromark'
 const holidaysAgent = mastra.getAgentById('holidays-agent')
 const basicsAgent = mastra.getAgentById('basics-agent')
 const flightAgent = mastra.getAgentById('flight-agent')
+const quickFactsAgent = mastra.getAgentById('quick-facts-agent')
 
 export const createSingleStop = form(SingleStopSchema, async (data) => {
 	const start = new Date(data.startDate)
@@ -20,7 +21,7 @@ export const createSingleStop = form(SingleStopSchema, async (data) => {
 		invalid('End date must be after start date')
 	}
 
-	const [holidaysResult, basicsResult, weatherResult, flightsResult] = await Promise.allSettled([
+	const [holidaysResult, basicsResult, weatherResult, flightsResult, quickFactsResult] = await Promise.allSettled([
 		holidaysAgent.generate(
 			`Start location: ${data.start}, Destination location: ${data.destination}, Date range: ${data.startDate} to ${data.endDate}`,
 		),
@@ -34,6 +35,7 @@ export const createSingleStop = form(SingleStopSchema, async (data) => {
 		flightAgent.generate(
 			`Start location: ${data.start}, Destination location: ${data.destination}, Date range: ${data.startDate} to ${data.endDate}`,
 		),
+		quickFactsAgent.generate(`Destination: ${data.destination}`),
 	])
 
 	if (holidaysResult.status === 'rejected') {
@@ -46,6 +48,10 @@ export const createSingleStop = form(SingleStopSchema, async (data) => {
 
 	if (flightsResult.status === 'rejected') {
 		error(500, `Failed to fetch flights: ${flightsResult.reason}`)
+	}
+
+	if (quickFactsResult.status === 'rejected') {
+		error(500, `Failed to fetch quick facts: ${quickFactsResult.reason}`)
 	}
 
 	let weather = null
@@ -68,6 +74,7 @@ export const createSingleStop = form(SingleStopSchema, async (data) => {
 		weather,
 		basics,
 		flight: flightsResult.value.object as unknown as FlightOutput,
+		quickFacts: quickFactsResult.value.object as unknown as QuickFactsOutput,
 	}
 
 	try {

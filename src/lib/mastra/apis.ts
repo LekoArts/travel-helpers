@@ -1,7 +1,8 @@
 import type { GermanHoliday, GlobalHoliday } from '$lib/mastra/holidays'
 import type { TravelWarningListResponse, TravelWarningResponse } from '$lib/types'
 import type { CountryBasics, CountryCode } from './country-list'
-import { PUBLIC_MASTRA_API_URL } from '$env/static/public'
+
+const PUBLIC_MASTRA_API_URL: string = import.meta.env.PUBLIC_MASTRA_API_URL || 'http://localhost:4111'
 
 /**
  * A helper function to make API requests to the Mastra backend
