@@ -99,7 +99,6 @@
 			})
 		}
 	})
-
 </script>
 
 <AppSidebar items={data.items} onDelete={handleDeleteTrip} />
