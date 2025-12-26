@@ -5,6 +5,7 @@ import { basicsAgent } from './agents/basics-agent'
 import { flightAgent } from './agents/flight-agent'
 import { holidaysAgent } from './agents/holidays-agent'
 import { quickFactsAgent } from './agents/quick-facts-agent'
+import { researchAgent } from './agents/research-agent'
 
 export const mastra = new Mastra({
 	agents: {
@@ -12,6 +13,7 @@ export const mastra = new Mastra({
 		basicsAgent,
 		flightAgent,
 		quickFactsAgent,
+		researchAgent,
 	},
 	storage: new LibSQLStore({
 		id: 'mastra-storage',

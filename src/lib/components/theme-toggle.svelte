@@ -1,15 +1,17 @@
 <script lang='ts'>
 	import { buttonVariants } from '$lib/components/ui/button/index.js'
 	import * as DropdownMenu from '$lib/components/ui/dropdown-menu/index.js'
-
+	import { IsMobile } from '$lib/hooks/is-mobile.svelte'
 	import MoonIcon from '@lucide/svelte/icons/moon'
 	import SunIcon from '@lucide/svelte/icons/sun'
 	import { resetMode, setMode } from 'mode-watcher'
+
+	const isMobile = new IsMobile()
 </script>
 
 <DropdownMenu.Root>
 	<DropdownMenu.Trigger
-		class={buttonVariants({ variant: 'outline', size: 'icon' })}
+		class={buttonVariants({ variant: 'outline', size: isMobile.current ? 'icon-sm' : 'icon' })}
 	>
 		<SunIcon
 			class='h-[1.2rem] w-[1.2rem] scale-100 rotate-0 transition-all! dark:scale-0 dark:-rotate-90'

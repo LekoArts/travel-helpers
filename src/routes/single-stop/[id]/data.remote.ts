@@ -12,6 +12,7 @@ const holidaysAgent = mastra.getAgentById('holidays-agent')
 const basicsAgent = mastra.getAgentById('basics-agent')
 const flightAgent = mastra.getAgentById('flight-agent')
 const quickFactsAgent = mastra.getAgentById('quick-facts-agent')
+const researchAgent = mastra.getAgentById('research-agent')
 
 export const createSingleStop = form(SingleStopSchema, async (data) => {
 	const start = new Date(data.startDate)
@@ -21,7 +22,7 @@ export const createSingleStop = form(SingleStopSchema, async (data) => {
 		invalid('End date must be after start date')
 	}
 
-	const [holidaysResult, basicsResult, weatherResult, flightsResult, quickFactsResult] = await Promise.allSettled([
+	const [holidaysResult, basicsResult, weatherResult, flightsResult, quickFactsResult, researchResult] = await Promise.allSettled([
 		holidaysAgent.generate(
 			`Start location: ${data.start}, Destination location: ${data.destination}, Date range: ${data.startDate} to ${data.endDate}`,
 		),
@@ -36,6 +37,7 @@ export const createSingleStop = form(SingleStopSchema, async (data) => {
 			`Start location: ${data.start}, Destination location: ${data.destination}, Date range: ${data.startDate} to ${data.endDate}`,
 		),
 		quickFactsAgent.generate(`Destination: ${data.destination}`),
+		researchAgent.generate(`Destination: ${data.destination}, Travel dates: ${data.startDate} to ${data.endDate}, Additional questions: ${data.context ?? 'None'}`),
 	])
 
 	if (holidaysResult.status === 'rejected') {
@@ -54,6 +56,10 @@ export const createSingleStop = form(SingleStopSchema, async (data) => {
 		error(500, `Failed to fetch quick facts: ${quickFactsResult.reason}`)
 	}
 
+	if (researchResult.status === 'rejected') {
+		error(500, `Failed to fetch research: ${researchResult.reason}`)
+	}
+
 	let weather = null
 	if (weatherResult.status === 'fulfilled') {
 		weather = weatherResult.value
@@ -66,7 +72,7 @@ export const createSingleStop = form(SingleStopSchema, async (data) => {
 
 	const basics: BasicsOutput = {
 		...basicsStructuredOutput,
-		rest: micromark(basicsStructuredOutput.rest),
+		rest: basicsStructuredOutput?.rest ? micromark(basicsStructuredOutput.rest) : 'Not available.',
 	}
 
 	const resultData = {
@@ -75,6 +81,7 @@ export const createSingleStop = form(SingleStopSchema, async (data) => {
 		basics,
 		flight: flightsResult.value.object as unknown as FlightOutput,
 		quickFacts: quickFactsResult.value.object as unknown as QuickFactsOutput,
+		research: researchResult.value.text ? micromark(researchResult.value.text) : 'Not available.',
 	}
 
 	try {

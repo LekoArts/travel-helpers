@@ -13,6 +13,7 @@ export const trips = sqliteTable('trips', {
 	resultBasics: text('result_basics'), // JSON string
 	resultFlight: text('result_flight'), // JSON string
 	resultQuickFacts: text('result_quick_facts'), // JSON string
+	resultResearch: text('result_research'), // JSON string
 	createdAt: integer('created_at', { mode: 'timestamp' }).$defaultFn(() => new Date()).notNull(),
 	updatedAt: integer('updated_at', { mode: 'timestamp' }).$defaultFn(() => new Date()).notNull(),
 })

@@ -19,6 +19,7 @@ export interface TripResultData {
 	basics: BasicsOutput | null
 	flight: FlightOutput | null
 	quickFacts: QuickFactsOutput | null
+	research: string | null
 }
 
 export interface Trip extends TripFormData {
@@ -46,13 +47,14 @@ export async function getTripById(threadId: string): Promise<Trip | null> {
 		startDate: trip.startDate,
 		endDate: trip.endDate,
 		context: trip.context ?? undefined,
-		result: (trip.resultHolidays || trip.resultWeather || trip.resultBasics || trip.resultFlight || trip.resultQuickFacts)
+		result: (trip.resultHolidays || trip.resultWeather || trip.resultBasics || trip.resultFlight || trip.resultQuickFacts || trip.resultResearch)
 			? {
 					holidays: trip.resultHolidays ? JSON.parse(trip.resultHolidays) : null,
 					weather: trip.resultWeather ? JSON.parse(trip.resultWeather) : null,
 					basics: trip.resultBasics ? JSON.parse(trip.resultBasics) : null,
 					flight: trip.resultFlight ? JSON.parse(trip.resultFlight) : null,
 					quickFacts: trip.resultQuickFacts ? JSON.parse(trip.resultQuickFacts) : null,
+					research: trip.resultResearch ? trip.resultResearch : null,
 				}
 			: undefined,
 		createdAt: trip.createdAt,
@@ -73,13 +75,14 @@ export async function getAllTrips(): Promise<Trip[]> {
 		startDate: trip.startDate,
 		endDate: trip.endDate,
 		context: trip.context ?? undefined,
-		result: (trip.resultHolidays || trip.resultWeather || trip.resultBasics || trip.resultFlight || trip.resultQuickFacts)
+		result: (trip.resultHolidays || trip.resultWeather || trip.resultBasics || trip.resultFlight || trip.resultQuickFacts || trip.resultResearch)
 			? {
 					holidays: trip.resultHolidays ? JSON.parse(trip.resultHolidays) : null,
 					weather: trip.resultWeather ? JSON.parse(trip.resultWeather) : null,
 					basics: trip.resultBasics ? JSON.parse(trip.resultBasics) : null,
 					flight: trip.resultFlight ? JSON.parse(trip.resultFlight) : null,
 					quickFacts: trip.resultQuickFacts ? JSON.parse(trip.resultQuickFacts) : null,
+					research: trip.resultResearch ? trip.resultResearch : null,
 				}
 			: undefined,
 		createdAt: trip.createdAt,
@@ -108,6 +111,7 @@ export async function upsertTrip(
 		resultBasics: resultData ? JSON.stringify(resultData.basics) : null,
 		resultFlight: resultData ? JSON.stringify(resultData.flight) : null,
 		resultQuickFacts: resultData ? JSON.stringify(resultData.quickFacts) : null,
+		resultResearch: resultData ? resultData.research : null,
 		updatedAt: now,
 	}
 

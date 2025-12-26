@@ -9,8 +9,7 @@
 
 <AppSidebar {items} />
 <Sidebar.Inset>
-	<main>
-		<h1>Welcome to SvelteKit</h1>
-		<p>Visit <a href='https://svelte.dev/docs/kit'>svelte.dev/docs/kit</a> to read the documentation</p>
+	<main class='flex items-center justify-center h-full'>
+		<img alt="" src='https://blob.gifcities.org/gifcities/45MJIYGOXNEVP533YKB4V752LYWGLLSA.gif' />
 	</main>
 </Sidebar.Inset>

@@ -247,6 +247,15 @@
 						<div class='text-sm'>Quick facts information not available.</div>
 					{/if}
 				</ResultItem>
+				<ResultItem type='text' success={!!result?.research} pending={!!pending} title='Research'>
+					{#if result?.research}
+						<div class='prose dark:prose-invert'>
+							{@html result.research}
+						</div>
+					{:else}
+						<div class='text-sm'>Research information not available.</div>
+					{/if}
+				</ResultItem>
 			</div>
 		{/key}
 	</div>
