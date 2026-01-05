@@ -16,34 +16,34 @@ https://github.com/user-attachments/assets/8e78c3d3-1ad6-4e46-bd59-26a5d64fd88f
 
 1. Clone the repository:
 
-```bash
-git clone git@github.com:LekoArts/travel-helpers.git
-cd travel-helpers
-```
+   ```bash
+   git clone git@github.com:LekoArts/travel-helpers.git
+   cd travel-helpers
+   ```
 
 2. Install dependencies:
 
-```bash
-pnpm install
-```
+   ```bash
+   pnpm install
+   ```
 
 3. Configure environment variables:
 
-```bash
-cp .env.example .env
-```
+   ```bash
+   cp .env.example .env
+   ```
 
-Edit `.env` and add your configuration:
+   Edit `.env` and add your configuration:
 
-```
-OPENAI_API_KEY=your-api-key
-```
+   ```
+   OPENAI_API_KEY=your-api-key
+   ```
 
 4. Initialize the database:
 
-```bash
-pnpm db:push
-```
+   ```bash
+   pnpm db:push
+   ```
 
 ## Development
 
