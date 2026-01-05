@@ -1,38 +1,66 @@
-# sv
+# Travel Helpers
 
-Everything you need to build a Svelte project, powered by [`sv`](https://github.com/sveltejs/cli).
+Building an AI-powered travel assistant isn't something new or novel, however I'm personally not really satisfied with the overly non-deterministic nature of most of these apps. So I want to mix deterministic API calls with AI to get the best of both worlds.
 
-## Creating a project
+The APIs and prompts are quite specific to the way I like to travel and where I'm from but feel free to fork and adapt it to your own needs.
 
-If you're seeing this, you've probably already done this step. Congrats!
+<video src="travel-helpers-demo.mp4"></video>
 
-```sh
-# create a new project in the current directory
-npx sv create
+## Prerequisites
 
-# create a new project in my-app
-npx sv create my-app
+- Node.js (LTS version recommended)
+- pnpm 10.23.0 or higher
+- OpenAI API key
+
+## Installation
+
+1. Clone the repository:
+
+```bash
+git clone git@github.com:LekoArts/travel-helpers.git
+cd travel-helpers
 ```
 
-## Developing
+2. Install dependencies:
 
-Once you've created a project and installed dependencies with `npm install` (or `pnpm install` or `yarn`), start a development server:
-
-```sh
-npm run dev
-
-# or start the server and open the app in a new browser tab
-npm run dev -- --open
+```bash
+pnpm install
 ```
 
-## Building
+3. Configure environment variables:
 
-To create a production version of your app:
-
-```sh
-npm run build
+```bash
+cp .env.example .env
 ```
 
-You can preview the production build with `npm run preview`.
+Edit `.env` and add your configuration:
 
-> To deploy your app, you may need to install an [adapter](https://svelte.dev/docs/kit/adapters) for your target environment.
+```
+OPENAI_API_KEY=your-api-key
+```
+
+4. Initialize the database:
+
+```bash
+pnpm db:push
+```
+
+## Development
+
+Start the development server:
+
+```bash
+pnpm dev
+```
+
+This runs both the Vite development server and Mastra in parallel. The application will be available at `http://localhost:5173`.
+
+## Agents
+
+The application includes several specialized Mastra agents:
+
+- **Basics Agent**: General travel information and basics
+- **Flight Agent**: Flight-related queries and assistance
+- **Holidays Agent**: Holiday calendar and event information
+- **Quick Facts Agent**: Rapid destination facts and statistics
+- **Research Agent**: In-depth destination research

@@ -1,7 +1,7 @@
 <script lang='ts'>
 	/* eslint-disable svelte/no-at-html-tags */
 
-	import { goto } from '$app/navigation'
+	import { goto, invalidateAll } from '$app/navigation'
 	import { resolve } from '$app/paths'
 	import AppSidebar from '$lib/components/app-sidebar.svelte'
 	import Collapsible from '$lib/components/collapsible.svelte'
@@ -37,6 +37,9 @@
 				throw new Error('Failed to delete trip')
 			}
 
+			// Invalidate all data to force reload of sidebar items
+			await invalidateAll()
+			
 			// Redirect to new trip page after successful deletion
 			await goto(resolve('/single-stop/new'))
 		}
