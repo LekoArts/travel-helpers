@@ -4,7 +4,7 @@ Building an AI-powered travel assistant isn't something new or novel, however I'
 
 The APIs and prompts are quite specific to the way I like to travel and where I'm from but feel free to fork and adapt it to your own needs.
 
-<video src="./travel-helpers-demo.mp4" width="100%" controls></video>
+https://github.com/user-attachments/assets/8e78c3d3-1ad6-4e46-bd59-26a5d64fd88f
 
 ## Prerequisites
 
