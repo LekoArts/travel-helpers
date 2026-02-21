@@ -10,9 +10,8 @@
 
 	const { flight, quickFacts }: Props = $props()
 </script>
-
-<section class='grid gap-4 lg:grid-cols-3 lg:grid-rows-2'>
-	<div class='relative lg:row-span-2'>
+<section class='grid gap-4 lg:grid-cols-3 lg:grid-rows-3'>
+	<div class='relative lg:row-span-3'>
 		<div class='absolute inset-px rounded-lg border bg-card lg:rounded-l-4xl'></div>
 		<div class='relative flex h-full flex-col overflow-hidden rounded-[calc(var(--radius-lg)+1px)] lg:rounded-l-[calc(2rem+1px)]'>
 			<div class='px-8 pt-8 pb-3 sm:px-10 sm:pt-10 sm:pb-0'>
@@ -21,7 +20,7 @@
 					<ul class='flex flex-wrap gap-x-4 gap-y-1'>
 						{#each quickFacts.viewpoints.items as viewpoint}
 							<li>
-								<a target='_blank' href={viewpoint.link}>{viewpoint.name}</a>
+								<a target='_blank' class='hover:underline' href={viewpoint.link}>{viewpoint.name}</a>
 							</li>
 						{/each}
 					</ul>
@@ -35,30 +34,7 @@
 		</div>
 		<div class='pointer-events-none absolute inset-px rounded-lg shadow-sm lg:rounded-l-4xl'></div>
 	</div>
-	<div class='relative max-lg:row-start-1'>
-		<div class='absolute inset-px rounded-lg bg-card border max-lg:rounded-t-4xl'></div>
-		<div class='relative flex h-full flex-col overflow-hidden rounded-[calc(var(--radius-lg)+1px)] max-lg:rounded-t-[calc(2rem+1px)]'>
-			<div class='px-8 pt-8 sm:px-10 sm:pt-10'>
-				<h3 class='mt-2 text-2xl font-medium tracking-tight text-card-foreground max-lg:text-center'>Local Dishes</h3>
-				<div class='mt-4 max-w-lg text-muted-foreground max-lg:text-center'>
-					<ul class='flex flex-wrap gap-x-4 gap-y-1'>
-						{#each quickFacts.localDishes.items as dish}
-							<li>
-								<a target='_blank' href={dish.link}>{dish.name}</a>
-							</li>
-						{/each}
-					</ul>
-				</div>
-			</div>
-			<div class='@container relative min-h-50 w-full grow max-lg:mx-auto max-lg:max-w-sm'>
-				<div class='absolute inset-x-10 top-10 bottom-0.5 overflow-hidden rounded-t-[6cqw]'>
-					<img loading='lazy' src={quickFacts.localDishes.imageUrl} alt="" class='size-full object-cover object-top' />
-				</div>
-			</div>
-		</div>
-		<div class='pointer-events-none absolute inset-px rounded-lg shadow-sm max-lg:rounded-t-4xl'></div>
-	</div>
-	<div class='relative max-lg:row-start-3 lg:col-start-2 lg:row-start-2'>
+	<div class='relative max-lg:row-start-3 lg:col-start-2 lg:row-start-1'>
 		<div class='absolute inset-px rounded-lg bg-card border'></div>
 		<div class='relative flex h-full flex-col overflow-hidden rounded-[calc(var(--radius-lg)+1px)]'>
 			<div class='px-8 pt-8 sm:px-10 sm:pt-10'>
@@ -82,7 +58,30 @@
 		</div>
 		<div class='pointer-events-none absolute inset-px rounded-lg shadow-sm'></div>
 	</div>
-	<div class='relative lg:row-span-2'>
+	<div class='relative max-lg:row-start-1 lg:col-start-2 lg:row-span-2'>
+		<div class='absolute inset-px rounded-lg bg-card border max-lg:rounded-t-4xl'></div>
+		<div class='relative flex h-full flex-col overflow-hidden rounded-[calc(var(--radius-lg)+1px)] max-lg:rounded-t-[calc(2rem+1px)]'>
+			<div class='px-8 pt-8 sm:px-10 sm:pt-10'>
+				<h3 class='mt-2 text-2xl font-medium tracking-tight text-card-foreground max-lg:text-center'>Local Dishes</h3>
+				<div class='mt-4 max-w-lg text-muted-foreground max-lg:text-center'>
+					<ul class='flex flex-wrap gap-x-4 gap-y-1'>
+						{#each quickFacts.localDishes.items as dish}
+							<li>
+								<a target='_blank' class='hover:underline' href={dish.link}>{dish.name}</a>
+							</li>
+						{/each}
+					</ul>
+				</div>
+			</div>
+			<div class='@container relative min-h-50 w-full grow max-lg:mx-auto max-lg:max-w-sm'>
+				<div class='absolute inset-x-10 top-10 bottom-0.5 overflow-hidden rounded-t-[6cqw]'>
+					<img loading='lazy' src={quickFacts.localDishes.imageUrl} alt="" class='size-full object-cover object-top' />
+				</div>
+			</div>
+		</div>
+		<div class='pointer-events-none absolute inset-px rounded-lg shadow-sm max-lg:rounded-t-4xl'></div>
+	</div>
+	<div class='relative lg:row-span-3 lg:row-start-1'>
 		<div class='absolute inset-px rounded-lg bg-card border max-lg:rounded-b-4xl lg:rounded-r-4xl'></div>
 		<div class='relative flex h-full flex-col overflow-hidden rounded-[calc(var(--radius-lg)+1px)] max-lg:rounded-b-[calc(2rem+1px)] lg:rounded-r-[calc(2rem+1px)]'>
 			<div class='px-8 pt-8 pb-3 sm:px-10 sm:pt-10 sm:pb-0'>
@@ -91,7 +90,7 @@
 					<ul class='flex flex-wrap gap-x-4 gap-y-1'>
 						{#each quickFacts.sightseeing.items as sight}
 							<li>
-								<a target='_blank' href={sight.link}>{sight.name}</a>
+								<a target='_blank' class='hover:underline' href={sight.link}>{sight.name}</a>
 							</li>
 						{/each}
 					</ul>
