@@ -1,4 +1,3 @@
-import { openai } from '@ai-sdk/openai'
 import { Agent } from '@mastra/core/agent'
 import { Memory } from '@mastra/memory'
 import { FlightOutputSchema } from '../../lib/schema'
@@ -6,21 +5,23 @@ import { FlightOutputSchema } from '../../lib/schema'
 export const flightAgent = new Agent({
 	id: 'flight-agent',
 	name: 'Flight Agent',
-	instructions: `You are a helpful assistant that provides information about flights between two locations.
+	instructions: `You are a helpful assistant that provides estimated flight information between two locations.
 
 You'll be given three inputs:
 - Start location
 - Destination location
 - Date range
 
-Your task is to provide the best available flight option between the start and destination locations within the specified date ranges. Provide details such as airline name (common name, only give one short name, not full official name), departure and arrival times, departure & arrival airports (with their IATA codes), duration (in hours), and price (in Euros, just the number, no additional text). Prefer direct flights when available.
-Do not include any explanations or additional text outside the results for the flight options.
+Your task is to provide a realistic flight estimate between the start and destination locations. Use your knowledge to determine:
+- The most common airline(s) operating direct flights on this route (common name, only give one short name, not full official name)
+- The nearest major airports for departure and arrival (with their IATA codes)
+- Realistic departure and arrival times
+- Estimated flight duration (in hours)
+- A rough price estimate (in Euros, just the number, no additional text)
 
-Use the webSearch tool for the most up-to-date flight information to ensure accuracy.`,
-	model: 'openai/gpt-5.2',
-	tools: {
-		webSearch: openai.tools.webSearch(),
-	},
+Prefer direct flights when available. If no direct flight exists, pick the most common connection.
+Do not include any explanations or additional text outside the results for the flight options.`,
+	model: 'openai/gpt-5-mini',
 	memory: new Memory(),
 	defaultOptions: {
 		structuredOutput: {

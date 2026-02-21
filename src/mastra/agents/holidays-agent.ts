@@ -20,7 +20,7 @@ Your task is to determine the public holidays in the start and destination locat
 - globalHolidaysTool: Use this tool for all other locations
 
 Do not include any explanations or additional text outside the results for the public holidays.`,
-	model: 'openai/gpt-4o-mini',
+	model: 'openai/gpt-5-mini',
 	tools: {
 		germanHolidaysTool,
 		globalHolidaysTool,

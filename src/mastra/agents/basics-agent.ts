@@ -31,7 +31,7 @@ Respond in a concise and clear manner, use bullet points. Do not include any oth
 Use the following tools to get accurate information:
 - countryTool: Use this tool to get general information about the destination country, including currency exchange rate to Euro.
 - foreignOfficeTool: Use this tool to get information about a country from the German foreign office.`,
-	model: 'openai/gpt-4o-mini',
+	model: 'openai/gpt-5-mini',
 	memory: new Memory(),
 	tools: {
 		countryTool,
