@@ -1,6 +1,7 @@
 <script lang='ts'>
 	/* eslint-disable svelte/no-at-html-tags */
 
+	import { enhance } from '$app/forms'
 	import { goto, invalidateAll } from '$app/navigation'
 	import { resolve } from '$app/paths'
 	import AppSidebar from '$lib/components/app-sidebar.svelte'
@@ -20,12 +21,19 @@
 	import { formatDateShort } from '$lib/utils'
 	import { getLocalTimeZone, parseDate, today } from '@internationalized/date'
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down'
-	import { untrack } from 'svelte'
-	import { createSingleStop as createSingleStopBase } from './data.remote'
 
-	const { data } = $props()
-
-	const createSingleStop = $derived.by(() => createSingleStopBase.for(data.threadId))
+	const { data, form: formResult } = $props()
+	let submitting = $state(false)
+	let processing = $state(false)
+	// Optimistic sidebar items — updated immediately on submit, then synced from server
+	let optimisticItem = $state<{ id: string, title: string, url: string } | null>(null)
+	const sidebarItems = $derived.by(() => {
+		const items = [...data.items]
+		if (optimisticItem && !items.some(i => i.id === optimisticItem!.id)) {
+			items.unshift(optimisticItem)
+		}
+		return items
+	})
 
 	async function handleDeleteTrip(threadId: string) {
 		try {
@@ -37,10 +45,7 @@
 				throw new Error('Failed to delete trip')
 			}
 
-			// Invalidate all data to force reload of sidebar items
 			await invalidateAll()
-			
-			// Redirect to new trip page after successful deletion
 			await goto(resolve('/single-stop/new'))
 		}
 		catch (error) {
@@ -48,17 +53,17 @@
 		}
 	}
 
-	const start = today(getLocalTimeZone())
-	const end = start.add({ days: 7 })
+	const defaultStart = today(getLocalTimeZone())
+	const defaultEnd = defaultStart.add({ days: 7 })
 
 	let calendarValue = $state({
-		start,
-		end,
+		start: defaultStart,
+		end: defaultEnd,
 	})
 
-	// Track form values in local state
 	let startLocation = $state('')
 	let destinationLocation = $state('')
+	let context = $state('')
 	let buttonText = $state('Create Trip')
 
 	// Update local state when trip data changes
@@ -66,6 +71,7 @@
 		if (data.trip) {
 			startLocation = data.trip.start
 			destinationLocation = data.trip.destination
+			context = data.trip.context ?? ''
 			calendarValue = {
 				start: parseDate(data.trip.startDate),
 				end: parseDate(data.trip.endDate),
@@ -73,49 +79,78 @@
 			buttonText = 'Update Trip'
 		}
 		else {
-			// Reset to defaults for new trip
 			startLocation = ''
 			destinationLocation = ''
-			const defaultStart = today(getLocalTimeZone())
-			const defaultEnd = defaultStart.add({ days: 7 })
-			calendarValue = {
-				start: defaultStart,
-				end: defaultEnd,
-			}
+			context = ''
+			const s = today(getLocalTimeZone())
+			const e = s.add({ days: 7 })
+			calendarValue = { start: s, end: e }
 			buttonText = 'Create Trip'
 		}
 	})
 
-	// Sync calendar value to form fields whenever calendar changes (user interaction)
+	const startDateStr = $derived(calendarValue?.start?.toString() ?? '')
+	const endDateStr = $derived(calendarValue?.end?.toString() ?? '')
+	// Streaming data (form was just submitted) — assigned to a local for narrowing
+	const streaming = $derived(data.streaming)
+	// Static result from DB (existing trip)
+	const staticResult = $derived(data.trip?.result)
+	// Whether to show results at all (includes processing for immediate skeleton display)
+	const showResults = $derived(!!streaming || !!staticResult || processing)
+
+	// When streaming arrives, processing is handled by the {#await} blocks
 	$effect(() => {
-		// Only react to calendarValue changes
-		const currentCalendar = calendarValue
-
-		if (currentCalendar?.start && currentCalendar?.end) {
-			const startStr = currentCalendar.start.toString()
-			const endStr = currentCalendar.end.toString()
-
-			// Use untrack to avoid triggering the form → calendar sync effect
-			untrack(() => {
-				createSingleStop.fields.startDate.set(startStr)
-				createSingleStop.fields.endDate.set(endStr)
-			})
-		}
+		if (streaming)
+			processing = false
 	})
+
+	// When the workflow finishes and is saved to DB, invalidate to reload fresh data (updates sidebar)
+	$effect(() => {
+		if (!streaming)
+			return
+		streaming.saved.then(() => invalidateAll()).catch(() => {})
+	})
+
+	// Validation errors from form action — use Record type for safe access
+	const errors = $derived(formResult?.errors as Record<string, string[]> | undefined)
 </script>
 
-<AppSidebar items={data.items} onDelete={handleDeleteTrip} />
+<AppSidebar items={sidebarItems} onDelete={handleDeleteTrip} />
 <Sidebar.Inset>
 	<h1 class='sr-only'>Single Stop</h1>
 	<div>
 		{#key data.threadId}
-			{@const fields = createSingleStop.fields}
-			{@const pending = createSingleStop.pending}
-			{@const result = createSingleStop.result?.data || data.trip?.result}
-			<form {...createSingleStop} oninput={() => createSingleStop.validate()} class='border bg-muted p-4 rounded-lg shadow'>
+			<form
+				method='POST'
+				use:enhance={() => {
+					submitting = true
+					processing = true
+					buttonText = 'Update Trip'
+
+					// Optimistically add this trip to the sidebar immediately
+					const startDate = new Date(startDateStr)
+					const endDate = new Date(endDateStr)
+					const fmtStart = startDate.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' })
+					const fmtEnd = endDate.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' })
+					optimisticItem = {
+						id: data.threadId,
+						title: `${destinationLocation} (${fmtStart} - ${fmtEnd})`,
+						url: `/single-stop/${data.threadId}`,
+					}
+
+					return async ({ update }) => {
+						await update({ reset: false })
+						submitting = false
+						optimisticItem = null // server data has arrived, no longer needed
+					}
+				}}
+				class='border bg-muted p-4 rounded-lg shadow'
+			>
 				<h2 class='text-2xl! font-bold!'>Travel Details</h2>
 				<p class='text-muted-foreground'>Select your travel dates and location</p>
 				<input type='hidden' name='threadId' value={data.threadId} />
+				<input type='hidden' name='startDate' value={startDateStr} />
+				<input type='hidden' name='endDate' value={endDateStr} />
 				<Field.Group class='grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4 mt-4'>
 					<Field.Field orientation='vertical'>
 						<Field.Label for='start'>Start</Field.Label>
@@ -125,9 +160,11 @@
 							placeholder='Frankfurt am Main'
 							bind:value={startLocation}
 						/>
-						{#each fields.start.issues() as issue}
-							<Field.Error>{issue.message}</Field.Error>
-						{/each}
+						{#if errors?.start}
+							{#each errors.start as issue}
+								<Field.Error>{issue}</Field.Error>
+							{/each}
+						{/if}
 					</Field.Field>
 					<Field.Field orientation='vertical'>
 						<Field.Label for='destination'>Destination</Field.Label>
@@ -137,14 +174,14 @@
 							placeholder='Seoul'
 							bind:value={destinationLocation}
 						/>
-						{#each fields.destination.issues() as issue}
-							<Field.Error>{issue.message}</Field.Error>
-						{/each}
+						{#if errors?.destination}
+							{#each errors.destination as issue}
+								<Field.Error>{issue}</Field.Error>
+							{/each}
+						{/if}
 					</Field.Field>
 					<Field.Field>
 						<Field.Label for='dateRange'>Travel dates</Field.Label>
-						<input type='hidden' {...fields.startDate.as('text')} />
-						<input type='hidden' {...fields.endDate.as('text')} />
 						<Popover.Root>
 							<Popover.Trigger>
 								{#snippet child({ props })}
@@ -166,100 +203,215 @@
 								/>
 							</Popover.Content>
 						</Popover.Root>
-						{#each fields.startDate.issues() as issue}
-							<Field.Error>{issue.message}</Field.Error>
-						{/each}
-						{#each fields.endDate.issues() as issue}
-							<Field.Error>{issue.message}</Field.Error>
-						{/each}
+						{#if errors?.startDate}
+							{#each errors.startDate as issue}
+								<Field.Error>{issue}</Field.Error>
+							{/each}
+						{/if}
+						{#if errors?.endDate}
+							{#each errors.endDate as issue}
+								<Field.Error>{issue}</Field.Error>
+							{/each}
+						{/if}
 					</Field.Field>
 					<Field.Field>
 						<Field.Label for='context'>Additional questions</Field.Label>
-						<Textarea placeholder="Anything else you'd like to know?" id='context' {...fields.context.as('text')} class='resize-none h-20' />
-						{#each fields.context.issues() as issue}
-							<Field.Error>{issue.message}</Field.Error>
-						{/each}
+						<Textarea placeholder="Anything else you'd like to know?" id='context' name='context' bind:value={context} class='resize-none h-20' />
 					</Field.Field>
 				</Field.Group>
-				<Button type='submit' disabled={!!pending} class='mt-4'>
-					{#if pending}
+				<Button type='submit' disabled={submitting || processing || !!streaming} class='mt-4'>
+					{#if submitting}
 						<Spinner /> Loading...
 					{:else}
 						{buttonText}
 					{/if}
 				</Button>
 			</form>
-			<div class='h-18 w-full'></div>
-			<div class='flex flex-col gap-6'>
-				<ResultItem type='text' success={!!(result?.basics && result?.holidays)} pending={!!pending} title='Basics'>
-					<div class='flex flex-col gap-2'>
-						<Snippet title='Holidays'>
-							{#if result?.holidays}
-								<div class='flex flex-row items-center gap-2'>
-									<div class='font-semibold text-sm'>Start:</div>
-									<div class='text-sm'>{result.holidays.start.map(i => formatDateShort(i.date)).join(', ')}</div>
+			{#if showResults}
+				<div class='h-18 w-full'></div>
+				<div class='flex flex-col gap-6'>
+					{#if processing}
+						<ResultItem type='text' pending={true} success={false} title='Basics'>
+							<div></div>
+						</ResultItem>
+						<ResultItem type='card' pending={true} success={false} title='Weather Insights'>
+							<div></div>
+						</ResultItem>
+						<ResultItem type='bento' pending={true} success={false} title='Quick Facts'>
+							<div></div>
+						</ResultItem>
+						<ResultItem type='text' pending={true} success={false} title='Research'>
+							<div></div>
+						</ResultItem>
+					{:else if streaming}
+						{#await Promise.all([streaming.basics, streaming.holidays])}
+							<ResultItem type='text' pending={true} success={false} title='Basics'>
+								<div></div>
+							</ResultItem>
+						{:then [basics, holidays]}
+							<ResultItem type='text' pending={false} success={!!(basics && holidays)} title='Basics'>
+								<div class='flex flex-col gap-2'>
+									<Snippet title='Holidays'>
+										{#if holidays}
+											<div class='flex flex-row items-center gap-2'>
+												<div class='font-semibold text-sm'>Start:</div>
+												<div class='text-sm'>{holidays.start.map((i: { date: string }) => formatDateShort(i.date)).join(', ')}</div>
+											</div>
+											<div class='flex flex-row items-center gap-2'>
+												<div class='font-semibold text-sm'>Destination:</div>
+												<div class='text-sm'>{holidays.destination.map((i: { date: string }) => formatDateShort(i.date)).join(', ')}</div>
+											</div>
+										{:else}
+											<div class='text-sm'>No holidays found for the selected dates.</div>
+										{/if}
+									</Snippet>
+									<Snippet title='Currency'>
+										{#if basics}
+											<div class='flex flex-row items-center gap-2'>
+												<div class='text-sm'>{basics.currency.name} ({basics.currency.symbol})</div>
+											</div>
+											<div class='flex flex-row items-center gap-2'>
+												<div class='font-semibold text-sm'>Exchange Rate:</div>
+												<div class='text-sm'>{basics.exchangeRate}</div>
+											</div>
+										{:else}
+											<div class='text-sm'>Currency information not available.</div>
+										{/if}
+									</Snippet>
+									<Snippet title='Time Zone'>
+										{#if basics}
+											<div class='flex flex-row items-center gap-2'>
+												<div class='text-sm'>{basics.timezone}</div>
+											</div>
+											<div class='flex flex-row items-center gap-2'>
+												<div class='font-semibold text-sm'>Time Difference:</div>
+												<div class='text-sm'>{basics.timeDifference}</div>
+											</div>
+										{:else}
+											<div class='text-sm'>Time zone information not available.</div>
+										{/if}
+									</Snippet>
+									<Collapsible summary='Learn more about your destination'>
+										<div class='prose dark:prose-invert'>
+											{@html basics?.rest ?? 'No additional information available.'}
+										</div>
+									</Collapsible>
 								</div>
-								<div class='flex flex-row items-center gap-2'>
-									<div class='font-semibold text-sm'>Destination:</div>
-									<div class='text-sm'>{result.holidays.destination.map(i => formatDateShort(i.date)).join(', ')}</div>
-								</div>
-							{:else}
-								<div class='text-sm'>No holidays found for the selected dates.</div>
-							{/if}
-						</Snippet>
-						<Snippet title='Currency'>
-							{#if result?.basics}
-								<div class='flex flex-row items-center gap-2'>
-									<div class='text-sm'>{result.basics.currency.name} ({result.basics.currency.symbol})</div>
-								</div>
-								<div class='flex flex-row items-center gap-2'>
-									<div class='font-semibold text-sm'>Exchange Rate:</div>
-									<div class='text-sm'>{result.basics.exchangeRate}</div>
-								</div>
-							{:else}
-								<div class='text-sm'>Currency information not available.</div>
-							{/if}
-						</Snippet>
-						<Snippet title='Time Zone'>
-							{#if result?.basics}
-								<div class='flex flex-row items-center gap-2'>
-									<div class='text-sm'>{result.basics.timezone}</div>
-								</div>
-								<div class='flex flex-row items-center gap-2'>
-									<div class='font-semibold text-sm'>Time Difference:</div>
-									<div class='text-sm'>{result.basics.timeDifference}</div>
-								</div>
-							{:else}
-								<div class='text-sm'>Time zone information not available.</div>
-							{/if}
-						</Snippet>
-						<Collapsible summary='Learn more about your destination'>
-							<div class='prose dark:prose-invert'>
-								{@html result?.basics?.rest ?? 'No additional information available.'}
+							</ResultItem>
+						{/await}
+
+						{#await streaming.weather}
+							<ResultItem type='card' pending={true} success={false} title='Weather Insights'>
+								<div></div>
+							</ResultItem>
+						{:then weather}
+							<ResultItem type='card' pending={false} success={!!weather} title='Weather Insights'>
+								<WeatherInsights data={weather} />
+							</ResultItem>
+						{/await}
+
+						{#await Promise.all([streaming.flight, streaming.quickFacts])}
+							<ResultItem type='bento' pending={true} success={false} title='Quick Facts'>
+								<div></div>
+							</ResultItem>
+						{:then [flight, quickFacts]}
+							<ResultItem type='bento' pending={false} success={!!(flight && quickFacts)} title='Quick Facts'>
+								{#if flight && quickFacts}
+									<QuickFacts {flight} {quickFacts} />
+								{:else}
+									<div class='text-sm'>Quick facts information not available.</div>
+								{/if}
+							</ResultItem>
+						{/await}
+
+						{#await streaming.research}
+							<ResultItem type='text' pending={true} success={false} title='Research'>
+								<div></div>
+							</ResultItem>
+						{:then research}
+							<ResultItem type='text' pending={false} success={!!research} title='Research'>
+								{#if research}
+									<div class='prose dark:prose-invert'>
+										{@html research}
+									</div>
+								{:else}
+									<div class='text-sm'>Research information not available.</div>
+								{/if}
+							</ResultItem>
+						{/await}
+					{:else}
+						{@const result = staticResult}
+						<ResultItem type='text' pending={false} success={!!(result?.basics && result?.holidays)} title='Basics'>
+							<div class='flex flex-col gap-2'>
+								<Snippet title='Holidays'>
+									{#if result?.holidays}
+										<div class='flex flex-row items-center gap-2'>
+											<div class='font-semibold text-sm'>Start:</div>
+											<div class='text-sm'>{result.holidays.start.map((i: { date: string }) => formatDateShort(i.date)).join(', ')}</div>
+										</div>
+										<div class='flex flex-row items-center gap-2'>
+											<div class='font-semibold text-sm'>Destination:</div>
+											<div class='text-sm'>{result.holidays.destination.map((i: { date: string }) => formatDateShort(i.date)).join(', ')}</div>
+										</div>
+									{:else}
+										<div class='text-sm'>No holidays found for the selected dates.</div>
+									{/if}
+								</Snippet>
+								<Snippet title='Currency'>
+									{#if result?.basics}
+										<div class='flex flex-row items-center gap-2'>
+											<div class='text-sm'>{result.basics.currency.name} ({result.basics.currency.symbol})</div>
+										</div>
+										<div class='flex flex-row items-center gap-2'>
+											<div class='font-semibold text-sm'>Exchange Rate:</div>
+											<div class='text-sm'>{result.basics.exchangeRate}</div>
+										</div>
+									{:else}
+										<div class='text-sm'>Currency information not available.</div>
+									{/if}
+								</Snippet>
+								<Snippet title='Time Zone'>
+									{#if result?.basics}
+										<div class='flex flex-row items-center gap-2'>
+											<div class='text-sm'>{result.basics.timezone}</div>
+										</div>
+										<div class='flex flex-row items-center gap-2'>
+											<div class='font-semibold text-sm'>Time Difference:</div>
+											<div class='text-sm'>{result.basics.timeDifference}</div>
+										</div>
+									{:else}
+										<div class='text-sm'>Time zone information not available.</div>
+									{/if}
+								</Snippet>
+								<Collapsible summary='Learn more about your destination'>
+									<div class='prose dark:prose-invert'>
+										{@html result?.basics?.rest ?? 'No additional information available.'}
+									</div>
+								</Collapsible>
 							</div>
-						</Collapsible>
-					</div>
-				</ResultItem>
-				<ResultItem type='card' success={!!result?.weather} pending={!!pending} title='Weather Insights'>
-					<WeatherInsights data={result?.weather} />
-				</ResultItem>
-				<ResultItem type='bento' success={!!(result?.flight && result?.quickFacts)} pending={!!pending} title='Quick Facts'>
-					{#if result?.flight && result?.quickFacts}
-						<QuickFacts flight={result.flight} quickFacts={result.quickFacts} />
-					{:else}
-						<div class='text-sm'>Quick facts information not available.</div>
+						</ResultItem>
+						<ResultItem type='card' pending={false} success={!!result?.weather} title='Weather Insights'>
+							<WeatherInsights data={result?.weather} />
+						</ResultItem>
+						<ResultItem type='bento' pending={false} success={!!(result?.flight && result?.quickFacts)} title='Quick Facts'>
+							{#if result?.flight && result?.quickFacts}
+								<QuickFacts flight={result.flight} quickFacts={result.quickFacts} />
+							{:else}
+								<div class='text-sm'>Quick facts information not available.</div>
+							{/if}
+						</ResultItem>
+						<ResultItem type='text' pending={false} success={!!result?.research} title='Research'>
+							{#if result?.research}
+								<div class='prose dark:prose-invert'>
+									{@html result.research}
+								</div>
+							{:else}
+								<div class='text-sm'>Research information not available.</div>
+							{/if}
+						</ResultItem>
 					{/if}
-				</ResultItem>
-				<ResultItem type='text' success={!!result?.research} pending={!!pending} title='Research'>
-					{#if result?.research}
-						<div class='prose dark:prose-invert'>
-							{@html result.research}
-						</div>
-					{:else}
-						<div class='text-sm'>Research information not available.</div>
-					{/if}
-				</ResultItem>
-			</div>
+				</div>
+			{/if}
 		{/key}
 	</div>
 </Sidebar.Inset>

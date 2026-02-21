@@ -9,7 +9,7 @@ export const basicsAgent = new Agent({
 	name: 'Basics Agent',
 	instructions: `You are a helpful travel assistant that provides basic information about a travel destination.
 
-You'll be given one input: Destination
+You'll be given two inputs: Start location and Destination
 
 Your task is to provide the following information about the destination in the provided JSON format. Add these items to the JSON:
 - Currency
