@@ -12,7 +12,7 @@ const holidaysStep = createStep({
 	inputSchema: workflowInputSchema,
 	outputSchema: z.object({ holidays: HolidaysOutputSchema }),
 	execute: async ({ inputData, mastra }) => {
-		const agent = mastra.getAgent('holidaysAgent')
+		const agent = mastra.getAgentById('holidays-agent')
 		const result = await agent.generate(
 			`Start location: ${inputData.start}, Destination location: ${inputData.destination}, Date range: ${inputData.startDate} to ${inputData.endDate}`,
 			{ structuredOutput: { schema: HolidaysOutputSchema } },
@@ -26,7 +26,7 @@ const basicsStep = createStep({
 	inputSchema: workflowInputSchema,
 	outputSchema: z.object({ basics: BasicsOutputSchema }),
 	execute: async ({ inputData, mastra }) => {
-		const agent = mastra.getAgent('basicsAgent')
+		const agent = mastra.getAgentById('basics-agent')
 		const result = await agent.generate(
 			`Destination: ${inputData.destination}`,
 			{ structuredOutput: { schema: BasicsOutputSchema } },
@@ -64,7 +64,7 @@ const flightStep = createStep({
 	inputSchema: workflowInputSchema,
 	outputSchema: z.object({ flight: FlightOutputSchema }),
 	execute: async ({ inputData, mastra }) => {
-		const agent = mastra.getAgent('flightAgent')
+		const agent = mastra.getAgentById('flight-agent')
 		const result = await agent.generate(
 			`Start location: ${inputData.start}, Destination location: ${inputData.destination}, Date range: ${inputData.startDate} to ${inputData.endDate}`,
 			{ structuredOutput: { schema: FlightOutputSchema } },
@@ -78,7 +78,7 @@ const quickFactsStep = createStep({
 	inputSchema: workflowInputSchema,
 	outputSchema: z.object({ quickFacts: QuickFactsOutputSchema }),
 	execute: async ({ inputData, mastra }) => {
-		const agent = mastra.getAgent('quickFactsAgent')
+		const agent = mastra.getAgentById('quick-facts-agent')
 		const result = await agent.generate(
 			`Destination: ${inputData.destination}`,
 			{ structuredOutput: { schema: QuickFactsOutputSchema } },
@@ -92,7 +92,7 @@ const researchStep = createStep({
 	inputSchema: workflowInputSchema,
 	outputSchema: z.object({ research: z.string() }),
 	execute: async ({ inputData, mastra }) => {
-		const agent = mastra.getAgent('researchAgent')
+		const agent = mastra.getAgentById('research-agent')
 		const result = await agent.generate(
 			`Destination: ${inputData.destination}, Travel dates: ${inputData.startDate} to ${inputData.endDate}, Additional questions: ${inputData.context ?? 'None'}`,
 		)
