@@ -39,15 +39,11 @@ export const BasicsOutputSchema = z.object({
 export type BasicsOutput = z.infer<typeof BasicsOutputSchema>
 
 export const FlightOutputSchema = z.object({
-	airline: z.string(),
 	departureAirport: z.string(),
 	arrivalAirport: z.string(),
 	departureIATA: z.string(),
 	arrivalIATA: z.string(),
-	departureTime: z.string(),
-	arrivalTime: z.string(),
 	duration: z.string(),
-	priceEUR: z.string(),
 })
 
 export type FlightOutput = z.infer<typeof FlightOutputSchema>

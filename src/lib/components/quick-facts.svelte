@@ -68,23 +68,16 @@
 						<div class='text-xl font-bold flex flex-row items-center gap-2'>
 							<PlaneTakeoff class='size-6 text-primary dark:text-chart-3' /> {flight.departureIATA}
 						</div>
-						<div class='text-muted-foreground'>
-							{flight.departureTime}
-						</div>
 					</div>
 					<div>
-						{flight.duration} h
+						{flight.duration}
 					</div>
 					<div>
 						<div class='text-xl font-bold flex flex-row items-center gap-2'>
 							<PlaneLanding class='size-6 text-primary dark:text-chart-3' /> {flight.arrivalIATA}
 						</div>
-						<div class='text-muted-foreground text-right'>
-							{flight.arrivalTime}
-						</div>
 					</div>
 				</div>
-				<div class='my-4 max-w-lg text-muted-foreground text-center'>{flight.airline} - €{flight.priceEUR}</div>
 			</div>
 		</div>
 		<div class='pointer-events-none absolute inset-px rounded-lg shadow-sm'></div>

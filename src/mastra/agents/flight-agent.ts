@@ -13,11 +13,8 @@ You'll be given three inputs:
 - Date range
 
 Your task is to provide a realistic flight estimate between the start and destination locations. Use your knowledge to determine:
-- The most common airline(s) operating direct flights on this route (common name, only give one short name, not full official name)
 - The nearest major airports for departure and arrival (with their IATA codes)
-- Realistic departure and arrival times
 - Estimated flight duration (in hours)
-- A rough price estimate (in Euros, just the number, no additional text)
 
 Prefer direct flights when available. If no direct flight exists, pick the most common connection.
 Do not include any explanations or additional text outside the results for the flight options.`,
