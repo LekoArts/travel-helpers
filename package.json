@@ -25,12 +25,16 @@
 	},
 	"dependencies": {
 		"@ai-sdk/openai": "^3.0.30",
+		"@ai-sdk/svelte": "^4.0.97",
+		"@mastra/ai-sdk": "^1.0.5",
 		"@mastra/core": "^1.5.0",
 		"@mastra/libsql": "^1.5.0",
 		"@mastra/loggers": "^1.0.2",
 		"@mastra/memory": "^1.4.0",
+		"ai": "^6.0.97",
 		"micromark": "^4.0.2",
 		"mode-watcher": "^1.1.0",
+		"svelte-streamdown": "^3.0.1",
 		"zod": "^4.3.6"
 	},
 	"devDependencies": {
