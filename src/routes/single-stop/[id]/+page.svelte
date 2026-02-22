@@ -1,8 +1,8 @@
 <script lang='ts'>
 	/* eslint-disable svelte/no-at-html-tags */
-
-	import { enhance } from '$app/forms'
-	import { goto, invalidateAll } from '$app/navigation'
+    import { browser } from '$app/environment'
+    import { enhance } from '$app/forms'
+    import { goto, invalidateAll } from '$app/navigation'
 	import { resolve } from '$app/paths'
 	import AppSidebar from '$lib/components/app-sidebar.svelte'
 	import Collapsible from '$lib/components/collapsible.svelte'
@@ -64,30 +64,29 @@
 	let startLocation = $state('')
 	let destinationLocation = $state('')
 	let context = $state('')
-	let buttonText = $state('Create Trip')
+    // Update local state when trip data changes
+    $effect(() => {
+        if (data.trip) {
+            startLocation = data.trip.start
+            destinationLocation = data.trip.destination
+            context = data.trip.context ?? ''
+            calendarValue = {
+                start: parseDate(data.trip.startDate),
+                end: parseDate(data.trip.endDate),
+            }
+        }
+        else {
+            startLocation = ''
+            destinationLocation = ''
+            context = ''
+            const s = today(getLocalTimeZone())
+            const e = s.add({ days: 7 })
+            calendarValue = { start: s, end: e }
+        }
+    })
 
-	// Update local state when trip data changes
-	$effect(() => {
-		if (data.trip) {
-			startLocation = data.trip.start
-			destinationLocation = data.trip.destination
-			context = data.trip.context ?? ''
-			calendarValue = {
-				start: parseDate(data.trip.startDate),
-				end: parseDate(data.trip.endDate),
-			}
-			buttonText = 'Update Trip'
-		}
-		else {
-			startLocation = ''
-			destinationLocation = ''
-			context = ''
-			const s = today(getLocalTimeZone())
-			const e = s.add({ days: 7 })
-			calendarValue = { start: s, end: e }
-			buttonText = 'Create Trip'
-		}
-	})
+    // Show "Update Trip" only when a trip result exists in DB (workflow fully complete)
+    const isExistingTrip = $derived(!!data.trip?.result)
 
 	const startDateStr = $derived(calendarValue?.start?.toString() ?? '')
 	const endDateStr = $derived(calendarValue?.end?.toString() ?? '')
@@ -103,13 +102,14 @@
 		if (streaming)
 			processing = false
 	})
-
-	// When the workflow finishes and is saved to DB, invalidate to reload fresh data (updates sidebar)
-	$effect(() => {
-		if (!streaming)
-			return
-		streaming.saved.then(() => invalidateAll()).catch(() => {})
-	})
+    // When the workflow finishes and is saved to DB, invalidate to reload fresh data (updates sidebar)
+    $effect(() => {
+        if (!streaming)
+            return
+        if (!browser)
+            return
+        streaming.saved.then(() => invalidateAll()).catch(() => {})
+    })
 
 	// Validation errors from form action — use Record type for safe access
 	const errors = $derived(formResult?.errors as Record<string, string[]> | undefined)
@@ -122,28 +122,27 @@
 		{#key data.threadId}
 			<form
 				method='POST'
-				use:enhance={() => {
-					submitting = true
-					processing = true
-					buttonText = 'Update Trip'
+                use:enhance={() => {
+                    submitting = true
+                    processing = true
 
-					// Optimistically add this trip to the sidebar immediately
-					const startDate = new Date(startDateStr)
-					const endDate = new Date(endDateStr)
-					const fmtStart = startDate.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' })
-					const fmtEnd = endDate.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' })
-					optimisticItem = {
-						id: data.threadId,
-						title: `${destinationLocation} (${fmtStart} - ${fmtEnd})`,
-						url: `/single-stop/${data.threadId}`,
-					}
+                    // Optimistically add this trip to the sidebar immediately
+                    const startDate = new Date(startDateStr)
+                    const endDate = new Date(endDateStr)
+                    const fmtStart = startDate.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' })
+                    const fmtEnd = endDate.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' })
+                    optimisticItem = {
+                        id: data.threadId,
+                        title: `${destinationLocation} (${fmtStart} - ${fmtEnd})`,
+                        url: `/single-stop/${data.threadId}`,
+                    }
 
-					return async ({ update }) => {
-						await update({ reset: false })
-						submitting = false
-						optimisticItem = null // server data has arrived, no longer needed
-					}
-				}}
+                    return async ({ update }) => {
+                        await update({ reset: false })
+                        submitting = false
+                        optimisticItem = null // server data has arrived, no longer needed
+                    }
+                }}
 				class='border bg-muted p-4 rounded-lg shadow'
 			>
 				<h2 class='text-2xl! font-bold!'>Travel Details</h2>
@@ -219,13 +218,15 @@
 						<Textarea placeholder="Anything else you'd like to know?" id='context' name='context' bind:value={context} class='resize-none h-20' />
 					</Field.Field>
 				</Field.Group>
-				<Button type='submit' disabled={submitting || processing || !!streaming} class='mt-4'>
-					{#if submitting}
-						<Spinner /> Loading...
-					{:else}
-						{buttonText}
-					{/if}
-				</Button>
+                <Button type='submit' disabled={submitting || processing || !!streaming} class='mt-4'>
+                    {#if submitting || processing || !!streaming}
+                        <Spinner /> Loading...
+                    {:else if isExistingTrip}
+                        Update Trip
+                    {:else}
+                        Create Trip
+                    {/if}
+                </Button>
 			</form>
 			{#if showResults}
 				<div class='h-18 w-full'></div>

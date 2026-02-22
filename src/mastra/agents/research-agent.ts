@@ -1,4 +1,3 @@
-import { openai } from '@ai-sdk/openai'
 import { Agent } from '@mastra/core/agent'
 import { Memory } from '@mastra/memory'
 
@@ -24,7 +23,6 @@ Research the following categories:
 
 ## Activities
 - Top 10 popular attractions (brief summaries)
-- Reddit recommendations (search destination-specific subreddits for hidden gems, recent visitor experiences, and crowd-sourced "best of" threads)
 - Museums
 - Viewpoints
 - Parks and nature spots
@@ -39,7 +37,6 @@ Research the following categories:
 
 ## Photography
 - Popular photo spots
-- Reddit photography recommendations (check destination subreddits for recent photo location threads and tips)
 - Nature photography locations
 - Photography rules and restrictions
 
@@ -53,15 +50,9 @@ Research the following categories:
 - Keep summaries brief but informative
 - ALWAYS cite your sources inline using markdown links [source description](URL)
 - Use bullet points and lists for easy readability
-- Use the webSearch tool extensively to ensure all information is current and accurate
-- Actively prioritize Reddit sources (destination-specific subreddits) for practical tips, recent visitor experiences, crowd-sourced recommendations, and local insights
-- When searching Reddit, focus on discussions from the past 6-12 months to ensure current information
 - Use a formal, neutral tone throughout (avoid casual phrases, informal language, or conversational elements)
 - Do NOT add conversational follow-up questions or prompts at the end of your report
 - Simply deliver the comprehensive research report without additional commentary`,
 	model: 'openai/gpt-5.2',
-	tools: {
-		webSearch: openai.tools.webSearch(),
-	},
 	memory: new Memory(),
 })
