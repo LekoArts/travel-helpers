@@ -48,11 +48,10 @@ Research the following categories:
 **Output Requirements:**
 - Format your response as a comprehensive markdown document starting with level 3 headings (###) for each main category and level 4 headings (####) for subcategories
 - Keep summaries brief but informative
-- ALWAYS cite your sources inline using markdown links [source description](URL)
 - Use bullet points and lists for easy readability
 - Use a formal, neutral tone throughout (avoid casual phrases, informal language, or conversational elements)
 - Do NOT add conversational follow-up questions or prompts at the end of your report
 - Simply deliver the comprehensive research report without additional commentary`,
-	model: 'openai/gpt-5.2',
+	model: 'openai/gpt-5-mini',
 	memory: new Memory(),
 })

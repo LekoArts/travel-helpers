@@ -11,7 +11,7 @@
 	const { flight, quickFacts }: Props = $props()
 </script>
 <section class='grid gap-4 lg:grid-cols-3 lg:grid-rows-3'>
-	<div class='relative lg:row-span-3'>
+	<div class='relative lg:col-start-1 lg:row-span-3 lg:row-start-1'>
 		<div class='absolute inset-px rounded-lg border bg-card lg:rounded-l-4xl'></div>
 		<div class='relative flex h-full flex-col overflow-hidden rounded-[calc(var(--radius-lg)+1px)] lg:rounded-l-[calc(2rem+1px)]'>
 			<div class='px-8 pt-8 pb-3 sm:px-10 sm:pt-10 sm:pb-0'>
@@ -37,7 +37,7 @@
 	<div class='relative max-lg:row-start-3 lg:col-start-2 lg:row-start-1'>
 		<div class='absolute inset-px rounded-lg bg-card border'></div>
 		<div class='relative flex h-full flex-col overflow-hidden rounded-[calc(var(--radius-lg)+1px)]'>
-			<div class='px-8 pt-8 sm:px-10 sm:pt-10'>
+			<div class='px-8 py-8 sm:px-10 sm:pt-10'>
 				<h3 class='mt-2 mb-4 text-2xl font-medium tracking-tight text-card-foreground max-lg:text-center'>Flights</h3>
 				<div class='flex flex-row items-start gap-4 justify-between'>
 					<div>
@@ -81,7 +81,7 @@
 		</div>
 		<div class='pointer-events-none absolute inset-px rounded-lg shadow-sm max-lg:rounded-t-4xl'></div>
 	</div>
-	<div class='relative lg:row-span-3 lg:row-start-1'>
+	<div class='relative lg:col-start-3 lg:row-span-3 lg:row-start-1'>
 		<div class='absolute inset-px rounded-lg bg-card border max-lg:rounded-b-4xl lg:rounded-r-4xl'></div>
 		<div class='relative flex h-full flex-col overflow-hidden rounded-[calc(var(--radius-lg)+1px)] max-lg:rounded-b-[calc(2rem+1px)] lg:rounded-r-[calc(2rem+1px)]'>
 			<div class='px-8 pt-8 pb-3 sm:px-10 sm:pt-10 sm:pb-0'>

@@ -44,9 +44,10 @@
 			if (!response.ok) {
 				throw new Error('Failed to delete trip')
 			}
-
-			await invalidateAll()
-			await goto(resolve('/single-stop/new'))
+            await invalidateAll()
+            if (threadId === data.threadId) {
+                await goto(resolve('/single-stop/new'))
+            }
 		}
 		catch (error) {
 			console.error('Failed to delete trip:', error)
