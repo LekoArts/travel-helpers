@@ -1,6 +1,6 @@
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
-export const trips = sqliteTable('trips', {
+export const singleStop = sqliteTable('single_stop', {
 	threadId: text('thread_id').primaryKey(),
 	start: text('start').notNull(),
 	destination: text('destination').notNull(),
