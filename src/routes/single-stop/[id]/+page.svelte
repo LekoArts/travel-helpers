@@ -254,7 +254,7 @@
 							<ResultItem type='text' pending={false} success={!!(basics && holidays)} title='Basics'>
 								<div class='flex flex-col gap-2'>
 									<Snippet title='Holidays'>
-										{#if holidays}
+										{#if holidays && (holidays.start.length > 0 || holidays.destination.length > 0)}
 											<div class='flex flex-row items-center gap-2'>
 												<div class='font-semibold text-sm'>Start:</div>
 												<div class='text-sm'>{holidays.start.map((i: { date: string }) => formatDateShort(i.date)).join(', ')}</div>
