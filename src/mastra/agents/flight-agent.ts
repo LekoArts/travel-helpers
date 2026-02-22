@@ -1,5 +1,4 @@
 import { Agent } from '@mastra/core/agent'
-import { Memory } from '@mastra/memory'
 import { FlightOutputSchema } from '../../lib/schema'
 
 export const flightAgent = new Agent({
@@ -19,7 +18,6 @@ Your task is to provide a realistic flight estimate between the start and destin
 Prefer direct flights when available. If no direct flight exists, pick the most common connection.
 Do not include any explanations or additional text outside the results for the flight options.`,
 	model: 'openai/gpt-5-mini',
-	memory: new Memory(),
 	defaultOptions: {
 		structuredOutput: {
 			schema: FlightOutputSchema,

@@ -1,5 +1,4 @@
 import { Agent } from '@mastra/core/agent'
-import { Memory } from '@mastra/memory'
 import { BasicsOutputSchema } from '../../lib/schema'
 import { countryTool } from '../tools/country-tool'
 import { foreignOfficeTool } from '../tools/foreign-office-tool'
@@ -32,7 +31,6 @@ Use the following tools to get accurate information:
 - countryTool: Use this tool to get general information about the destination country, including currency exchange rate to Euro.
 - foreignOfficeTool: Use this tool to get information about a country from the German foreign office.`,
 	model: 'openai/gpt-5-mini',
-	memory: new Memory(),
 	tools: {
 		countryTool,
 		foreignOfficeTool,

@@ -30,12 +30,11 @@
 	{:else if props.type === 'bento'}
 		<div>
 			<h2 class='text-2xl font-semibold mb-4'>{props.title}</h2>
-			<div class='grid grid-cols-4 gap-4'>
-				<Skeleton class='h-20 col-span-2 rounded-lg' />
-				<Skeleton class='h-20 col-span-1 rounded-lg' />
-				<Skeleton class='h-20 col-span-1 rounded-lg' />
-				<Skeleton class='h-16 col-span-3 rounded-lg' />
-				<Skeleton class='h-16 col-span-1 rounded-lg' />
+			<div class='grid grid-cols-3 grid-rows-3 gap-4'>
+				<Skeleton class='row-span-3 row-start-1 rounded-lg' />
+				<Skeleton class='h-15 col-start-2 row-start-1 rounded-lg' />
+				<Skeleton class='row-span-3 col-start-3 row-start-1 rounded-lg' />
+				<Skeleton class='row-span-2 col-start-2 row-start-2 rounded-lg' />
 			</div>
 		</div>
 	{/if}

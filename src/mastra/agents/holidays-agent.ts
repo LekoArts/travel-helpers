@@ -1,5 +1,4 @@
 import { Agent } from '@mastra/core/agent'
-import { Memory } from '@mastra/memory'
 import { HolidaysOutputSchema } from '../../lib/schema'
 import { germanHolidaysTool } from '../tools/german-holidays-tool'
 import { globalHolidaysTool } from '../tools/global-holidays-tool'
@@ -25,7 +24,6 @@ Do not include any explanations or additional text outside the results for the p
 		germanHolidaysTool,
 		globalHolidaysTool,
 	},
-	memory: new Memory(),
 	defaultOptions: {
 		structuredOutput: {
 			schema: HolidaysOutputSchema,

@@ -1,5 +1,4 @@
 import { Agent } from '@mastra/core/agent'
-import { Memory } from '@mastra/memory'
 
 export const researchAgent = new Agent({
 	id: 'research-agent',
@@ -53,5 +52,4 @@ Research the following categories:
 - Do NOT add conversational follow-up questions or prompts at the end of your report
 - Simply deliver the comprehensive research report without additional commentary`,
 	model: 'openai/gpt-5-mini',
-	memory: new Memory(),
 })
