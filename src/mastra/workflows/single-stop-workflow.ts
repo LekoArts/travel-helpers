@@ -26,11 +26,11 @@ const basicsStep = createStep({
 	inputSchema: workflowInputSchema,
 	outputSchema: z.object({ basics: BasicsOutputSchema }),
 	execute: async ({ inputData, mastra }) => {
-        const agent = mastra.getAgentById('basics-agent')
-        const result = await agent.generate(
-            `Start location: ${inputData.start}, Destination: ${inputData.destination}`,
-            { structuredOutput: { schema: BasicsOutputSchema } },
-        )
+		const agent = mastra.getAgentById('basics-agent')
+		const result = await agent.generate(
+			`Start location: ${inputData.start}, Destination: ${inputData.destination}`,
+			{ structuredOutput: { schema: BasicsOutputSchema } },
+		)
 		return {
 			basics: {
 				...result.object,

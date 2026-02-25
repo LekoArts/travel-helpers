@@ -32,7 +32,7 @@ export interface Trip extends TripFormData {
  * Fetch a single trip by threadId
  */
 export async function getTripById(threadId: string): Promise<Trip | null> {
-    const result = await db.select().from(singleStop).where(eq(singleStop.threadId, threadId)).limit(1)
+	const result = await db.select().from(singleStop).where(eq(singleStop.threadId, threadId)).limit(1)
 
 	if (result.length === 0) {
 		return null
@@ -66,7 +66,7 @@ export async function getTripById(threadId: string): Promise<Trip | null> {
  * Fetch all trips ordered by most recently updated
  */
 export async function getAllTrips(): Promise<Trip[]> {
-    const result = await db.select().from(singleStop).orderBy(singleStop.updatedAt)
+	const result = await db.select().from(singleStop).orderBy(singleStop.updatedAt)
 
 	return result.map(trip => ({
 		threadId: trip.threadId,
@@ -116,15 +116,15 @@ export async function upsertTrip(
 	}
 
 	// Check if trip exists
-    const existing = await db.select().from(singleStop).where(eq(singleStop.threadId, formData.threadId)).limit(1)
+	const existing = await db.select().from(singleStop).where(eq(singleStop.threadId, formData.threadId)).limit(1)
 
-    if (existing.length > 0) {
-        // Update existing trip
-        await db.update(singleStop).set(tripData).where(eq(singleStop.threadId, formData.threadId))
-    }
-    else {
-        // Insert new trip
-        await db.insert(singleStop).values({
+	if (existing.length > 0) {
+		// Update existing trip
+		await db.update(singleStop).set(tripData).where(eq(singleStop.threadId, formData.threadId))
+	}
+	else {
+		// Insert new trip
+		await db.insert(singleStop).values({
 			...tripData,
 			createdAt: now,
 		})
@@ -135,5 +135,5 @@ export async function upsertTrip(
  * Delete a trip by threadId
  */
 export async function deleteTrip(threadId: string): Promise<void> {
-    await db.delete(singleStop).where(eq(singleStop.threadId, threadId))
+	await db.delete(singleStop).where(eq(singleStop.threadId, threadId))
 }

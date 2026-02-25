@@ -25,11 +25,11 @@ SyntaxError: Cannot use import statement outside a module
 
    ```json
    {
-     "compilerOptions": {
-       "target": "ES2022",
-       "module": "ES2022",
-       "moduleResolution": "bundler"
-     }
+   	"compilerOptions": {
+   		"target": "ES2022",
+   		"module": "ES2022",
+   		"moduleResolution": "bundler"
+   	}
    }
    ```
 
@@ -37,7 +37,7 @@ SyntaxError: Cannot use import statement outside a module
 
    ```json
    {
-     "type": "module"
+   	"type": "module"
    }
    ```
 
@@ -87,34 +87,34 @@ Property 'memory' does not exist on type 'AgentConfig'
 ```typescript
 // 1. Create tool
 const weatherTool = createTool({
-  id: "get-weather",
-  // ... tool config
-});
+	id: 'get-weather',
+	// ... tool config
+})
 
 // 2. Register in Mastra instance
 const mastra = new Mastra({
-  tools: {
-    weatherTool, // or 'weatherTool': weatherTool
-  },
-});
+	tools: {
+		weatherTool, // or 'weatherTool': weatherTool
+	},
+})
 
 // 3. Assign to agent
 const agent = new Agent({
-  id: "weather-agent",
-  tools: { weatherTool }, // Reference the tool
-  // ... other config
-});
+	id: 'weather-agent',
+	tools: { weatherTool }, // Reference the tool
+	// ... other config
+})
 ```
 
 **Alternative pattern (direct assignment)**:
 
 ```typescript
 const agent = new Agent({
-  id: "weather-agent",
-  tools: {
-    weatherTool: createTool({ id: "get-weather" /* ... */ }),
-  },
-});
+	id: 'weather-agent',
+	tools: {
+		weatherTool: createTool({ id: 'get-weather' /* ... */ }),
+	},
+})
 ```
 
 ### Agent memory not persisting
@@ -135,29 +135,29 @@ const agent = new Agent({
 ```typescript
 // 1. Configure storage
 const storage = new PostgresStore({
-  connectionString: process.env.DATABASE_URL,
-});
+	connectionString: process.env.DATABASE_URL,
+})
 
 // 2. Create memory with storage
 const memory = new Memory({
-  id: "chat-memory",
-  storage,
-  options: {
-    lastMessages: 10, // How many messages to retrieve
-  },
-});
+	id: 'chat-memory',
+	storage,
+	options: {
+		lastMessages: 10, // How many messages to retrieve
+	},
+})
 
 // 3. Assign memory to agent
 const agent = new Agent({
-  id: "chat-agent",
-  memory,
-});
+	id: 'chat-agent',
+	memory,
+})
 
 // 4. Use consistent threadId
-await agent.generate("Hello", {
-  threadId: "user-123-conversation", // Same threadId for entire conversation
-  resourceId: "user-123",
-});
+await agent.generate('Hello', {
+	threadId: 'user-123-conversation', // Same threadId for entire conversation
+	resourceId: 'user-123',
+})
 ```
 
 ## Workflow errors
@@ -182,17 +182,17 @@ Workflow execution fails immediately
 
 ```typescript
 const workflow = createWorkflow({
-  id: "my-workflow",
-  inputSchema: z.object({ data: z.string() }),
-  outputSchema: z.object({ result: z.string() }),
+	id: 'my-workflow',
+	inputSchema: z.object({ data: z.string() }),
+	outputSchema: z.object({ result: z.string() }),
 })
-  .then(step1)
-  .then(step2)
-  .commit(); // REQUIRED!
+	.then(step1)
+	.then(step2)
+	.commit() // REQUIRED!
 
 // Then execute
-const run = await workflow.createRun();
-const result = await run.start({ inputData: { data: "test" } });
+const run = await workflow.createRun()
+const result = await run.start({ inputData: { data: 'test' } })
 ```
 
 ### Workflow state not updating
@@ -211,22 +211,22 @@ const result = await run.start({ inputData: { data: "test" } });
 
 ```typescript
 const step1 = createStep({
-  id: "step1",
-  execute: async ({ state, setState }) => {
-    // Update state
-    await setState({ ...state, counter: (state.counter || 0) + 1 });
-    return { result: "done" };
-  },
-});
+	id: 'step1',
+	execute: async ({ state, setState }) => {
+		// Update state
+		await setState({ ...state, counter: (state.counter || 0) + 1 })
+		return { result: 'done' }
+	},
+})
 
 // Access state in subsequent steps
 const step2 = createStep({
-  id: "step2",
-  execute: async ({ state }) => {
-    console.log(state.counter); // Access updated state
-    return { result: "complete" };
-  },
-});
+	id: 'step2',
+	execute: async ({ state }) => {
+		console.log(state.counter) // Access updated state
+		return { result: 'complete' }
+	},
+})
 ```
 
 ## Memory errors
@@ -249,12 +249,12 @@ Memory instantiation fails
 ```typescript
 // Always provide storage when creating Memory
 const memory = new Memory({
-  id: "my-memory",
-  storage: postgresStore, // REQUIRED
-  options: {
-    lastMessages: 10,
-  },
-});
+	id: 'my-memory',
+	storage: postgresStore, // REQUIRED
+	options: {
+		lastMessages: 10,
+	},
+})
 ```
 
 ### Semantic recall not working
@@ -274,15 +274,15 @@ const memory = new Memory({
 
 ```typescript
 const memory = new Memory({
-  id: "semantic-memory",
-  storage: postgresStore,
-  vector: chromaVectorStore, // REQUIRED for semantic recall
-  embedder: openaiEmbedder, // REQUIRED for semantic recall
-  options: {
-    lastMessages: 10,
-    semanticRecall: true, // REQUIRED
-  },
-});
+	id: 'semantic-memory',
+	storage: postgresStore,
+	vector: chromaVectorStore, // REQUIRED for semantic recall
+	embedder: openaiEmbedder, // REQUIRED for semantic recall
+	options: {
+		lastMessages: 10,
+		semanticRecall: true, // REQUIRED
+	},
+})
 ```
 
 ## Tool errors
@@ -306,21 +306,21 @@ ZodError: Expected string, received number
 
 ```typescript
 const tool = createTool({
-  id: "my-tool",
-  inputSchema: z.object({
-    name: z.string(),
-    age: z.number().optional(), // Make optional fields explicit
-  }),
-  execute: async (input) => {
-    // input is validated and typed
-    return { result: `Hello ${input.name}` };
-  },
-});
+	id: 'my-tool',
+	inputSchema: z.object({
+		name: z.string(),
+		age: z.number().optional(), // Make optional fields explicit
+	}),
+	execute: async (input) => {
+		// input is validated and typed
+		return { result: `Hello ${input.name}` }
+	},
+})
 
 // Correct usage
-await tool.execute({ name: "Alice" }); // Works
-await tool.execute({ name: "Bob", age: 30 }); // Works
-await tool.execute({ age: 30 }); // ERROR: name is required
+await tool.execute({ name: 'Alice' }) // Works
+await tool.execute({ name: 'Bob', age: 30 }) // Works
+await tool.execute({ age: 30 }) // ERROR: name is required
 ```
 
 ### Tool suspension not resuming
@@ -339,28 +339,28 @@ await tool.execute({ age: 30 }); // ERROR: name is required
 
 ```typescript
 const approvalTool = createTool({
-  id: "approval",
-  inputSchema: z.object({ request: z.string() }),
-  outputSchema: z.object({ approved: z.boolean() }),
-  suspendSchema: z.object({ requestId: z.string() }),
-  resumeSchema: z.object({ approved: z.boolean() }),
-  execute: async (input, context) => {
-    if (!context.resumeData) {
-      // First call - suspend
-      const requestId = generateId();
-      context.suspend({ requestId });
-      return; // Execution pauses here
-    }
+	id: 'approval',
+	inputSchema: z.object({ request: z.string() }),
+	outputSchema: z.object({ approved: z.boolean() }),
+	suspendSchema: z.object({ requestId: z.string() }),
+	resumeSchema: z.object({ approved: z.boolean() }),
+	execute: async (input, context) => {
+		if (!context.resumeData) {
+			// First call - suspend
+			const requestId = generateId()
+			context.suspend({ requestId })
+			return // Execution pauses here
+		}
 
-    // Resumed - use resumeData
-    return { approved: context.resumeData.approved };
-  },
-});
+		// Resumed - use resumeData
+		return { approved: context.resumeData.approved }
+	},
+})
 
 // Resume the workflow/agent
 await run.resume({
-  resumeData: { approved: true },
-});
+	resumeData: { approved: true },
+})
 ```
 
 ## Storage errors
@@ -403,9 +403,9 @@ DATABASE_URL=postgresql://postgres:password@localhost:5432/mastra
 
 ```typescript
 const storage = new PostgresStore({
-  connectionString: process.env.DATABASE_URL,
-});
-await storage.init(); // Creates tables if needed
+	connectionString: process.env.DATABASE_URL,
+})
+await storage.init() // Creates tables if needed
 ```
 
 ## Environment variable errors
@@ -438,14 +438,14 @@ GOOGLE_GENERATIVE_AI_API_KEY=...
 2. Load environment variables (for Node.js):
 
 ```typescript
-import "dotenv/config"; // At top of entry file
+import 'dotenv/config' // At top of entry file
 ```
 
 3. Verify variable is loaded:
 
 ```typescript
 if (!process.env.OPENAI_API_KEY) {
-  throw new Error("OPENAI_API_KEY is required");
+	throw new Error('OPENAI_API_KEY is required')
 }
 ```
 
@@ -472,9 +472,9 @@ Error: Invalid model format
 
 ```typescript
 const agent = new Agent({
-  model: "openai/gpt-4o", // ✅ Correct
-  // NOT: model: 'gpt-4o'       // ❌ Missing provider
-});
+	model: 'openai/gpt-4o', // ✅ Correct
+	// NOT: model: 'gpt-4o'       // ❌ Missing provider
+})
 ```
 
 **Common models**:
@@ -497,11 +497,11 @@ ls node_modules/@mastra/core/dist/docs/
 
 ```typescript
 const mastra = new Mastra({
-  logger: new PinoLogger({
-    name: "mastra",
-    level: "debug", // or 'trace' for even more detail
-  }),
-});
+	logger: new PinoLogger({
+		name: 'mastra',
+		level: 'debug', // or 'trace' for even more detail
+	}),
+})
 ```
 
 ### Test in Studio

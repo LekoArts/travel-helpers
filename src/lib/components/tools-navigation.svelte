@@ -8,10 +8,10 @@
 
 	const components: { title: string, href: string, description: string }[] = [
 		{
-			title: 'Basics',
-			href: '/tools/basics',
+			title: 'Explore',
+			href: '/tools/explore',
 			description:
-				'TODO',
+				'Discover new travel destinations based on your preferences and interests',
 		},
 	]
 

@@ -48,113 +48,113 @@ export async function load({ params }: { params: { id: string } }) {
 	})
 
 	const active = activeStreams.get(params.id)
-    if (active) {
-        activeStreams.delete(params.id)
+	if (active) {
+		activeStreams.delete(params.id)
 
-        const holidays = deferred<TripResultData['holidays']>()
-        const basics = deferred<TripResultData['basics']>()
-        const weather = deferred<TripResultData['weather']>()
-        const flight = deferred<TripResultData['flight']>()
-        const quickFacts = deferred<TripResultData['quickFacts']>()
-        const research = deferred<TripResultData['research']>()
-        const saved = deferred<boolean>()
+		const holidays = deferred<TripResultData['holidays']>()
+		const basics = deferred<TripResultData['basics']>()
+		const weather = deferred<TripResultData['weather']>()
+		const flight = deferred<TripResultData['flight']>()
+		const quickFacts = deferred<TripResultData['quickFacts']>()
+		const research = deferred<TripResultData['research']>()
+		const saved = deferred<boolean>()
 
-        const stepMap: Record<string, { resolve: (v: any) => void, reject: (e?: unknown) => void, key: string }> = {
-            holidays: { resolve: holidays.resolve, reject: holidays.reject, key: 'holidays' },
-            basics: { resolve: basics.resolve, reject: basics.reject, key: 'basics' },
-            weather: { resolve: weather.resolve, reject: weather.reject, key: 'weather' },
-            flight: { resolve: flight.resolve, reject: flight.reject, key: 'flight' },
-            quickFacts: { resolve: quickFacts.resolve, reject: quickFacts.reject, key: 'quickFacts' },
-            research: { resolve: research.resolve, reject: research.reject, key: 'research' },
-        }
+		const stepMap: Record<string, { resolve: (v: any) => void, reject: (e?: unknown) => void, key: string }> = {
+			holidays: { resolve: holidays.resolve, reject: holidays.reject, key: 'holidays' },
+			basics: { resolve: basics.resolve, reject: basics.reject, key: 'basics' },
+			weather: { resolve: weather.resolve, reject: weather.reject, key: 'weather' },
+			flight: { resolve: flight.resolve, reject: flight.reject, key: 'flight' },
+			quickFacts: { resolve: quickFacts.resolve, reject: quickFacts.reject, key: 'quickFacts' },
+			research: { resolve: research.resolve, reject: research.reject, key: 'research' },
+		}
 
-        const resolved = new Set<string>()
+		const resolved = new Set<string>()
 
-        // Consume the stream in the background
-        const consume = async () => {
-            try {
-                for await (const event of active.streamOutput.fullStream) {
-                    if (event.type === 'workflow-step-result' && event.payload.status === 'success') {
-                        const stepId = event.payload.id
-                        const step = stepMap[stepId]
-                        if (step && !resolved.has(stepId) && event.payload.output) {
-                            resolved.add(stepId)
-                            step.resolve(event.payload.output[step.key] ?? null)
-                        }
-                    }
-                }
-            }
-            catch (err) {
-                for (const [id, step] of Object.entries(stepMap)) {
-                    if (!resolved.has(id)) {
-                        step.reject(err)
-                    }
-                }
-                saved.resolve(false)
-                return
-            }
+		// Consume the stream in the background
+		const consume = async () => {
+			try {
+				for await (const event of active.streamOutput.fullStream) {
+					if (event.type === 'workflow-step-result' && event.payload.status === 'success') {
+						const stepId = event.payload.id
+						const step = stepMap[stepId]
+						if (step && !resolved.has(stepId) && event.payload.output) {
+							resolved.add(stepId)
+							step.resolve(event.payload.output[step.key] ?? null)
+						}
+					}
+				}
+			}
+			catch (err) {
+				for (const [id, step] of Object.entries(stepMap)) {
+					if (!resolved.has(id)) {
+						step.reject(err)
+					}
+				}
+				saved.resolve(false)
+				return
+			}
 
-            // Resolve any remaining unresolved promises with null
-            for (const [id, step] of Object.entries(stepMap)) {
-                if (!resolved.has(id)) {
-                    step.resolve(null)
-                }
-            }
+			// Resolve any remaining unresolved promises with null
+			for (const [id, step] of Object.entries(stepMap)) {
+				if (!resolved.has(id)) {
+					step.resolve(null)
+				}
+			}
 
-            // Save to DB with the final result
-            try {
-                const result = await active.streamOutput.result
-                if (result.status === 'success') {
-                    await upsertTrip(active.formData, result.result as TripResultData)
-                }
-                saved.resolve(true)
-            }
-            catch (dbError) {
-                console.warn('Failed to save trip to database:', dbError)
-                saved.resolve(false)
-            }
-        }
+			// Save to DB with the final result
+			try {
+				const result = await active.streamOutput.result
+				if (result.status === 'success') {
+					await upsertTrip(active.formData, result.result as TripResultData)
+				}
+				saved.resolve(true)
+			}
+			catch (dbError) {
+				console.warn('Failed to save trip to database:', dbError)
+				saved.resolve(false)
+			}
+		}
 
-        consume()
+		consume()
 
-        // Optimistically add the new trip to the sidebar
-        const fd = active.formData
-        const startDate = new Date(fd.startDate)
-        const endDate = new Date(fd.endDate)
-        const formattedStart = startDate.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' })
-        const formattedEnd = endDate.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' })
+		// Optimistically add the new trip to the sidebar
+		const fd = active.formData
+		const startDate = new Date(fd.startDate)
+		const endDate = new Date(fd.endDate)
+		const formattedStart = startDate.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' })
+		const formattedEnd = endDate.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' })
 
-        // Only add if not already in the list (e.g. updating an existing trip)
-        if (!items.some(item => item.id === params.id)) {
-            items.unshift({
-                id: params.id,
-                title: `${fd.destination} (${formattedStart} - ${formattedEnd})`,
-                url: `/single-stop/${params.id}`,
-            })
-        }
+		// Only add if not already in the list (e.g. updating an existing trip)
+		if (!items.some(item => item.id === params.id)) {
+			items.unshift({
+				id: params.id,
+				title: `${fd.destination} (${formattedStart} - ${formattedEnd})`,
+				url: `/single-stop/${params.id}`,
+			})
+		}
 
-        return {
-            threadId: params.id,
-            items,
-            trip: {
-                start: fd.start,
-                destination: fd.destination,
-                startDate: fd.startDate,
-                endDate: fd.endDate,
-                context: fd.context ?? null,
-                result: null,
-            },
-            streaming: {
-                holidays: holidays.promise,
-                basics: basics.promise,
-                weather: weather.promise,
-                flight: flight.promise,
-                quickFacts: quickFacts.promise,
-                research: research.promise,
-                saved: saved.promise,
-            },
-        }
-    }
+		return {
+			threadId: params.id,
+			items,
+			trip: {
+				start: fd.start,
+				destination: fd.destination,
+				startDate: fd.startDate,
+				endDate: fd.endDate,
+				context: fd.context ?? null,
+				result: null,
+			},
+			streaming: {
+				holidays: holidays.promise,
+				basics: basics.promise,
+				weather: weather.promise,
+				flight: flight.promise,
+				quickFacts: quickFacts.promise,
+				research: research.promise,
+				saved: saved.promise,
+			},
+		}
+	}
 
 	const trip = await getTripById(params.id)
 
