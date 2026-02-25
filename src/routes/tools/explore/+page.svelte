@@ -33,9 +33,8 @@
 		},
 	})
 </script>
-
-<div class='max-w-4xl mx-auto p-6 relative size-full'>
-	<div class='flex flex-col h-full'>
+<div class='max-w-4xl mx-auto relative flex flex-col h-[calc(100vh-var(--header-height))]'>
+	<div class='flex-1 overflow-y-auto p-6 pb-0 list-inside'>
 		<Conversation>
 			<ConversationContent>
 				{#if chat.messages.length === 0}
@@ -63,11 +62,13 @@
 			</ConversationContent>
 			<ConversationScrollButton />
 		</Conversation>
+	</div>
+	<div class='sticky bottom-0 bg-background p-4'>
 		<PromptInput onSubmit={(_msg, event) => {
 			event.preventDefault()
 			chat.sendMessage({ text: input })
 			input = ''
-		}} class='mt-4 w-full max-w-2xl mx-auto relative'>
+		}} class='w-full max-w-2xl mx-auto relative'>
 			<PromptInputBody>
 				<PromptInputTextarea
 					bind:value={input}
