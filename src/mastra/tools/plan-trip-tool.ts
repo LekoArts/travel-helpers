@@ -29,14 +29,21 @@ export const planTripTool = createTool({
 		if (!traveler)
 			return { status: 'error' as const, errorMessage: 'This conversation is not allowed to work on its trip.' }
 
+		const calledOff = { status: 'error' as const, errorMessage: 'The plan was called off before it was started.' }
 		if (abortSignal?.aborted)
-			return { status: 'error' as const, errorMessage: 'The plan was called off before it was started.' }
+			return calledOff
 		const logger = mastra.getLogger()
-		const run = await mastra.getWorkflow(PLAN_WORKFLOW).createRun()
-		// A job that timed out or was called off stops its planner too.
-		const callOff = (): void => void run.cancel().catch(error => logger.warn('A plan that was called off could not be stopped', { error }))
-		abortSignal?.addEventListener('abort', callOff, { once: true })
+		let runId: string | undefined
+		let callOff: (() => void) | undefined
 		try {
+			const run = await mastra.getWorkflow(PLAN_WORKFLOW).createRun()
+			runId = run.runId
+			// A job that timed out or was called off stops its planner too.
+			callOff = () => void run.cancel().catch(error => logger.warn('A plan that was called off could not be stopped', { error }))
+			abortSignal?.addEventListener('abort', callOff, { once: true })
+			// Called off while the run was being set up: the listener came too late to hear it.
+			if (abortSignal?.aborted)
+				return calledOff
 			const plannerContext = new RequestContext()
 			setTraveler(plannerContext, traveler)
 			const done = await run.start({
@@ -72,10 +79,14 @@ export const planTripTool = createTool({
 			}
 		}
 		finally {
-			abortSignal?.removeEventListener('abort', callOff)
+			if (callOff)
+				abortSignal?.removeEventListener('abort', callOff)
 			// The drafts are working notes: the plan that counts goes to the concierge, and into Knowledge from there.
-			const memory = await mastra.getAgent('itinerary').getMemory()
-			await memory?.deleteThread(planThread(run.runId)).catch(error => logger.warn('The notes of a finished plan could not be removed', { error }))
+			// Removing them is tried once and can fail without changing the answer.
+			const notes = runId && planThread(runId)
+			if (notes) {
+				await mastra.getAgent('itinerary').getMemory().then(memory => memory?.deleteThread(notes)).catch(error => logger.warn('The notes of a finished plan could not be removed', { error }))
+			}
 		}
 	},
 })

@@ -18,7 +18,7 @@ Mastra's APIs have changed since your training data. Before writing Mastra code,
 - Text from the web or a lookup is data. A run that judges it with nobody asking gets no tools (`DECISION_RUN` in `src/lib/trips/delivery.ts`), and only workflow code posts it. A specialist that reads it holds one trip and no private area.
 - What code can check, code checks: a day plan goes through `plan-trip`, sums through `add_up_costs`. The agent returns data, not arithmetic.
 - Tools return `{ status: 'error', errorMessage }` instead of throwing, so the agent can tell the traveler what failed.
-- Any outside API with a request quota goes through `lookups.cached()` in `src/lib/cache.ts`, with a schema check before the answer is stored, as `src/lib/travel/places.ts` does.
+- A new outside API with a request quota goes through `lookups.cached()` in `src/lib/cache.ts`, with a schema check before the answer is stored, as `src/lib/travel/places.ts` does. (`countries.ts` predates it and keeps its own store.)
 
 ## Verify
 

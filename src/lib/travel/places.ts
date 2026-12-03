@@ -71,32 +71,39 @@ const SOURCE = 'OpenStreetMap via Geoapify'
 /** Streets and shops change slowly, and each search costs credits. */
 const MAX_AGE_MS = 30 * DAY_MS
 
-/** What is read from a Geoapify answer. Checked before an answer is stored. */
+/** A field that is left out when the map filled it with something else than expected. */
+const maybe = <T extends z.ZodType>(kind: T) => kind.optional().catch(undefined)
+
+/**
+ * What is read from a Geoapify answer. Checked before an answer is stored, and
+ * only this much is stored. The map's data is hand-entered: a field of the
+ * wrong kind is dropped, not a reason to refuse the places around it.
+ */
 const propertiesSchema = z.object({
-	place_id: z.string().optional(),
-	name: z.string().optional(),
-	name_international: z.object({
-		en: z.string().optional(),
-	}).optional(),
-	formatted: z.string().optional(),
-	address_line2: z.string().optional(),
-	country_code: z.string().optional(),
-	lat: z.number().optional(),
-	lon: z.number().optional(),
-	distance: z.number().optional(),
-	categories: z.array(z.string()).optional(),
-	website: z.string().optional(),
-	opening_hours: z.string().optional(),
-	disused: z.boolean().optional(),
-	timezone: z.object({
-		name: z.string().optional(),
-	}).optional(),
-	facilities: z.object({
-		wheelchair: z.boolean().optional(),
-	}).optional(),
-	catering: z.object({
-		diet: z.record(z.string(), z.boolean()).optional(),
-	}).optional(),
+	place_id: maybe(z.string()),
+	name: maybe(z.string()),
+	name_international: maybe(z.object({
+		en: maybe(z.string()),
+	})),
+	formatted: maybe(z.string()),
+	address_line2: maybe(z.string()),
+	country_code: maybe(z.string()),
+	lat: maybe(z.number()),
+	lon: maybe(z.number()),
+	distance: maybe(z.number()),
+	categories: maybe(z.array(z.string())),
+	website: maybe(z.string()),
+	opening_hours: maybe(z.string()),
+	disused: maybe(z.boolean()),
+	timezone: maybe(z.object({
+		name: maybe(z.string()),
+	})),
+	facilities: maybe(z.object({
+		wheelchair: maybe(z.boolean()),
+	})),
+	catering: maybe(z.object({
+		diet: maybe(z.record(z.string(), z.unknown())),
+	})),
 })
 type GeoapifyProperties = z.infer<typeof propertiesSchema>
 export const locationsSchema = z.object({
@@ -122,7 +129,7 @@ export function toPlace(properties: GeoapifyProperties, retrievedAt: string): Pl
 	const { place_id, name, lat, lon } = properties
 	if (!place_id || !name || typeof lat !== 'number' || typeof lon !== 'number' || properties.disused)
 		return undefined
-	const diets = Object.entries(properties.catering?.diet ?? {}).filter(([, offered]) => offered).map(([diet]) => diet)
+	const diets = Object.entries(properties.catering?.diet ?? {}).filter(([, offered]) => offered === true).map(([diet]) => diet)
 	const wheelchair = wheelchairOf(properties)
 	const english = properties.name_international?.en
 	return {

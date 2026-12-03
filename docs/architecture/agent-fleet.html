@@ -293,7 +293,7 @@
 
 <div class="card specialist">
 	<h3>Itinerary <code>itinerary</code></h3>
-	<p>Writes the day plan, as data. Only the plan-trip workflow runs it.</p>
+	<p>Writes the day plan, as data. The concierge reaches it only through the plan-trip workflow.</p>
 	<dl>
 		<dt>Runs when</dt><dd>The concierge calls <code>plan_trip</code>. It is not reachable through <code>ask_agent</code>, so no plan skips the check.</dd>
 		<dt>Instructions</dt><dd><ul>
@@ -365,11 +365,11 @@
 </ol>
 <ul>
 	<li><b>What the check cannot know.</b> Public transport has no timetable here: such a way is measured as a drive, shown for comparison and never used to fail a plan. Opening times are not checked. A stop without a position is not measured, and the plan says so.</li>
-	<li><b>Bounded.</b> One draft and one repair, 30 steps each, 15 minutes in all. Calling the job off stops the agent and the measuring. The working notes of a run are removed when it ends.</li>
+	<li><b>Bounded.</b> One draft and one repair, 30 steps each, 15 minutes in all. Calling the job off stops the agent, and no further travel time is asked for; a request already under way runs out. The working notes of a run are removed when it ends, tried once.</li>
 </ul>
 
 <h2 id="lookups">Lookups</h2>
-<p>Facts that a free service knows are looked up by code, not searched for. Each answer names its source and when it was read. Every lookup with a quota goes through one cache in the project database (<code>src/lib/cache.ts</code>): a stored answer is used while fresh, each provider has a daily cap, and an old answer is better than none when the provider fails or the cap is reached. An answer is checked field by field before it is stored.</p>
+<p>Facts that a free service knows are looked up by code, not searched for. Each answer names its source and when it was read. Places, travel times, the forecast and the travel guide go through one cache in the project database (<code>src/lib/cache.ts</code>): a stored answer is used while fresh, each provider has a daily cap, and an old answer is better than none when the provider fails or the cap is reached. Places, forecast and guide answers are checked field by field before they are stored; travel times are checked when read. Country data keeps its own older store (<code>src/lib/travel/countries.ts</code>), refreshed monthly.</p>
 <div class="scroll">
 <table>
 	<thead><tr><th>Tool</th><th>Source</th><th>Key</th><th>Kept for</th></tr></thead>

@@ -133,6 +133,15 @@ function datesBetween(startDate: string, endDate: string): string[] {
 	return dates
 }
 
+/** Why a forecast holds no day of a stay: its days have gaps, the stay lies beyond it, or before it. */
+export function whyNoDays(forecastDates: string[], startDate: string, endDate: string): 'gap' | 'far' | 'past' {
+	if (forecastDates.some(date => date >= startDate && date <= endDate))
+		return 'gap'
+	return startDate > (forecastDates.at(-1) ?? '')
+		? 'far'
+		: 'past'
+}
+
 /**
  * The weather forecast for the asked days. A forecast only reaches
  * {@link FORECAST_DAYS} days ahead: for dates past that it says so, and
@@ -176,9 +185,11 @@ export async function getForecast(point: Point, startDate: string, endDate: stri
 	if (days.length === 0) {
 		return {
 			available: false,
-			reason: startDate > (daily.time.at(-1) ?? '')
-				? tooFar
-				: 'These dates are in the past.',
+			reason: {
+				gap: 'The forecast has no data for these dates right now.',
+				far: tooFar,
+				past: 'These dates are in the past.',
+			}[whyNoDays(daily.time, startDate, endDate)],
 		}
 	}
 	return {

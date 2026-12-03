@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { conditionsOf, dailySchema, toForecastDays } from '../forecast'
+import { conditionsOf, dailySchema, toForecastDays, whyNoDays } from '../forecast'
 import { answerSchema, toSections } from '../guide'
 import { locationsSchema, placesSchema, toPlace } from '../places'
 import { toTravelTimes } from '../routes'
@@ -241,25 +241,14 @@ describe('what is checked before an answer is stored', () => {
 		expect(sunset).toHaveLength(2)
 	})
 
-	it('refuses map answers whose fields are of the wrong kind, and keeps only what is read', () => {
-		expect(locationsSchema.safeParse({
+	it('refuses a map answer without its list, and keeps only what is read', () => {
+		expect(locationsSchema.safeParse({}).success).toBe(false)
+		expect(placesSchema.safeParse({ features: 'none' }).success).toBe(false)
+		expect(locationsSchema.parse({
 			results: [
 				{ lat: 1, lon: 2, country_code: 123 },
 			],
-		}).success).toBe(false)
-		expect(locationsSchema.safeParse({}).success).toBe(false)
-		expect(placesSchema.safeParse({
-			features: [
-				{
-					properties: {
-						name: 'A',
-						lat: 1,
-						lon: 2,
-						categories: {},
-					},
-				},
-			],
-		}).success).toBe(false)
+		}).results[0]).toEqual({ lat: 1, lon: 2 })
 		expect(placesSchema.safeParse({
 			features: [{}],
 		}).success).toBe(false)
@@ -304,5 +293,45 @@ describe('what is checked before an answer is stored', () => {
 				},
 			},
 		}).success).toBe(true)
+	})
+})
+
+describe('whyNoDays', () => {
+	const dates = ['2026-12-04', '2026-12-05', '2026-12-06']
+
+	it('tells a day the forecast has no numbers for from a day outside it', () => {
+		expect(whyNoDays(dates, '2026-12-05', '2026-12-05')).toBe('gap')
+		expect(whyNoDays(dates, '2026-12-07', '2026-12-09')).toBe('far')
+		expect(whyNoDays(dates, '2026-12-01', '2026-12-03')).toBe('past')
+	})
+})
+
+describe('a map entry filled in oddly', () => {
+	it('loses the odd field and keeps the place', () => {
+		const { features } = placesSchema.parse({
+			features: [
+				{
+					properties: {
+						place_id: 'a',
+						name: 'Cafe',
+						lat: 1,
+						lon: 2,
+						website: null,
+						disused: 'yes',
+						facilities: { wheelchair: 'limited' },
+						catering: {
+							diet: { vegan: true, halal: 'only', kosher: false },
+						},
+					},
+				},
+			],
+		})
+		const place = toPlace(features[0]!.properties, at)
+		expect(place).toMatchObject({
+			name: 'Cafe',
+			diets: ['vegan'],
+		})
+		expect(place).not.toHaveProperty('website')
+		expect(place).not.toHaveProperty('wheelchair')
 	})
 })

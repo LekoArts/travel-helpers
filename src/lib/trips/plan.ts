@@ -139,6 +139,8 @@ export async function measurePlan(plan: Plan, measure: (points: Point[], mode: T
 		for (const mode of new Set(pairs.map(pair => measuredAs(pair.mode)))) {
 			signal?.throwIfAborted()
 			matrices.set(mode, await measure(stops.map(({ lat, lon }) => ({ lat, lon })), mode).catch(() => undefined))
+			// The request under way is not cut short, but nothing is made of it.
+			signal?.throwIfAborted()
 		}
 		for (const { from, to, mode, stop } of pairs) {
 			const matrix = matrices.get(measuredAs(mode))
