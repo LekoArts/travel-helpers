@@ -49,7 +49,7 @@ function tripContext(tripId: string): RequestContext {
 const decisionsSchema = z.object({
 	decisions: z.array(z.object({
 		key: z.string().describe('The key of the finding, exactly as given'),
-		message: z.string().describe('The short message to post in the trip\'s Discord post, with the finding\'s link. At most 1500 characters. Empty when the travelers need not hear about it.'),
+		message: z.string().describe('The short message to post in the trip\'s Discord post, without any link. At most 1200 characters. Empty when the travelers need not hear about it.'),
 	})),
 })
 
@@ -75,7 +75,7 @@ async function tellTrip(mastra: Mastra, tripId: string, agentId: FleetAgentId, f
 		...receipts,
 		// Decided outside any conversation: nothing is posted by itself, and no earlier messages are there to leak.
 		decide: async (open) => {
-			const run = await concierge.generate(`The ${agentId} agent found the following for this trip. Decide for each finding whether the travelers should hear about it now. Give back every key. For a finding worth telling, write the short message to post in the trip's Discord post, with its link. For one that is not, leave the message empty.\n\n${findingsMessage(open)}`, {
+			const run = await concierge.generate(`The ${agentId} agent found the following for this trip. Decide for each finding whether the travelers should hear about it now. Give back every key. For a finding worth telling, write the short message to post in the trip's Discord post. Write no links: the finding's link is added under your message. For one that is not, leave the message empty.\n\n${findingsMessage(open)}`, {
 				requestContext: tripContext(tripId),
 				...DECISION_RUN,
 				structuredOutput: { schema: decisionsSchema },

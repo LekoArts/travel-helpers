@@ -136,6 +136,7 @@ describe('weather utilities', () => {
 			])
 			expect(result.daily.temperature_2m_max).toEqual([0, 1, 5, 6])
 			expect(result.daily.sunshine_duration).toEqual([0, 1, 5, 6])
+			expect(result.daily.daylight_duration).toEqual([0, 1, 5, 6])
 		})
 
 		it('should keep both sides of a window that crosses the new year', () => {

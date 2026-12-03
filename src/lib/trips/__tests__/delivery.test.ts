@@ -43,8 +43,8 @@ describe('handing findings to the concierge', () => {
 			stranded: [],
 			forgotten: [],
 		})
-		expect(post.posted).toEqual(['A concert!'])
-		expect(post.remembered).toEqual(['A concert!'])
+		expect(post.posted).toEqual([`A concert!\n${concert.url}`])
+		expect(post.remembered).toEqual([`A concert!\n${concert.url}`])
 	})
 
 	it('counts a finding as failed when Discord did not take its message, and still posts the others', async () => {
@@ -67,7 +67,7 @@ describe('handing findings to the concierge', () => {
 			stranded: [],
 			forgotten: [],
 		})
-		expect(post.remembered).toEqual(['Fares dropped to 99.'])
+		expect(post.remembered).toEqual([`Fares dropped to 99.\n${fare.url}`])
 	})
 
 	it('keeps two findings from the same page apart', async () => {
@@ -77,7 +77,7 @@ describe('handing findings to the concierge', () => {
 			...post,
 			decide: async () => [
 				{ key: 'concert', message: '' },
-				{ key: 'fare-eur-99', message: `Now 99: ${fare.url}` },
+				{ key: 'fare-eur-99', message: 'Now 99.' },
 			],
 		})
 
@@ -141,7 +141,7 @@ describe('handing findings to the concierge', () => {
 			],
 		})
 
-		expect(post.posted).toEqual(['A concert!'])
+		expect(post.posted).toEqual([`A concert!\n${concert.url}`])
 		expect(result.told).toEqual(['concert'])
 	})
 
@@ -168,7 +168,10 @@ describe('handing findings to the concierge', () => {
 		const result = await handOver([concert], {
 			...post,
 			decide: async () => [
-				{ key: 'concert', message: `${'x'.repeat(1800)} https://example.com/tickets` },
+				{
+					key: 'concert',
+					message: 'x'.repeat(1401),
+				},
 			],
 		})
 
@@ -196,7 +199,7 @@ describe('handing findings to the concierge', () => {
 		expect(asked).toEqual([
 			['concert'],
 		])
-		expect(post.posted).toEqual(['A concert!'])
+		expect(post.posted).toEqual([`A concert!\n${concert.url}`])
 		expect(result.told).toEqual(['concert'])
 	})
 
@@ -226,7 +229,7 @@ describe('handing findings to the concierge', () => {
 				{ key: 'fare-eur-99', message: 'Fares dropped to 99.' },
 			],
 			post: async (message) => {
-				order.push(`post ${message}`)
+				order.push(`post ${message.split('\n')[0]}`)
 			},
 			remember: post.remember,
 			settle: async (key) => {
@@ -255,7 +258,7 @@ describe('handing findings to the concierge', () => {
 				return true
 			},
 			post: async (message) => {
-				order.push(`post ${message}`)
+				order.push(`post ${message.split('\n')[0]}`)
 				if (message.includes('concert'))
 					throw new Error('Discord did not take the message')
 			},
@@ -324,19 +327,39 @@ describe('handing findings to the concierge', () => {
 		expect(result.stranded).toEqual([])
 	})
 
-	it('does not post a message that links anywhere but the finding\'s own page', async () => {
+	it.each([
+		'See [tickets](https://evil.example/?q=booking-ref-123)',
+		'See HTTPS://evil.example/a',
+		'See https://example.com/tickets_(evil)',
+		'See [tickets](evil.example/x)',
+		'See www.evil.example',
+		'See <https://evil.example>',
+		'See https://example.com/tickets',
+	])('does not post a message that brings a link of its own: %s', async (message) => {
 		const post = discord()
 
-		const result = await handOver([concert, fare], {
+		const result = await handOver([concert], {
 			...post,
 			decide: async () => [
-				{ key: 'concert', message: 'See [tickets](https://evil.example/?q=booking-ref-123)' },
-				{ key: 'fare-eur-99', message: `Now 99, see ${fare.url}.` },
+				{ key: 'concert', message },
 			],
 		})
 
-		expect(post.posted).toEqual([`Now 99, see ${fare.url}.`])
+		expect(post.posted).toEqual([])
 		expect(result.failed).toEqual(['concert'])
+	})
+
+	it('puts the finding\'s own link under the message', async () => {
+		const post = discord()
+
+		await handOver([fare], {
+			...post,
+			decide: async () => [
+				{ key: 'fare-eur-99', message: 'Fares dropped to 99.' },
+			],
+		})
+
+		expect(post.posted).toEqual([`Fares dropped to 99.\n${fare.url}`])
 	})
 
 	it('does not post a finding it could not claim', async () => {

@@ -17,8 +17,9 @@ export const knowledge = orgId && token && process.env.MASTRA_KNOWLEDGE_INSTANCE
 	: undefined
 
 /**
- * The `scopes` option for one agent. Whatever scopes a caller sent are dropped:
- * a run holds what the gate's traveler allows, and nothing when there is none.
+ * The `scopes` option for one agent. Knowledge scopes a caller sent are
+ * dropped: a run holds what the gate's traveler allows, and none when there is
+ * no traveler. Memory's own `resource:` and `thread:` scopes pass through.
  */
 export function knowledgeScopes(agentId: FleetAgentId): AgentConfig['scopes'] {
 	return ({ scopes, requestContext }) =>

@@ -15,9 +15,9 @@ Each forum post in Discord is one trip. Only people listed in `TRAVEL_ROSTER` ar
 
 ## Scouts
 
-The first message in a trip's post gives the trip a schedule, `scout-trip-<trip>`, that runs daily at 07:00 Europe/Berlin. It ends 60 days after the last message in the post.
+The first message in a trip's post gives the trip a schedule, `scout-trip-<trip>`, that runs daily at 07:00 Europe/Berlin. It ends about 60 days after the last message in the post.
 
-- Each trip costs two web-searching agent runs a day. Pause or delete a schedule in Studio under Schedules.
+- Each trip costs two web-searching agent runs a day. Pause a schedule in Studio under Schedules to stop them. A deleted schedule comes back with the next message in the trip's post.
 - A finding is posted once. In two rare cases that fails: Discord takes a message but reports an error (the finding is posted again the next day), or the server stops while a message is on its way (the finding is not posted again).
 
 ## Run it

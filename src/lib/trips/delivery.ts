@@ -1,4 +1,4 @@
-/** What a finding needs to be handed over: its key and the one page it may link to. */
+/** What a finding needs to be handed over: its key and the link that is put under its message. */
 export interface Found {
 	key: string
 	url: string
@@ -50,8 +50,8 @@ export interface HandedOver {
 	forgotten: string[]
 }
 
-/** Discord takes at most 2000 characters. */
-const MESSAGE_LENGTH = 1800
+/** Discord takes at most 2000 characters, and the finding's link of up to 500 is added to the message. */
+const MESSAGE_LENGTH = 1400
 
 /**
  * Hand findings over one by one. Each finding gets its own decision and its
@@ -84,9 +84,10 @@ export async function handOver<F extends Found>(findings: F[], { decide, post, r
 		// Discord would cut off: its link or a caveat could be the part that goes.
 		const [message] = messages
 		const { url } = open.find(finding => finding.key === key)!
-		// A link to anywhere but the finding's own page is how web text would carry something out.
-		const strayLink = (message?.match(/https?:\/\/[^\s<>()[\]]+/g) ?? []).some(link => link.replace(/[.,;:!?]+$/, '') !== url)
-		if (messages.size !== 1 || message.length > MESSAGE_LENGTH || strayLink) {
+		// The concierge writes no links. A message with one is how web text would
+		// carry something out, and telling one link from another by pattern is guesswork.
+		const hasLink = /:\/\/|\]\(|www\./i.test(message ?? '')
+		if (messages.size !== 1 || message.length > MESSAGE_LENGTH || hasLink) {
 			result.failed.push(key)
 			continue
 		}
@@ -94,13 +95,14 @@ export async function handOver<F extends Found>(findings: F[], { decide, post, r
 			result.skipped.push(key)
 			continue
 		}
+		const text = `${message}\n${url}`
 		// Claimed before the post, so a crash right after Discord took the message cannot post it again.
 		if (claim && !await claim(key).catch(() => false)) {
 			result.failed.push(key)
 			continue
 		}
 		try {
-			await post(message)
+			await post(text)
 		}
 		catch {
 			// Without the claim taken back the finding would never be offered again, so try more than once.
@@ -113,7 +115,7 @@ export async function handOver<F extends Found>(findings: F[], { decide, post, r
 		result.told.push(key)
 		// The trip has the message whether or not what follows works.
 		await settle?.(key).catch(() => {})
-		await remember(message).catch(() => result.forgotten.push(key))
+		await remember(text).catch(() => result.forgotten.push(key))
 	}
 	return result
 }
