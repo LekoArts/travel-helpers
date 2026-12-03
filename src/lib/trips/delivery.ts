@@ -30,11 +30,15 @@ export interface Handover<F extends Found> {
  * are text from the web, and a run that cannot write Knowledge, ask another
  * agent or fetch a page cannot be talked into doing so. This holds for the
  * agent as it is configured: a processor added later could hand tools back.
+ *
+ * The answer is a list of decisions, not a chat message, so the processors
+ * that shape the concierge's chat messages are left out.
  */
 export const DECISION_RUN = {
 	activeTools: [] as string[],
 	toolChoice: 'none' as const,
 	maxSteps: 1,
+	outputProcessors: [],
 }
 
 export interface HandedOver {
