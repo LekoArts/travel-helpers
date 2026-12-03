@@ -128,6 +128,7 @@ function clip(text: string, length: number) {
 export function usableFindings(findings: Finding[]): Finding[] {
 	return findings
 		.filter(finding => finding.key.trim() !== '' && finding.url.length <= 500 && /^https?:\/\/\S+$/.test(finding.url))
+		.filter((finding, index, all) => all.findIndex(other => other.key === finding.key) === index)
 		.map(finding => ({
 			...finding,
 			title: clip(finding.title, 200),

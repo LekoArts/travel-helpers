@@ -49,7 +49,7 @@ function tripContext(tripId: string): RequestContext {
 const decisionsSchema = z.object({
 	decisions: z.array(z.object({
 		key: z.string().describe('The key of the finding, exactly as given'),
-		message: z.string().describe('The short message to post in the trip\'s Discord post, with the finding\'s link. Empty when the travelers need not hear about it.'),
+		message: z.string().describe('The short message to post in the trip\'s Discord post, with the finding\'s link. At most 1500 characters. Empty when the travelers need not hear about it.'),
 	})),
 })
 
@@ -58,7 +58,7 @@ const decisionsSchema = z.object({
  * message in the trip's Discord post and put it into the conversation there.
  * Nothing when the trip has no Discord conversation yet.
  */
-async function tellTrip(mastra: Mastra, tripId: string, agentId: FleetAgentId, findings: Finding[]): Promise<HandedOver | undefined> {
+async function tellTrip(mastra: Mastra, tripId: string, agentId: FleetAgentId, findings: Finding[], settle: (key: string) => Promise<unknown>): Promise<HandedOver | undefined> {
 	const concierge = mastra.getAgent('concierge')
 	const resourceId = `trip:${tripId}`
 	const memory = await concierge.getMemory()
@@ -72,6 +72,7 @@ async function tellTrip(mastra: Mastra, tripId: string, agentId: FleetAgentId, f
 	const discordPost = chat.thread(conversation.metadata!.channel_externalThreadId as string)
 
 	return handOver(findings, {
+		settle,
 		// The concierge decides on a thread of its own, so nothing it writes there is posted by itself.
 		decide: async (open) => {
 			const run = await concierge.generate(`The ${agentId} agent found the following for this trip. Decide for each finding whether the travelers should hear about it now. Give back every key. For a finding worth telling, write the short message to post in the trip's Discord post, with its link. For one that is not, leave the message empty.\n\n${findingsMessage(open)}`, {
@@ -142,7 +143,7 @@ const runScouts = createStep({
 				let handed: HandedOver | undefined
 				let givenUp: string[] = []
 				try {
-					handed = await tellTrip(mastra as Mastra, tripId, agentId, fresh)
+					handed = await tellTrip(mastra as Mastra, tripId, agentId, fresh, key => ledger.settle(tripId, agentId, hold, [key], 'told'))
 				}
 				finally {
 					// Told only when Discord took the finding's own message. What is left
@@ -154,6 +155,8 @@ const runScouts = createStep({
 				const log = mastra.getLogger()
 				if (handed?.failed.length)
 					log.warn('Scout findings did not reach Discord and will be offered again', { agentId, tripId, keys: handed.failed })
+				if (handed?.forgotten.length)
+					log.warn('Scout findings are in Discord but not in the trip\'s conversation', { agentId, tripId, keys: handed.forgotten })
 				if (givenUp.length > 0)
 					log.warn('Gave up on scout findings that never reached Discord', { agentId, tripId, keys: givenUp })
 				reports.push({

@@ -11,6 +11,8 @@ export interface Handover<F extends { key: string }> {
 	post: (message: string) => Promise<unknown>
 	/** Put a posted message into the trip's conversation, so the concierge knows it when someone answers. */
 	remember: (message: string) => Promise<unknown>
+	/** Record a finding as told as soon as Discord took its message, so a crash later in the batch does not post it again. */
+	settle?: (key: string) => Promise<unknown>
 }
 
 export interface HandedOver {
@@ -18,39 +20,48 @@ export interface HandedOver {
 	told: string[]
 	/** The concierge decided the trip need not hear about these. */
 	skipped: string[]
-	/** Nothing was decided about these, or their message did not reach Discord. */
+	/** Nothing usable was decided about these, or their message did not reach Discord. */
 	failed: string[]
+	/** Told, but the trip's conversation could not take the message in. */
+	forgotten: string[]
 }
 
-/** Discord cuts a message off at 2000 characters. */
-const MESSAGE_LENGTH = 1800
+/** Discord takes at most 2000 characters. */
+export const MESSAGE_LENGTH = 1800
 
 /**
  * Hand findings over one by one. Each finding gets its own decision and its
  * own message, and Discord's answer to that message is what makes it told, so
  * a finding is never counted on the strength of another message.
  */
-export async function handOver<F extends { key: string }>(findings: F[], { decide, post, remember }: Handover<F>): Promise<HandedOver> {
-	const result: HandedOver = { told: [], skipped: [], failed: [] }
+export async function handOver<F extends { key: string }>(findings: F[], { decide, post, remember, settle }: Handover<F>): Promise<HandedOver> {
+	const result: HandedOver = {
+		told: [],
+		skipped: [],
+		failed: [],
+		forgotten: [],
+	}
+	const keys = [
+		...new Set(findings.map(finding => finding.key)),
+	]
+	const open = keys.map(key => findings.find(finding => finding.key === key)!)
 	let decisions: Decision[]
 	try {
-		decisions = await decide(findings)
+		decisions = await decide(open)
 	}
 	catch {
-		return {
-			...result,
-			failed: findings.map(finding => finding.key),
-		}
+		return { ...result, failed: keys }
 	}
 
-	for (const { key } of findings) {
-		// A finding the concierge said nothing about was not decided on.
-		const decision = decisions.find(candidate => candidate.key === key)
-		if (!decision) {
+	for (const key of keys) {
+		const messages = new Set(decisions.filter(decision => decision.key === key).map(decision => decision.message.trim()))
+		// No decision, or two that disagree, is not a decision. Neither is a message
+		// Discord would cut off: its link or a caveat could be the part that goes.
+		const [message] = messages
+		if (messages.size !== 1 || message.length > MESSAGE_LENGTH) {
 			result.failed.push(key)
 			continue
 		}
-		const message = decision.message.trim().slice(0, MESSAGE_LENGTH)
 		if (message === '') {
 			result.skipped.push(key)
 			continue
@@ -63,8 +74,9 @@ export async function handOver<F extends { key: string }>(findings: F[], { decid
 			continue
 		}
 		result.told.push(key)
-		// The trip has the message whether or not the conversation remembers it.
-		await remember(message).catch(() => {})
+		// The trip has the message whether or not what follows works.
+		await settle?.(key).catch(() => {})
+		await remember(message).catch(() => result.forgotten.push(key))
 	}
 	return result
 }

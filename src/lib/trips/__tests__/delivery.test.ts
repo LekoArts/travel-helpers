@@ -36,6 +36,7 @@ describe('handing findings to the concierge', () => {
 			told: ['concert'],
 			skipped: [],
 			failed: [],
+			forgotten: [],
 		})
 		expect(post.posted).toEqual(['A concert!'])
 		expect(post.remembered).toEqual(['A concert!'])
@@ -58,6 +59,7 @@ describe('handing findings to the concierge', () => {
 			told: ['fare-eur-99'],
 			skipped: [],
 			failed: ['concert'],
+			forgotten: [],
 		})
 		expect(post.remembered).toEqual(['Fares dropped to 99.'])
 	})
@@ -77,6 +79,7 @@ describe('handing findings to the concierge', () => {
 			told: ['fare-eur-99'],
 			skipped: ['concert'],
 			failed: [],
+			forgotten: [],
 		})
 	})
 
@@ -94,6 +97,7 @@ describe('handing findings to the concierge', () => {
 			told: [],
 			skipped: ['concert'],
 			failed: ['fare-eur-99'],
+			forgotten: [],
 		})
 		expect(post.posted).toEqual([])
 	})
@@ -112,6 +116,7 @@ describe('handing findings to the concierge', () => {
 			told: [],
 			skipped: [],
 			failed: ['concert', 'fare-eur-99'],
+			forgotten: [],
 		})
 		expect(post.posted).toEqual([])
 	})
@@ -145,21 +150,86 @@ describe('handing findings to the concierge', () => {
 		})
 
 		expect(result.told).toEqual(['concert'])
+		expect(result.forgotten).toEqual(['concert'])
 	})
 
-	it('keeps a message short enough for Discord', async () => {
+	it('does not post a message Discord would cut off', async () => {
 		const post = discord()
 
-		await handOver([concert], {
+		const result = await handOver([concert], {
 			...post,
 			decide: async () => [
-				{
-					key: 'concert',
-					message: 'x'.repeat(5000),
-				},
+				{ key: 'concert', message: `${'x'.repeat(1800)} https://example.com/tickets` },
 			],
 		})
 
-		expect(post.posted[0]).toHaveLength(1800)
+		expect(post.posted).toEqual([])
+		expect(result.failed).toEqual(['concert'])
+	})
+
+	it('posts a finding once when the scout reported it twice', async () => {
+		const post = discord()
+		const asked: string[][] = []
+
+		const result = await handOver([
+			concert,
+			{ ...concert },
+		], {
+			...post,
+			decide: async (open) => {
+				asked.push(open.map(finding => finding.key))
+				return [
+					{ key: 'concert', message: 'A concert!' },
+				]
+			},
+		})
+
+		expect(asked).toEqual([
+			['concert'],
+		])
+		expect(post.posted).toEqual(['A concert!'])
+		expect(result.told).toEqual(['concert'])
+	})
+
+	it('neither posts nor skips a finding the concierge decided two ways', async () => {
+		const post = discord()
+
+		const result = await handOver([concert], {
+			...post,
+			decide: async () => [
+				{ key: 'concert', message: '' },
+				{ key: 'concert', message: 'A concert!' },
+			],
+		})
+
+		expect(post.posted).toEqual([])
+		expect(result.skipped).toEqual([])
+		expect(result.failed).toEqual(['concert'])
+	})
+
+	it('records a finding as told before going on to the next one', async () => {
+		const post = discord()
+		const order: string[] = []
+
+		await handOver([concert, fare], {
+			decide: async () => [
+				{ key: 'concert', message: 'A concert!' },
+				{ key: 'fare-eur-99', message: 'Fares dropped to 99.' },
+			],
+			post: async (message) => {
+				order.push(`post ${message}`)
+			},
+			remember: post.remember,
+			settle: async (key) => {
+				order.push(`settle ${key}`)
+			},
+		})
+
+		expect(order).toEqual([
+			'post A concert!',
+			'settle concert',
+			'post Fares dropped to 99.',
+			'settle fare-eur-99',
+		])
 	})
 })
