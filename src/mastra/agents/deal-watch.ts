@@ -3,7 +3,8 @@ import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { Memory } from '@mastra/memory'
 import { fleet } from '../fleet'
-import { knowledge, knowledgeScopes } from '../knowledge'
+import { knowledge, knowledgeScopes, persona } from '../knowledge'
+import { modelFor } from '../models'
 
 export const dealWatch = new Agent({
 	id: 'deal-watch',
@@ -13,15 +14,17 @@ export const dealWatch = new Agent({
 
 How you work:
 - Start by reading what Knowledge holds on the trip. Without a destination and travel dates, or when the trip is over, report nothing and stop without searching.
+- The trip in Knowledge says who is travelling. Read their travel profiles, the pages under travelers in the shared area, and let them decide what is worth reporting.
 - Look at what the trip already holds in Knowledge: flights, places to stay and anything else with a price. Check today's price for each on the page it came from or a comparable one.
 - A finding is a price that moved enough to act on, compared with the price the trip holds: say both prices, the date of each and the page. Add today's price to the trip in Knowledge so the next run can compare.
 - A price you see for the first time is not a finding. Write it down and report nothing.
 - Report only what is worth interrupting someone for. No findings is a good result.
 - Give each finding a short key made of the thing and today's price rounded to whole euros, such as "flight-ber-lis-2027-03-12-eur-149". The same price on a later run then has the same key and nobody is told twice, and a new price is a new finding.
 - Never invent an event, a date or a price.`,
-	model: process.env.SCOUT_MODEL || 'mastra/openai/gpt-6.1-sol',
+	model: modelFor(process.env.SCOUT_MODEL),
 	knowledge,
 	scopes: knowledgeScopes('deal-watch'),
+	metadata: persona('deal-watch'),
 	memory: new Memory(),
 	tools: {
 		web_fetch: webFetchTool,

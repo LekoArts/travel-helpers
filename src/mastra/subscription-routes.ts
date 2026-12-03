@@ -1,0 +1,92 @@
+import { completeAnthropicLogin, startAnthropicLogin } from '@mastra/code-sdk/auth/providers/anthropic'
+import { Agent } from '@mastra/core/agent'
+import { registerApiRoute } from '@mastra/core/server'
+import { webSearchTool } from '@mastra/core/tools'
+import { CLAUDE, claudeModel, subscriptions } from './models'
+
+// Cut short: a provider's error can quote what it was sent.
+function failed(error: unknown) {
+	return error instanceof Error
+		? error.message.slice(0, 300)
+		: 'unknown error'
+}
+
+/**
+ * Sign this deployment in to a Claude Pro/Max subscription, and check that it
+ * works. Like every route, these need a member of the Mastra organization.
+ * Use them through `scripts/claude-login.mjs`.
+ */
+export const subscriptionRoutes = [
+	registerApiRoute('/subscription/claude', {
+		method: 'GET',
+		handler: async (c) => {
+			const expires = await subscriptions.expiresAt(CLAUDE)
+			return c.json({ signedIn: expires !== undefined, accessTokenEnds: expires && new Date(expires).toISOString() })
+		},
+	}),
+	registerApiRoute('/subscription/claude/start', {
+		method: 'POST',
+		handler: async (c) => {
+			const { url, verifier } = await startAnthropicLogin()
+			await subscriptions.savePending(CLAUDE, verifier)
+			return c.json({ url })
+		},
+	}),
+	registerApiRoute('/subscription/claude/complete', {
+		method: 'POST',
+		handler: async (c) => {
+			const { code } = await c.req.json<{ code?: unknown }>().catch(() => ({ code: undefined }))
+			if (typeof code !== 'string' || !code.trim())
+				return c.json({ status: 'error', errorMessage: 'Send the code Claude showed.' }, 400)
+			// A code is good for one exchange, so a failed try needs a new start.
+			const verifier = await subscriptions.takePending(CLAUDE)
+			if (!verifier)
+				return c.json({ status: 'error', errorMessage: 'No sign-in is waiting. Start one first.' }, 400)
+			try {
+				await subscriptions.save(CLAUDE, await completeAnthropicLogin(code, verifier))
+				return c.json({ status: 'success' })
+			}
+			catch (error) {
+				return c.json({ status: 'error', errorMessage: `Claude did not accept the code. Start again. (${failed(error)})` }, 400)
+			}
+		},
+	}),
+	// One small request on the subscription, with or without a web search.
+	registerApiRoute('/subscription/claude/check', {
+		method: 'POST',
+		handler: async (c) => {
+			const body = await c.req.json<{ model?: unknown, search?: unknown }>().catch(() => ({ model: undefined, search: undefined }))
+			const model = typeof body.model === 'string' && /^claude-[\w.-]{1,60}$/.test(body.model)
+				? body.model
+				: 'claude-sonnet-5-5'
+			const search = body.search === true
+			const agent = new Agent({
+				id: 'subscription-check',
+				name: 'Subscription check',
+				instructions: 'Answer in one short sentence.',
+				model: claudeModel(model),
+				tools: search
+					? { web_search: webSearchTool }
+					: {},
+			})
+			try {
+				const run = await agent.generate(search
+					? 'Search the web: what is the top headline on tagesschau.de right now?'
+					: 'Reply with the single word pong.', {
+					maxSteps: 3,
+					modelSettings: { maxOutputTokens: 300 },
+				})
+				return c.json({
+					status: 'success',
+					result: { text: run.text, model: run.response?.modelId, usage: run.usage },
+				})
+			}
+			catch (error) {
+				return c.json({
+					status: 'error',
+					errorMessage: failed(error),
+				}, 502)
+			}
+		},
+	}),
+]

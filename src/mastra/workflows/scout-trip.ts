@@ -8,10 +8,10 @@ import { database } from '../../lib/db'
 import { FLEET_PERSON, setTraveler } from '../../lib/trips/access'
 import { DECISION_RUN, handOver } from '../../lib/trips/delivery'
 import { createDatabaseFindingLedger, findingsMessage, usableFindings } from '../../lib/trips/findings'
+import { WATCH_WORKFLOW } from '../../lib/trips/watches'
 import { fleet } from '../fleet'
 
-const WORKFLOW_ID = 'scout-trip'
-const scouts = (Object.keys(fleet) as FleetAgentId[]).filter(id => fleet[id].role === 'scout')
+const isScout = (id: string): id is FleetAgentId => id in fleet && fleet[id as FleetAgentId].role === 'scout'
 const ledger = createDatabaseFindingLedger(database)
 
 const findingSchema = z.object({
@@ -106,17 +106,19 @@ async function tellTrip(mastra: Mastra, tripId: string, agentId: FleetAgentId, f
 	})
 }
 
-const runScouts = createStep({
-	id: 'run-scouts',
+const runScout = createStep({
+	id: 'run-scout',
 	inputSchema: z.object({
 		tripId: z.string(),
+		agent: z.string(),
 	}),
 	outputSchema: z.object({
 		reports: z.array(reportSchema),
 	}),
-	execute: async ({ inputData: { tripId }, mastra }) => {
+	execute: async ({ inputData: { tripId, agent }, mastra }) => {
 		const reports: z.infer<typeof reportSchema>[] = []
-		for (const agentId of scouts) {
+		// A schedule's input is stored data: only a scout may be run from it.
+		for (const agentId of [agent].filter(isScout)) {
 			try {
 				const run = await mastra.getAgent(agentId).generate('Do today\'s check for this trip.', {
 					requestContext: tripContext(tripId),
@@ -173,7 +175,6 @@ const runScouts = createStep({
 				})
 			}
 			catch (error) {
-				// One scout failing must not stop the other.
 				mastra.getLogger().error('A scout run failed', { agentId, tripId, error })
 				reports.push({
 					agent: agentId,
@@ -189,67 +190,16 @@ const runScouts = createStep({
 	},
 })
 
-/** One run checks one trip with every scout. Each trip has its own daily schedule of it. */
+/** One run checks one trip with one scout. A trip's watches are schedules of it, see `watches.ts`. */
 export const scoutTrip = createWorkflow({
-	id: WORKFLOW_ID,
+	id: WATCH_WORKFLOW,
 	inputSchema: z.object({
 		tripId: z.string(),
+		agent: z.string(),
 	}),
 	outputSchema: z.object({
 		reports: z.array(reportSchema),
 	}),
 })
-	.then(runScouts)
+	.then(runScout)
 	.commit()
-
-const DAY_MS = 24 * 60 * 60 * 1000
-/** A trip nobody writes in for this long stops being checked. */
-const QUIET_DAYS = 60
-const checked = new Map<string, { at: number, done: Promise<void> }>()
-
-async function schedule(mastra: Mastra, tripId: string): Promise<void> {
-	const resourceId = `trip:${tripId}`
-	const endAt = Date.now() + QUIET_DAYS * DAY_MS
-	// A plain list leaves out schedules that ran out.
-	const [existing] = [
-		...await mastra.schedules.list({ workflowId: WORKFLOW_ID, resourceId }),
-		...await mastra.schedules.list({ workflowId: WORKFLOW_ID, resourceId, status: 'completed' }),
-	]
-	if (existing?.status === 'active') {
-		await mastra.schedules.update(existing.id, { endAt })
-		return
-	}
-	// A schedule that ran out cannot be extended, and a paused one stays paused.
-	if (existing?.status === 'paused')
-		return
-	if (existing)
-		await mastra.schedules.delete(existing.id)
-	await mastra.schedules.create({
-		id: `scout-trip-${tripId}`,
-		workflowId: WORKFLOW_ID,
-		cron: '0 7 * * *',
-		timezone: 'Europe/Berlin',
-		endAt,
-		inputData: { tripId },
-		resourceId,
-	})
-}
-
-/**
- * Give a trip its daily scout run, and keep it going while people write in the
- * trip's post. Looks at the schedule at most once a day per trip.
- */
-export function ensureScoutSchedule(mastra: Mastra, tripId: string): Promise<void> {
-	const last = checked.get(tripId)
-	if (last && Date.now() - last.at < DAY_MS)
-		return last.done
-	const done = schedule(mastra, tripId).catch((error) => {
-		checked.delete(tripId)
-		throw error
-	})
-	checked.set(tripId, {
-		at: Date.now(),
-		done,
-	})
-	return done
-}

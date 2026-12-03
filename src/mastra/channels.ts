@@ -4,7 +4,6 @@ import { database } from '../lib/db'
 import { decideAccess, memoryOwner, setTraveler } from '../lib/trips/access'
 import { createDatabaseTripStore } from '../lib/trips/store'
 import { currentTraveler, roster } from './traveler'
-import { ensureScoutSchedule } from './workflows/scout-trip'
 
 const trips = createDatabaseTripStore(database)
 
@@ -33,11 +32,6 @@ const gate: ChannelHandler = async (thread, message, defaultHandler, ctx) => {
 		return
 	}
 	setTraveler(ctx.requestContext, access.traveler)
-	// Writing in a trip's post keeps its daily scout run going. The answer does not wait for it.
-	if (access.traveler.tripId && ctx.mastra) {
-		void ensureScoutSchedule(ctx.mastra, access.traveler.tripId).catch(error =>
-			ctx.mastra?.getLogger().error('Could not schedule the scouts for a trip', { error }))
-	}
 	await defaultHandler(thread, message)
 }
 

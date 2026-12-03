@@ -2,7 +2,7 @@ import type { AgentConfig } from '@mastra/core/agent'
 import type { FleetAgentId } from './fleet'
 import process from 'node:process'
 import { PlatformKnowledge } from '@mastra/platform'
-import { travelerScopes } from './fleet'
+import { fleet, travelerScopes } from './fleet'
 import { currentTraveler } from './traveler'
 
 const orgId = process.env.MASTRA_ORGANIZATION_ID
@@ -13,7 +13,11 @@ const orgId = process.env.MASTRA_ORGANIZATION_ID
  */
 const token = process.env.MASTRA_KNOWLEDGE_ACCESS_TOKEN || process.env.MASTRA_PLATFORM_ACCESS_TOKEN
 export const knowledge = orgId && token && process.env.MASTRA_KNOWLEDGE_INSTANCE_ID
-	? new PlatformKnowledge({ tools: true })
+	// Each agent's persona page and its role's rules page are pinned into every run.
+	? new PlatformKnowledge({
+			tools: true,
+			pinnedContext: { maxTokens: 1000 },
+		})
 	: undefined
 
 /**
@@ -24,4 +28,15 @@ export const knowledge = orgId && token && process.env.MASTRA_KNOWLEDGE_INSTANCE
 export function knowledgeScopes(agentId: FleetAgentId): AgentConfig['scopes'] {
 	return ({ scopes, requestContext }) =>
 		travelerScopes(agentId, orgId, currentTraveler(requestContext), scopes)
+}
+
+/**
+ * The `metadata` option for one agent. Its role decides which rules page in
+ * Knowledge a run gets pinned: `agent:persona:role:<role>#rules`, next to the
+ * agent's own `agent:<id>#persona`. Both are written in Studio, not by agents.
+ */
+export function persona(agentId: FleetAgentId) {
+	return {
+		persona: { role: fleet[agentId].role },
+	}
 }

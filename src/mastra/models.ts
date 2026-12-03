@@ -1,0 +1,39 @@
+import type { AgentConfig } from '@mastra/core/agent'
+import { refreshAnthropicToken } from '@mastra/code-sdk/auth/providers/anthropic'
+import { opencodeClaudeMaxProvider } from '@mastra/code-sdk/providers/claude-max'
+import { database } from '../lib/db'
+import { createSubscriptionStore } from '../lib/subscription'
+
+/** The name the Claude sign-in is kept under. The provider code looks it up by this name. */
+export const CLAUDE = 'anthropic'
+
+/** Subscription sign-ins of this deployment, kept in the project database. */
+export const subscriptions = createSubscriptionStore(database, refreshAnthropicToken)
+
+const GATEWAY_MODEL = 'mastra/openai/gpt-6.1-sol'
+const SUBSCRIPTION = 'claude-subscription/'
+
+/** A Claude model paid for by the Claude Pro/Max subscription that signed in to this deployment. */
+export function claudeModel(modelId: string) {
+	return opencodeClaudeMaxProvider(modelId, { authStorage: subscriptions })
+}
+
+/**
+ * The model for an agent, from its environment setting.
+ *
+ * `claude-subscription/<model>` runs on the Claude subscription and falls back
+ * to the Gateway when that fails, for example when nobody signed in or the
+ * subscription's limit is used up. Anything else is a Gateway model id.
+ */
+export function modelFor(setting: string | undefined): AgentConfig['model'] {
+	const id = setting || GATEWAY_MODEL
+	if (!id.startsWith(SUBSCRIPTION))
+		return id
+	return [
+		{
+			model: claudeModel(id.slice(SUBSCRIPTION.length)),
+			maxRetries: 0,
+		},
+		{ model: GATEWAY_MODEL, maxRetries: 2 },
+	]
+}

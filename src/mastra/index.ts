@@ -13,6 +13,7 @@ import { destinationResearch } from './agents/destination-research'
 import { flights } from './agents/flights'
 import { forumChannelIds, handlers, resolveResourceId, rosterSize } from './channels'
 import { knowledge } from './knowledge'
+import { subscriptionRoutes } from './subscription-routes'
 import { scoutTrip } from './workflows/scout-trip'
 
 // Discord runs through the project's Connect connection on Mastra platform, which
@@ -44,6 +45,7 @@ export const mastra = new Mastra({
 		auth: new MastraAuthStudio({
 			organizationId: process.env.MASTRA_ORGANIZATION_ID ?? 'org_01KN4T0WDXV3S5F3BCFD37Z41E',
 		}),
+		apiRoutes: subscriptionRoutes,
 	},
 	storage: new LibSQLStore({
 		id: 'mastra-storage',
