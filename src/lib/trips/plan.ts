@@ -55,13 +55,13 @@ export const fixedSchema = z.object({
 export type Fixed = z.infer<typeof fixedSchema>
 
 /** What a plan has to hold to. */
-export interface PlanLimits {
-	startDate: string
-	endDate: string
-	fixed: Fixed[]
-	/** The most walking in one day, in kilometres. */
-	maxWalkKmPerDay?: number
-}
+export const limitsSchema = z.object({
+	startDate: date,
+	endDate: date,
+	fixed: z.array(fixedSchema).describe('What is already booked or must be attended. Empty when nothing'),
+	maxWalkKmPerDay: z.number().positive().optional().describe('The most walking between stops in one day, in kilometres, when the travelers named a limit'),
+})
+export type PlanLimits = z.infer<typeof limitsSchema>
 
 /** The measured way between two stops that follow each other. */
 export interface Leg {
@@ -76,11 +76,25 @@ export interface Leg {
 	km: number | null
 }
 
-export interface Issue {
+export const issueSchema = z.object({
 	/** An `error` makes the plan impossible as written. A `warning` is for the travelers to know. */
-	severity: 'error' | 'warning'
-	date?: string
-	message: string
+	severity: z.enum(['error', 'warning']),
+	date: z.string().optional(),
+	message: z.string(),
+})
+export type Issue = z.infer<typeof issueSchema>
+
+/** A plan with everything code found wrong with it, on measured ways. */
+export async function measureAndCheck(plan: Plan, limits: PlanLimits, measure: Parameters<typeof measurePlan>[1]): Promise<Issue[]> {
+	return checkPlan(plan, limits, await measurePlan(plan, measure))
+}
+
+/** What to tell the planner so it mends a plan: the plan as it stands and each thing wrong with it. */
+export function repairRequest(plan: Plan, issues: Issue[]): string {
+	const errors = issues.filter(issue => issue.severity === 'error')
+	return `Your plan cannot work as written. Code measured the ways between the stops and checked the times. Give the whole plan again with these fixed, and change nothing else:\n${errors.map(issue => `- ${issue.date
+		? `${issue.date}: `
+		: ''}${issue.message}`).join('\n')}\n\nThe plan as it stands:\n${JSON.stringify(plan)}`
 }
 
 const minutesOf = (clock: string): number => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3))

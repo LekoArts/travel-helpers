@@ -1,7 +1,7 @@
 import type { TravelTimes } from '../../travel/routes'
 import type { Leg, Plan, PlanLimits, Stop } from '../plan'
 import { describe, expect, it, vi } from 'vitest'
-import { checkPlan, measurePlan, planSchema, planText } from '../plan'
+import { checkPlan, measureAndCheck, measurePlan, planSchema, planText, repairRequest } from '../plan'
 
 function stop(name: string, start: string, end: string, extra: Partial<Stop> = {}): Stop {
 	return {
@@ -371,5 +371,45 @@ describe('planText', () => {
 		]))
 
 		expect(text).toBe('2027-05-01: A day\n- 09:00–10:00 Temple\n- 18:00–21:00 Flight (transit) [booked] — Leave by 15:30')
+	})
+})
+
+describe('sending a plan back', () => {
+	it('checks a plan on the ways it measured', async () => {
+		const day = plan([
+			'2027-05-01',
+			stop('A', '09:00', '10:00'),
+			stop('B', '10:10', '11:00'),
+		])
+		const issues = await measureAndCheck(day, trip, async () => ({
+			mode: 'walk',
+			minutes: [
+				[0, 45],
+				[45, 0],
+			],
+			km: [
+				[0, 3],
+				[3, 0],
+			],
+			source: 'test',
+			retrievedAt: '',
+		}))
+
+		expect(errors(issues)).toEqual(['"A" to "B" takes 45 minutes by walk (3 km), but the plan leaves 10.'])
+	})
+
+	it('names what cannot work and leaves out what is only worth knowing', () => {
+		const day = plan([
+			'2027-05-01',
+			stop('A', '09:00', '10:00'),
+		])
+		const text = repairRequest(day, [
+			{ severity: 'error', date: '2027-05-01', message: 'Too far.' },
+			{ severity: 'warning', message: 'No position.' },
+		])
+
+		expect(text).toContain('- 2027-05-01: Too far.')
+		expect(text).not.toContain('No position.')
+		expect(text).toContain(JSON.stringify(day))
 	})
 })

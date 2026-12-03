@@ -32,7 +32,8 @@ export const travelTimesTool = createTool({
 				status: 'success' as const,
 				result: {
 					// Rows and columns of `minutes` and `km` follow this order: minutes[from][to].
-					places: places.map(place => place.name),
+					// Each place comes with where it was put on the map, to use as its position.
+					places: places.map((place, i) => ({ name: place.name, lat: points[i]!.lat, lon: points[i]!.lon })),
 					...times,
 				},
 			}

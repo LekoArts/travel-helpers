@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest'
+import { accommodation } from '../agents/accommodation'
+import { budget } from '../agents/budget'
+import { concierge } from '../agents/concierge'
+import { dealWatch } from '../agents/deal-watch'
+import { destinationResearch } from '../agents/destination-research'
+import { eventScout } from '../agents/event-scout'
+import { flights } from '../agents/flights'
+import { food } from '../agents/food'
+import { itinerary } from '../agents/itinerary'
+import { transport } from '../agents/transport'
+import { fleet } from '../fleet'
+import { askAgentTool } from '../tools/ask-agent-tool'
+
+const agents = [
+	concierge,
+	flights,
+	destinationResearch,
+	transport,
+	itinerary,
+	accommodation,
+	food,
+	budget,
+	eventScout,
+	dealWatch,
+]
+
+describe('the fleet', () => {
+	it('has an agent for every entry of the roster and no other', () => {
+		expect(agents.map(agent => agent.id).sort()).toEqual(Object.keys(fleet).sort())
+	})
+
+	it('lets only the concierge start other agents, so no agent calls back or onward', async () => {
+		for (const agent of agents) {
+			const tools = Object.keys(await agent.listTools())
+			const starts = tools.filter(tool => ['ask_agent', 'plan_trip', 'watch_trip'].includes(tool))
+			expect(starts, agent.id).toEqual(agent.id === 'concierge'
+				? ['ask_agent', 'plan_trip', 'watch_trip']
+				: [])
+		}
+	})
+
+	it('keeps the planner behind plan_trip, where its plan is checked', async () => {
+		const check = (agent: string) => askAgentTool.inputSchema!['~standard'].validate({ agent, request: 'Plan Lisbon' })
+
+		expect(await check('itinerary')).toHaveProperty('issues')
+		expect(await check('transport')).not.toHaveProperty('issues')
+	})
+})

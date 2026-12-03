@@ -30,11 +30,31 @@ export const fleet = {
 	},
 	'destination-research': {
 		role: 'specialist',
-		description: 'Researches a destination from current sources and writes it up per place and trip.',
+		description: 'Researches a destination and what to do there: sights, activities, neighbourhoods, practical matters. Uses the map and a travel guide before the web.',
 	},
-	'concert-scout': {
+	'transport': {
+		role: 'specialist',
+		description: 'Works out how to get there without flying and how to get around: trains, buses, ferries, cars, airport transfers, passes. Measures walking, cycling and driving times.',
+	},
+	'itinerary': {
+		role: 'specialist',
+		description: 'Writes the day-by-day plan of a trip. Reached through plan_trip, which checks the plan, not through ask_agent.',
+	},
+	'accommodation': {
+		role: 'specialist',
+		description: 'Works out where to stay: which part of town and which places, with measured ways to what the trip is about.',
+	},
+	'food': {
+		role: 'specialist',
+		description: 'Works out what and where to eat and drink, fitted to the travelers and the plan.',
+	},
+	'budget': {
+		role: 'specialist',
+		description: 'Works out what the trip costs from found prices and estimates, and adds it up per person, day and category.',
+	},
+	'event-scout': {
 		role: 'scout',
-		description: 'Looks for concerts and tickets that fit a trip.',
+		description: 'Looks for what is on during a trip that fits its travelers: concerts, festivals, exhibitions, sports, markets.',
 	},
 	'deal-watch': {
 		role: 'scout',

@@ -6,7 +6,8 @@ import { memoryOwner, narrowTraveler, setTraveler } from '../../lib/trips/access
 import { fleet } from '../fleet'
 import { currentTraveler } from '../traveler'
 
-const specialists = (Object.keys(fleet) as FleetAgentId[]).filter(id => fleet[id].role === 'specialist')
+// The itinerary agent answers with a plan for code to check, so it is only run by `plan_trip`.
+const specialists = (Object.keys(fleet) as FleetAgentId[]).filter(id => fleet[id].role === 'specialist' && id !== 'itinerary')
 
 /**
  * Ask another agent of the fleet for work. The other agent runs on its own
