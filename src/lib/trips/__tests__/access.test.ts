@@ -3,7 +3,7 @@ import type { Roster } from '../roster'
 import { createClient } from '@libsql/client'
 import { RequestContext } from '@mastra/core/request-context'
 import { describe, expect, it, vi } from 'vitest'
-import { decideAccess, getTraveler, memoryOwner, setTraveler } from '../access'
+import { decideAccess, getTraveler, memoryOwner, narrowTraveler, setTraveler } from '../access'
 import { parseRoster } from '../roster'
 import { createDatabaseTripStore } from '../store'
 
@@ -218,5 +218,43 @@ describe('memoryOwner', () => {
 			place: 'dm',
 			tripIds: ['t1'],
 		})).toBe('person:alice')
+	})
+})
+
+describe('narrowTraveler', () => {
+	const inDm = {
+		personId: 'alice',
+		name: 'Alice',
+		place: 'dm' as const,
+		tripIds: ['t1', 't2'],
+	}
+
+	it('narrows a DM to one of the person\'s trips', () => {
+		expect(narrowTraveler(inDm, 't2')).toEqual({
+			personId: 'alice',
+			name: 'Alice',
+			place: 'trip',
+			tripId: 't2',
+			tripIds: ['t2'],
+		})
+	})
+
+	it('refuses a trip the asker may not work on', () => {
+		expect(narrowTraveler(inDm, 't9')).toBeUndefined()
+		expect(narrowTraveler({
+			...inDm,
+			place: 'trip',
+			tripId: 't1',
+			tripIds: ['t1'],
+		}, 't2')).toBeUndefined()
+	})
+
+	it('carries no trip when none is named, and is trusted on a request context', () => {
+		const narrowed = narrowTraveler(inDm, undefined)!
+		const context = new RequestContext()
+		context.set('traveler', narrowed)
+
+		expect(narrowed.tripIds).toEqual([])
+		expect(getTraveler(context)).toBe(narrowed)
 	})
 })

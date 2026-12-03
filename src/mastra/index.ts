@@ -7,6 +7,8 @@ import { PinoLogger } from '@mastra/loggers'
 import { MastraPlatformExporter, MastraStorageExporter, Observability, SensitiveDataFilter } from '@mastra/observability'
 import { databaseConfig } from '../lib/db'
 import { concierge } from './agents/concierge'
+import { destinationResearch } from './agents/destination-research'
+import { flights } from './agents/flights'
 import { forumChannelIds, handlers, resolveResourceId, rosterSize } from './channels'
 import { knowledge } from './knowledge'
 
@@ -20,7 +22,11 @@ const connected = Boolean(process.env.MASTRA_PROJECT_ID && process.env.MASTRA_PL
 process.env.DISCORD_RESPOND_TO_CHANNEL_IDS = forumChannelIds.join(',')
 
 export const mastra = new Mastra({
-	agents: { concierge },
+	// Keys are the agent ids in `fleet.ts`. Every agent is top-level.
+	agents: { concierge, flights, 'destination-research': destinationResearch },
+	// Asking another agent takes minutes, so it runs in the background and the
+	// concierge answers in the meantime.
+	backgroundTasks: { enabled: true },
 	// Studio and every API route need a member of this Mastra organization: a Studio
 	// sign-in or `Authorization: Bearer <token>` from `mastra auth tokens create`.
 	// Discord verifies its own requests and does not go through this.

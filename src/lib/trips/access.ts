@@ -48,6 +48,32 @@ export function getTraveler(requestContext: RequestContext): Traveler | undefine
 }
 
 /**
+ * The traveler a peer agent works for when asked for help: the same person,
+ * narrowed to one of the asker's trips or to none. Nothing when the trip is
+ * not one the asker may work on.
+ */
+export function narrowTraveler(traveler: Traveler, tripId: string | undefined): Traveler | undefined {
+	if (tripId !== undefined && !traveler.tripIds.includes(tripId))
+		return undefined
+	const narrowed: Traveler = tripId === undefined
+		? {
+				personId: traveler.personId,
+				name: traveler.name,
+				place: 'dm',
+				tripIds: [],
+			}
+		: {
+				personId: traveler.personId,
+				name: traveler.name,
+				place: 'trip',
+				tripId,
+				tripIds: [tripId],
+			}
+	decided.add(narrowed)
+	return narrowed
+}
+
+/**
  * Decide whether a Discord message may start a run, and for whom.
  *
  * Writing in a shared forum's post makes the person a member of that trip:
