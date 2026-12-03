@@ -6,6 +6,7 @@ import { Memory } from '@mastra/memory'
 import { fleet } from '../fleet'
 import { knowledge, knowledgeScopes, persona } from '../knowledge'
 import { modelFor } from '../models'
+import { replyLimit } from '../processors/reply-limit'
 import { askAgentTool } from '../tools/ask-agent-tool'
 import { countryTool } from '../tools/country-tool'
 import { exchangeRateTool } from '../tools/exchange-rate-tool'
@@ -47,6 +48,8 @@ How you work:
 	knowledge,
 	scopes: knowledgeScopes('concierge'),
 	metadata: persona('concierge'),
+	// A streamed Discord message that runs over 2,000 characters is cut off silently.
+	outputProcessors: [replyLimit],
 	memory: new Memory({
 		options: {
 			generateTitle: true,
