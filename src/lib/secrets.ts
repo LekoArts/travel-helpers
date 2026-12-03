@@ -20,7 +20,7 @@ export function createSecrets(base64Key: string | undefined): Secrets {
 	const key = base64Key
 		? Buffer.from(base64Key, 'base64')
 		: undefined
-	if (key && key.byteLength !== 32)
+	if (key && (key.byteLength !== 32 || key.toString('base64') !== base64Key))
 		throw new Error('SUBSCRIPTION_SECRET_KEY must be 32 bytes in base64. Make one with: openssl rand -base64 32')
 	const need = () => {
 		if (!key)
@@ -30,7 +30,7 @@ export function createSecrets(base64Key: string | undefined): Secrets {
 	return {
 		seal(value) {
 			const iv = randomBytes(12)
-			const cipher = createCipheriv('aes-256-gcm', need(), iv)
+			const cipher = createCipheriv('aes-256-gcm', need(), iv, { authTagLength: 16 })
 			const text = Buffer.concat([
 				cipher.update(JSON.stringify(value), 'utf8'),
 				cipher.final(),
@@ -42,8 +42,11 @@ export function createSecrets(base64Key: string | undefined): Secrets {
 			].map(part => part.toString('base64url')).join('.')
 		},
 		open(sealed) {
-			const [iv, text, tag] = sealed.slice(PREFIX.length).split('.').map(part => Buffer.from(part, 'base64url'))
-			const decipher = createDecipheriv('aes-256-gcm', need(), iv)
+			const parts = sealed.slice(PREFIX.length).split('.').map(part => Buffer.from(part, 'base64url'))
+			const [iv, text, tag] = parts
+			if (!sealed.startsWith(PREFIX) || parts.length !== 3 || iv.byteLength !== 12 || tag.byteLength !== 16)
+				throw new Error('not something this app sealed')
+			const decipher = createDecipheriv('aes-256-gcm', need(), iv, { authTagLength: 16 })
 			decipher.setAuthTag(tag)
 			return JSON.parse(Buffer.concat([
 				decipher.update(text),

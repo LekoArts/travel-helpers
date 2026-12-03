@@ -1,4 +1,4 @@
-import type { Client } from '@libsql/client'
+import type { Client, InStatement } from '@libsql/client'
 import type { Login } from '../subscription'
 import { Buffer } from 'node:buffer'
 import { createClient } from '@libsql/client'
@@ -131,7 +131,7 @@ describe('subscription store, when things go wrong', () => {
 		clock.pass(HOUR)
 		const execute = client.execute.bind(client)
 		client.execute = (async (statement: unknown) => {
-			if (typeof statement === 'object' && statement !== null && 'sql' in statement && String(statement.sql).startsWith('INSERT'))
+			if (typeof statement === 'object' && statement !== null && 'sql' in statement && String(statement.sql).startsWith('INSERT') && 'args' in statement && (statement.args as unknown[])[0] === 'anthropic')
 				throw new Error('database is away')
 			return execute(statement as Parameters<typeof execute>[0])
 		}) as typeof client.execute
@@ -150,7 +150,7 @@ describe('subscription store, when things go wrong', () => {
 		clock.pass(HOUR)
 		const execute = client.execute.bind(client)
 		client.execute = (async (statement: unknown) => {
-			if (typeof statement === 'object' && statement !== null && 'sql' in statement && String(statement.sql).startsWith('INSERT'))
+			if (typeof statement === 'object' && statement !== null && 'sql' in statement && String(statement.sql).startsWith('INSERT') && 'args' in statement && (statement.args as unknown[])[0] === 'anthropic')
 				throw new Error('database is away')
 			return execute(statement as Parameters<typeof execute>[0])
 		}) as typeof client.execute
@@ -295,5 +295,77 @@ describe('subscription store, when things go wrong', () => {
 		clock.pass(HOUR)
 
 		expect(await store.getApiKey('anthropic')).toBe('a2')
+	})
+
+	it('holds the claim until the new pair is saved, so a second server never sees the spent one unclaimed', async () => {
+		let saved: () => void = () => {}
+		const saving = new Promise<void>((resolve) => {
+			saved = resolve
+		})
+		let slow = false
+		const { client, clock } = setup()
+		const slowClient = new Proxy(client, {
+			get(target, key) {
+				if (key !== 'execute')
+					return Reflect.get(target, key, target)
+				return async (statement: Extract<InStatement, object>) => {
+					if (slow && statement.sql.startsWith('INSERT') && (statement.args as unknown[])[0] === 'anthropic')
+						await saving
+					return target.execute(statement)
+				}
+			},
+		})
+		const swaps: string[] = []
+		const swapOnce = (name: string) => async (token: string) => {
+			swaps.push(`${name}:${token}`)
+			return { access: 'a2', refresh: 'r2', expires: clock.now() + 2 * HOUR }
+		}
+		const first = createSubscriptionStore(slowClient, swapOnce('first'), secrets, clock.now, clock.pause)
+		const second = createSubscriptionStore(client, swapOnce('second'), secrets, clock.now, clock.pause)
+		await first.save('anthropic', { access: 'a1', refresh: 'r1', expires: clock.now() + HOUR })
+		clock.pass(HOUR)
+		slow = true
+
+		const fromFirst = first.getApiKey('anthropic')
+		await new Promise(resolve => setTimeout(resolve, 5))
+		const fromSecond = second.getApiKey('anthropic')
+		await new Promise(resolve => setTimeout(resolve, 5))
+		expect(swaps).toEqual(['first:r1'])
+		saved()
+
+		expect(await fromFirst).toBe('a2')
+		expect(await fromSecond).toBe('a2')
+		expect(swaps).toEqual(['first:r1'])
+	})
+
+	it('does not give back a claim that another server took over', async () => {
+		let finish: (login: Login) => void = () => {}
+		const { client, store, clock } = setup(() => new Promise<Login>((resolve) => {
+			finish = resolve
+		}))
+		await store.save('anthropic', { access: 'a1', refresh: 'r1', expires: clock.now() + HOUR })
+		clock.pass(HOUR)
+
+		const waiting = store.getApiKey('anthropic')
+		await new Promise(resolve => setTimeout(resolve, 5))
+		await client.execute({
+			sql: 'UPDATE subscription_logins SET value = ? WHERE provider = ?',
+			args: ['successor', 'anthropic:refreshing'],
+		})
+		finish({ access: 'a2', refresh: 'r2', expires: clock.now() + HOUR })
+		await waiting
+
+		expect(await row(client, 'anthropic:refreshing')).toBe('successor')
+	})
+
+	it('opens only what it sealed whole', () => {
+		const sealed = secrets.seal({ a: 1 })
+		const [iv, text, tag] = sealed.slice('travel:secret:v1:'.length).split('.')
+
+		expect(secrets.open(sealed)).toEqual({ a: 1 })
+		expect(() => secrets.open(`travel:secret:v1:${iv}.${text}.${tag.slice(0, 6)}`)).toThrow()
+		expect(() => secrets.open(`travel:secret:v1:${iv}.${text}.${tag}.extra`)).toThrow()
+		expect(() => secrets.open(`travel:secret:v1:${iv}.${text.slice(0, -2)}AA.${tag}`)).toThrow()
+		expect(() => createSecrets(`${'!'.repeat(4)}${Buffer.alloc(32, 7).toString('base64')}`)).toThrow(/32 bytes/)
 	})
 })

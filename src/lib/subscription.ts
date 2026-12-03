@@ -1,6 +1,7 @@
 import type { Client } from '@libsql/client'
 import type { CredentialStore } from '@mastra/code-sdk/auth/types'
 import type { Secrets } from './secrets'
+import { randomUUID } from 'node:crypto'
 
 /** A subscription sign-in: what the provider handed out for one account. */
 export interface Login {
@@ -102,55 +103,30 @@ export function createSubscriptionStore(
 		return open<T>(key, String(rows[0].value))
 	}
 	const lasts = (login: Login) => login.expires - EARLY_MS > now()
-	/** Only one server at a time holds the claim. One that died with it loses it after CLAIM_MS. */
-	const claim = async (provider: string) => {
+	/**
+	 * Only one server at a time holds the claim, from before it reads the pair until after it saved the new one.
+	 * One that died with it loses it after CLAIM_MS. One that is merely slower than that can still
+	 * collide with its successor: the refresh call gives up after 15 seconds, a stuck database does not.
+	 */
+	const claim = async (provider: string, owner: string) => {
 		await prepare()
 		const { rows } = await client.execute({
-			sql: 'INSERT INTO subscription_logins (provider, value, updated_at) VALUES (?, \'\', ?) ON CONFLICT (provider) DO UPDATE SET updated_at = excluded.updated_at WHERE subscription_logins.updated_at < ? RETURNING provider',
+			sql: 'INSERT INTO subscription_logins (provider, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (provider) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at WHERE subscription_logins.updated_at < ? RETURNING provider',
 			args: [
 				`${provider}:refreshing`,
+				owner,
 				now(),
 				now() - CLAIM_MS,
 			],
 		})
 		return rows.length > 0
 	}
-	const release = (provider: string) => client.execute({
-		sql: 'DELETE FROM subscription_logins WHERE provider = ?',
-		args: [`${provider}:refreshing`],
+	/** Gives back only its own claim, never a successor's. */
+	const release = (provider: string, owner: string) => client.execute({
+		sql: 'DELETE FROM subscription_logins WHERE provider = ? AND value = ?',
+		args: [`${provider}:refreshing`, owner],
 	})
 		.catch(error => console.error(`[subscription] ${provider}: the refresh claim could not be given back. It ends by itself in ${CLAIM_MS / 1000} seconds.`, reason(error)))
-	/** The pair another server is swapping in right now, once it is saved. */
-	const awaitOther = async (provider: string, old: Login) => {
-		for (let waited = 0; waited < CLAIM_MS; waited += POLL_MS) {
-			await pause(POLL_MS)
-			const kept = await read<Login>(provider)
-			if (kept && kept.refresh !== old.refresh) {
-				known.set(provider, kept)
-				return kept
-			}
-		}
-		throw new Error('another server held the refresh claim and saved nothing')
-	}
-	const swap = async (provider: string, old: Login) => {
-		// A pair the database never got cannot be compared with what other servers see.
-		if (unsaved.has(provider))
-			return refresh(old.refresh)
-		// Without the database there is no taking turns: better one try than none.
-		if (!await claim(provider).catch(() => true))
-			return awaitOther(provider, old)
-		try {
-			// Looked at again under the claim: another server may have swapped it already.
-			const kept = await read<Login>(provider)
-			if (kept && kept.refresh !== old.refresh && lasts(kept))
-				return kept
-			return await refresh((kept ?? old).refresh)
-		}
-		finally {
-			await release(provider)
-		}
-	}
-	/** The database is asked again once the remembered token is old: another process may have swapped it. */
 	const load = async (provider: string) => {
 		const remembered = known.get(provider)
 		// A pair the database never got is newer than whatever the database holds.
@@ -172,19 +148,47 @@ export function createSubscriptionStore(
 		if (known.get(provider) === kept)
 			unsaved.delete(provider)
 	}
+	/** Someone signed in while a swap was under way: their sign-in stays, whatever the swap brought. */
+	const overtaken = (provider: string, old: Login) => known.get(provider)?.refresh !== old.refresh
+	const keep = async (provider: string, old: Login, login: Login) => {
+		if (overtaken(provider, old))
+			return known.get(provider)
+		// The old refresh token is spent now, so the new pair is used even when it could not be kept.
+		await save(provider, login).catch(error => console.error(`[subscription] ${provider}: the refreshed sign-in could not be saved. It is tried again at the next refresh, and lost if the server restarts first.`, reason(error)))
+		return known.get(provider)
+	}
+	const swap = async (provider: string, old: Login) => {
+		// A pair the database never got cannot be compared with what other servers see.
+		if (unsaved.has(provider))
+			return keep(provider, old, await refresh(old.refresh))
+		const owner = randomUUID()
+		for (let waited = 0; ; waited += POLL_MS) {
+			// A claim that cannot be asked for is a claim not held: no swap.
+			if (await claim(provider, owner)) {
+				try {
+					// Looked at under the claim: another server may have swapped and saved already.
+					const kept = await read<Login>(provider)
+					if (kept && kept.refresh !== old.refresh && lasts(kept)) {
+						if (!overtaken(provider, old))
+							known.set(provider, kept)
+						return known.get(provider)
+					}
+					return await keep(provider, old, await refresh((kept ?? old).refresh))
+				}
+				finally {
+					await release(provider, owner)
+				}
+			}
+			if (waited >= CLAIM_MS)
+				throw new Error('another server held the refresh claim for too long')
+			await pause(POLL_MS)
+		}
+	}
 	/** Two requests that find the token old share one swap: the second refresh token would be refused. */
 	const renew = (provider: string, old: Login) => {
 		let running = refreshing.get(provider)
 		if (!running) {
 			running = swap(provider, old)
-				.then(async (login) => {
-					// Someone signed in while this was under way: their sign-in stays.
-					if (known.get(provider)?.refresh !== old.refresh)
-						return known.get(provider)
-					// The old refresh token is spent now, so the new pair is used even when it could not be kept.
-					await save(provider, login).catch(error => console.error(`[subscription] ${provider}: the refreshed sign-in could not be saved. It is tried again at the next refresh, and lost if the server restarts first.`, reason(error)))
-					return known.get(provider)
-				})
 				// No token: the caller reports the sign-in as ended, and a fallback model takes over.
 				.catch((error) => {
 					console.error(`[subscription] ${provider}: refreshing the sign-in failed.`, reason(error))

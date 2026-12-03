@@ -24,7 +24,7 @@ Nothing is watched until a traveler asks the concierge in a trip's post. Each wa
 
 ```bash
 pnpm install
-cp .env.example .env   # set MASTRA_GATEWAY_API_KEY, TRAVELER_SIGNING_KEY and TRAVEL_ROSTER
+cp .env.example .env   # set MASTRA_GATEWAY_API_KEY, TRAVELER_SIGNING_KEY, SUBSCRIPTION_SECRET_KEY and TRAVEL_ROSTER
 pnpm dev               # Studio on http://localhost:4111
 ```
 
