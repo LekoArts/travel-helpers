@@ -2,10 +2,12 @@ import type { ChannelHandler, ChannelHandlers, ResolveResourceId } from '@mastra
 import type { Access } from '../lib/trips/access'
 import { database } from '../lib/db'
 import { decideAccess, memoryOwner, setTraveler } from '../lib/trips/access'
+import { createDatabaseMessageClaims } from '../lib/trips/messages'
 import { createDatabaseTripStore } from '../lib/trips/store'
 import { currentTraveler, roster } from './traveler'
 
 const trips = createDatabaseTripStore(database)
+const claims = createDatabaseMessageClaims(database)
 
 /**
  * Every message passes this gate before an agent runs. A refused sender gets a
@@ -13,6 +15,15 @@ const trips = createDatabaseTripStore(database)
  * context, which is where memory ownership and Knowledge scopes come from.
  */
 const gate: ChannelHandler = async (thread, message, defaultHandler, ctx) => {
+	try {
+		// During a deploy the old and the new server both get the message: one answers.
+		if (!await claims.claim(thread.adapter.name, message.id))
+			return
+	}
+	catch (error) {
+		// Answering twice is better than not at all.
+		ctx.mastra?.getLogger().error('Could not check whether another server took a message', { error })
+	}
 	let access: Access
 	try {
 		access = await decideAccess({

@@ -2,7 +2,7 @@ import type { Client, InStatement } from '@libsql/client'
 import type { Login } from '../subscription'
 import { Buffer } from 'node:buffer'
 import { createClient } from '@libsql/client'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createSecrets } from '../secrets'
 import { createSubscriptionStore } from '../subscription'
 
@@ -476,9 +476,10 @@ describe('subscription store, when things go wrong', () => {
 	it('lets only one server swap a pair whose save went through unnoticed', async () => {
 		const { client, clock } = setup()
 		const used: string[] = []
+		let hold: Promise<void> | undefined
 		const swapper = (name: string) => async (token: string) => {
 			used.push(`${name}:${token}`)
-			await new Promise(resolve => setTimeout(resolve, 5))
+			await hold
 			return { access: `a${used.length + 1}`, refresh: `r${used.length + 1}`, expires: clock.now() + HOUR }
 		}
 		let away = false
@@ -504,14 +505,23 @@ describe('subscription store, when things go wrong', () => {
 		expect(secrets.open<Login>(String(await row(client, 'anthropic'))).refresh).toBe('r2')
 		clock.pass(HOUR)
 
-		const both = await Promise.all([
-			first.getApiKey('anthropic'),
-			second.getApiKey('anthropic'),
-		])
-
-		expect(both).toEqual(['a3', 'a3'])
+		let letGo: () => void = () => {}
+		hold = new Promise<void>((resolve) => {
+			letGo = resolve
+		})
+		const fromFirst = first.getApiKey('anthropic')
+		await vi.waitFor(() => expect(used).toEqual(['first:r1', 'first:r2']))
+		// The first holds the claim in the middle of its swap: the second has to wait for it.
+		const holder = await row(client, 'anthropic:refreshing')
+		const fromSecond = second.getApiKey('anthropic')
+		const before = clock.now()
+		await vi.waitFor(() => expect(clock.now()).toBeGreaterThan(before))
+		expect(await row(client, 'anthropic:refreshing')).toBe(holder)
 		expect(used).toHaveLength(2)
-		expect(used[1]).toMatch(/:r2$/)
+		letGo()
+
+		expect(await Promise.all([fromFirst, fromSecond])).toEqual(['a3', 'a3'])
+		expect(used).toEqual(['first:r1', 'first:r2'])
 		expect(secrets.open<Login>(String(await row(client, 'anthropic'))).refresh).toBe('r3')
 	})
 
