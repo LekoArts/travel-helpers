@@ -1,14 +1,14 @@
 import type { ChannelHandler, ChannelHandlers, ResolveResourceId } from '@mastra/core/channels'
 import type { Access } from '../lib/trips/access'
 import process from 'node:process'
-import { createClient } from '@libsql/client'
-import { databaseConfig } from '../lib/db'
+import { database } from '../lib/db'
 import { decideAccess, getTraveler, memoryOwner, setTraveler } from '../lib/trips/access'
 import { parseRoster } from '../lib/trips/roster'
 import { createDatabaseTripStore } from '../lib/trips/store'
+import { ensureScoutSchedule } from './workflows/scout-trip'
 
 const roster = parseRoster(process.env.TRAVEL_ROSTER)
-const trips = createDatabaseTripStore(createClient(databaseConfig))
+const trips = createDatabaseTripStore(database)
 
 /**
  * Every message passes this gate before an agent runs. A refused sender gets a
@@ -35,6 +35,11 @@ const gate: ChannelHandler = async (thread, message, defaultHandler, ctx) => {
 		return
 	}
 	setTraveler(ctx.requestContext, access.traveler)
+	// A trip gets its daily scout run the first time someone writes in its post.
+	if (access.traveler.tripId && ctx.mastra) {
+		await ensureScoutSchedule(ctx.mastra, access.traveler.tripId).catch(error =>
+			ctx.mastra?.getLogger().error('Could not schedule the scouts for a trip', { error }))
+	}
 	await defaultHandler(thread, message)
 }
 

@@ -6,11 +6,14 @@ import { LibSQLStore } from '@mastra/libsql'
 import { PinoLogger } from '@mastra/loggers'
 import { MastraPlatformExporter, MastraStorageExporter, Observability, SensitiveDataFilter } from '@mastra/observability'
 import { databaseConfig } from '../lib/db'
+import { concertScout } from './agents/concert-scout'
 import { concierge } from './agents/concierge'
+import { dealWatch } from './agents/deal-watch'
 import { destinationResearch } from './agents/destination-research'
 import { flights } from './agents/flights'
 import { forumChannelIds, handlers, resolveResourceId, rosterSize } from './channels'
 import { knowledge } from './knowledge'
+import { scoutTrip } from './workflows/scout-trip'
 
 // Discord runs through the project's Connect connection on Mastra platform, which
 // holds the bot token. The platform sets both variables on a deploy; without them
@@ -23,7 +26,14 @@ process.env.DISCORD_RESPOND_TO_CHANNEL_IDS = forumChannelIds.join(',')
 
 export const mastra = new Mastra({
 	// Keys are the agent ids in `fleet.ts`. Every agent is top-level.
-	agents: { concierge, flights, 'destination-research': destinationResearch },
+	agents: {
+		concierge,
+		flights,
+		'destination-research': destinationResearch,
+		'concert-scout': concertScout,
+		'deal-watch': dealWatch,
+	},
+	workflows: { scoutTrip },
 	// Asking another agent takes minutes, so it runs in the background and the
 	// concierge answers in the meantime.
 	backgroundTasks: { enabled: true },
