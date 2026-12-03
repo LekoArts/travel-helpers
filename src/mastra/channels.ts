@@ -3,10 +3,8 @@ import type { Access } from '../lib/trips/access'
 import { database } from '../lib/db'
 import { decideAccess, memoryOwner, setTraveler } from '../lib/trips/access'
 import { createDatabaseMessageClaims } from '../lib/trips/messages'
-import { createDatabaseTripStore } from '../lib/trips/store'
-import { currentTraveler, roster } from './traveler'
+import { currentTraveler, roster, trips } from './traveler'
 
-const trips = createDatabaseTripStore(database)
 const claims = createDatabaseMessageClaims(database)
 
 /**

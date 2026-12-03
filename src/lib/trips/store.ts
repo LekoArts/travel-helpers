@@ -16,6 +16,8 @@ export interface TripStore {
 	/** Add a person to a trip. Adding a member twice changes nothing. */
 	addMember: (tripId: string, personId: string) => Promise<void>
 	isMember: (tripId: string, personId: string) => Promise<boolean>
+	/** The ids of the people on a trip. */
+	membersOf: (tripId: string) => Promise<string[]>
 	/** Every trip the person takes part in. */
 	tripIdsOf: (personId: string) => Promise<string[]>
 }
@@ -68,6 +70,14 @@ export function createDatabaseTripStore(client: Client): TripStore {
 				args: [tripId, personId],
 			})
 			return rows.length > 0
+		},
+		async membersOf(tripId) {
+			await prepare()
+			const { rows } = await client.execute({
+				sql: 'SELECT person_id FROM trip_members WHERE trip_id = ? ORDER BY person_id',
+				args: [tripId],
+			})
+			return rows.map(row => String(row.person_id))
 		},
 		async tripIdsOf(personId) {
 			await prepare()

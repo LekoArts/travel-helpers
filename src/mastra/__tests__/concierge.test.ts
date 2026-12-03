@@ -7,7 +7,7 @@ const people = [
 ]
 
 describe('whereYouAre', () => {
-	it('tells a trip post how to recognise every writer, not who wrote first', () => {
+	it('tells a trip post how to recognise each member, not who wrote first', () => {
 		const text = whereYouAre({
 			personId: 'ada',
 			name: 'Ada',
@@ -18,6 +18,18 @@ describe('whereYouAre', () => {
 		expect(text).toContain('authorId 111 is Ada, profile travelers/ada')
 		expect(text).toContain('authorId 222 is Ben, profile travelers/ben')
 		expect(text).not.toContain('You are talking to')
+	})
+
+	it('offers no profile to write when the trip has no known members', () => {
+		const text = whereYouAre({
+			personId: 'ada',
+			name: 'Ada',
+			place: 'trip',
+			tripId: 't1',
+			tripIds: ['t1'],
+		}, [])
+		expect(text).toContain('forum post of one trip')
+		expect(text).not.toContain('profile')
 	})
 
 	it('names only the person in a private conversation', () => {

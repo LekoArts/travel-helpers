@@ -86,6 +86,7 @@ describe('decideAccess', () => {
 		expect(await trips.isMember(tripId, 'bob')).toBe(false)
 		await decideAccess(inPost('shared', 'p1', '2'), roster, trips)
 		expect(await trips.isMember(tripId, 'bob')).toBe(true)
+		expect(await trips.membersOf(tripId)).toContain('bob')
 	})
 
 	it('gives a DM all of the person\'s trips and nobody else\'s', async () => {
