@@ -151,6 +151,25 @@ describe('subscription store, when things go wrong', () => {
 		expect(await afterRestart.getApiKey('anthropic')).toBe('a3')
 	})
 
+	it('keeps a sign-in made while a refresh of the old one was under way', async () => {
+		let finish: (login: Login) => void = () => {}
+		const { client, store, clock } = setup(() => new Promise<Login>((resolve) => {
+			finish = resolve
+		}))
+		await store.save('anthropic', { access: 'a1', refresh: 'r1', expires: clock.now() + HOUR })
+		clock.pass(HOUR)
+		const waiting = store.getApiKey('anthropic')
+		await new Promise(resolve => setTimeout(resolve, 5))
+		await store.save('anthropic', { access: 'b1', refresh: 'rb1', expires: clock.now() + HOUR })
+		finish({ access: 'a2', refresh: 'r2', expires: clock.now() + HOUR })
+
+		expect(await waiting).toBe('b1')
+		const afterRestart = createSubscriptionStore(client, async () => {
+			throw new Error('no refresh expected')
+		}, clock.now)
+		expect(await afterRestart.getApiKey('anthropic')).toBe('b1')
+	})
+
 	it('gives a started sign-in\'s secret to only one of two completions', async () => {
 		const { store } = setup()
 		await store.savePending('anthropic', 'verifier-1')

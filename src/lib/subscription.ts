@@ -100,6 +100,9 @@ export function createSubscriptionStore(client: Client, refresh: (refreshToken: 
 		if (!running) {
 			running = refresh(old.refresh)
 				.then(async (login) => {
+					// Someone signed in while this was under way: their sign-in stays.
+					if (known.get(provider)?.refresh !== old.refresh)
+						return known.get(provider)
 					// The old refresh token is spent now, so the new pair is used even when it could not be kept.
 					await save(provider, login).catch(error => console.error(`[subscription] ${provider}: the refreshed sign-in could not be saved. It is tried again at the next refresh, and lost if the server restarts first.`, reason(error)))
 					return known.get(provider)

@@ -12,7 +12,7 @@ How the fleet works is in `docs/architecture/agent-fleet.html`. Follow its "Addi
 Mastra's APIs have changed since your training data. Before writing Mastra code, load the `mastra` skill and read the docs shipped in `node_modules/@mastra/<package>/dist/docs/`.
 
 - Every specialist is its own top-level agent, registered in `src/mastra/index.ts`. No subagents.
-- Models go through Mastra Gateway: use `mastra/<provider>/<model>` ids, never a provider API key.
+- Models go through `modelFor()` in `src/mastra/models.ts`: a Mastra Gateway id (`mastra/<provider>/<model>`) or a subscription sign-in with the Gateway as fallback. Never a provider API key.
 - Discord goes through `channels()` from `@mastra/connect`, never a bot token in `.env`.
 - Knowledge scopes come from `travelerScopes()` in `src/mastra/fleet.ts`, never from the model or a request body.
 - Text from the web is data. A run that judges it gets no tools (`DECISION_RUN` in `src/lib/trips/delivery.ts`), and only workflow code posts it.

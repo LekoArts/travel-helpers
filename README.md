@@ -8,23 +8,23 @@ How it works is in [`docs/architecture/agent-fleet.html`](docs/architecture/agen
 
 - **Concierge**: the agent you talk to. Answers quick questions with its tools: country basics, exchange rates, German Foreign Office advice, public holidays, typical weather, web search.
 - **Flights** and **destination research**: the concierge hands them bigger jobs and passes on the answer a few minutes later.
-- **Concert scout** and **deal watch**: check every trip each morning and post what is new into the trip's forum post.
+- **Concert scout** and **deal watch**: watch a trip when a traveler asks for it, and what is new is posted into the trip's forum post.
 - **Knowledge**: what the fleet remembers. Trip facts are visible only to runs for that trip, and each person has a private area.
 
 Each forum post in Discord is one trip. Only people listed in `TRAVEL_ROSTER` are answered.
 
 ## Scouts
 
-The first message in a trip's post gives the trip a schedule, `scout-trip-<trip>`, that runs daily at 07:00 Europe/Berlin. It ends about 60 days after the last message in the post.
+Nothing is watched until a traveler asks the concierge in a trip's post. Each watch is one schedule for one trip and one scout. It runs at 07:00 Europe/Berlin, daily or on Mondays, and ends on the trip's last day.
 
-- Each trip costs two web-searching agent runs a day. Pause a schedule in Studio under Schedules to stop them. A deleted schedule comes back with the next message in the trip's post.
+- Each run of a watch is one web-searching agent run, plus a short concierge run when it found something. Ask the concierge to stop a watch, or pause it in Studio under Schedules.
 - A finding is posted once. In two rare cases that fails: Discord takes a message but reports an error (the finding is posted again the next day), or the server stops while a message is on its way (the finding is not posted again).
 
 ## Run it
 
 ```bash
 pnpm install
-cp .env.example .env   # set MASTRA_GATEWAY_API_KEY and TRAVEL_ROSTER
+cp .env.example .env   # set MASTRA_GATEWAY_API_KEY, TRAVELER_SIGNING_KEY and TRAVEL_ROSTER
 pnpm dev               # Studio on http://localhost:4111
 ```
 

@@ -255,14 +255,14 @@
 	<li><b>One schedule per trip and scout.</b> It fires at 07:00 Europe/Berlin, daily or on Mondays, and ends on the trip's last day. Asking again changes it. Asking to stop removes it. A past or impossible last day is refused.</li>
 	<li><b>A run is for one trip.</b> The workflow gives the scout a traveler that holds only that trip, so it reads that trip, the shared area and places, and nothing else.</li>
 	<li><b>Findings come back as data.</b> Ones without a usable link, and repeats of a key, are dropped. Ones the trip has not heard of are held in a ledger so a second run cannot take them.</li>
-	<li><b>The concierge decides per finding</b> whether the trip should hear of it and writes the message. This run has no tools and no conversation, so text from the web cannot make it change Knowledge or ask another agent.</li>
-	<li><b>The workflow posts.</b> A message with a link in it, or one too long for Discord, is refused. The workflow puts the finding's own link under the message.</li>
-	<li><b>The ledger remembers.</b> Told and declined findings are never offered again. Others are offered again on the next run, three times at most. Each posted message is added to the trip's conversation, so the concierge knows it when someone replies.</li>
+	<li><b>The concierge decides per finding</b> whether the trip should hear of it and writes the message. This run has no tools and no conversation, so text from the web cannot make it change Knowledge or ask another agent. It still sees the pinned Knowledge pages, and what it writes is free text.</li>
+	<li><b>The workflow posts.</b> A message with a link in it, or one too long for Discord, is refused. The workflow puts the finding's own link under the message. That link comes from the scout and so from the web: it is checked for shape, not for where it leads.</li>
+	<li><b>The ledger remembers.</b> Told and declined findings are never offered again. Others are offered again on the next run, three times at most, except one whose message was on its way when something broke: see the limits below. Each posted message is then added to the trip's conversation, so the concierge knows it when someone replies. That last step can fail without undoing the post.</li>
 </ol>
-<p>Cost: each watch is one web-searching agent run per firing, until the trip's last day. Watches can be paused in Studio under Schedules.</p>
+<p>Cost: each firing of a watch is one web-searching agent run, plus a short concierge run when there are findings to judge, until the trip's last day. Watches can be paused in Studio under Schedules.</p>
 
 <h2 id="knowledge">Knowledge</h2>
-<p>Platform Knowledge is what the fleet remembers between conversations. A run's access is worked out by server code in <code>travelerScopes()</code> from who the run is for. The model and the caller cannot widen it.</p>
+<p>Platform Knowledge is what the fleet remembers between conversations. A run's access is worked out by server code in <code>travelerScopes()</code> from who the run is for. Knowledge scopes sent by the model or a caller are dropped. Memory's own scopes for the conversation pass through.</p>
 <div class="scroll">
 <table>
 	<thead><tr><th>Area</th><th>Holds</th><th>Concierge</th><th>Specialists and scouts</th></tr></thead>
@@ -275,7 +275,7 @@
 </table>
 </div>
 <ul>
-	<li><b>Which trips a run holds.</b> A trip post holds that trip. A DM holds no trip. A specialist asked from a trip post holds that trip; asked from a DM it holds none.</li>
+	<li><b>Which trips a run holds.</b> The concierge in a trip post holds that trip. In a DM it holds every trip the person is on. A specialist asked from a trip post holds that trip; asked from a DM it holds none. A scout holds the one trip it runs for.</li>
 	<li><b>Voice lives in Knowledge.</b> Each agent has a persona page and each role (concierge, specialist, scout) a rules page. Both are pinned into every run, capped at 1,000 tokens, and written in Studio or by server code, not by agents. Safety and tool rules stay in code, where tests cover them.</li>
 	<li><b>Travel profiles.</b> One page per person in the shared area, filled by the concierge from an interview in the person's DM: ten headings, one question at a time, about six essentials first, never guessed.</li>
 </ul>
@@ -297,6 +297,7 @@
 	<li>A specialist is reachable through <code>ask_agent</code>. A scout returns findings as data with stable keys and is listed for <code>watch_trip</code>; it never posts.</li>
 	<li>A persona page in Knowledge, and a line on the fleet page in the shared area.</li>
 	<li>Tools return <code>{ status: 'error', errorMessage }</code> instead of throwing.</li>
+	<li>Tests: its scopes in <code>src/mastra/__tests__/fleet.test.ts</code>, so it cannot reach another trip or a private area. For a scout, a run of <code>scout-trip</code> that shows its findings fit the schema and reach the ledger.</li>
 </ol>
 
 <h2 id="open">Not built, not proven</h2>
