@@ -6,7 +6,6 @@ The design and the reasons behind it are in `docs/architecture/agent-fleet.html`
 - `src/mastra/`: the Mastra instance (`index.ts`), agents, their tools, and the roster and run scopes (`fleet.ts`)
 - `src/lib/travel/`: plain lookup code behind the tools
 - `src/lib/trips/`: who may talk to the fleet, trips, and the ledger of scout findings
-- `legacy/`: the old SvelteKit app. Copy parts out of it, but never import from it, lint it or upgrade it.
 
 ## Mastra
 

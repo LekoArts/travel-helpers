@@ -4,7 +4,6 @@ export default antfu({
 	formatters: true,
 	typescript: true,
 	ignores: [
-		'legacy/**',
 		'docs/**',
 		'.agents/**',
 		'.claude/**',

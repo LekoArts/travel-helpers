@@ -1,5 +1,0 @@
-shellEmulator: true
-
-onlyBuiltDependencies:
-  - esbuild
-  - '@tailwindcss/oxide'

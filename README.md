@@ -42,7 +42,3 @@ Discord runs through [Mastra Connect](https://mastra.ai/docs/mastra-platform/con
 ## Who can call it
 
 Studio and every API route require a member of the Mastra organization that owns the project, locally and when deployed. Sign in to Studio, or send `Authorization: Bearer <token>` with a token from `mastra auth tokens create <name>`. Only `/health` is open. Discord's webhook route is not behind this sign-in because Discord signs its own requests.
-
-## The old app
-
-`legacy/` holds the earlier SvelteKit app with its trip pages and chat UI. It still runs on its own (`cd legacy && pnpm install && pnpm dev`) but is no longer developed.

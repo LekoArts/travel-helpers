@@ -1,4 +1,3 @@
-# legacy/ is the old SvelteKit app. It keeps its own lockfile and is not part of this install.
 packages:
   - .
 
