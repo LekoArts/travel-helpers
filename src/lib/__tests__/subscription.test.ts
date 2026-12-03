@@ -472,4 +472,60 @@ describe('subscription store, when things go wrong', () => {
 		expect(await store.getApiKey('anthropic')).toBe('a2')
 		expect(secrets.open<Login>(String(await row(client, 'anthropic'))).refresh).toBe('r2')
 	})
+
+	it('lets only one server swap a pair whose save went through unnoticed', async () => {
+		const { client, clock } = setup()
+		const used: string[] = []
+		const swapper = (name: string) => async (token: string) => {
+			used.push(`${name}:${token}`)
+			await new Promise(resolve => setTimeout(resolve, 5))
+			return { access: `a${used.length + 1}`, refresh: `r${used.length + 1}`, expires: clock.now() + HOUR }
+		}
+		let away = false
+		const flaky = new Proxy(client, {
+			get(target, key) {
+				if (key !== 'execute')
+					return Reflect.get(target, key, target)
+				return async (statement: Extract<InStatement, object>) => {
+					const result = await target.execute(statement)
+					if (away && savesSignIn(statement))
+						throw new Error('connection dropped')
+					return result
+				}
+			},
+		})
+		const first = createSubscriptionStore(flaky, swapper('first'), secrets, clock.now, clock.pause)
+		const second = createSubscriptionStore(client, swapper('second'), secrets, clock.now, clock.pause)
+		await first.save('anthropic', { access: 'a1', refresh: 'r1', expires: clock.now() + HOUR })
+		clock.pass(HOUR)
+		away = true
+		expect(await first.getApiKey('anthropic')).toBe('a2')
+		away = false
+		expect(secrets.open<Login>(String(await row(client, 'anthropic'))).refresh).toBe('r2')
+		clock.pass(HOUR)
+
+		const both = await Promise.all([
+			first.getApiKey('anthropic'),
+			second.getApiKey('anthropic'),
+		])
+
+		expect(both).toEqual(['a3', 'a3'])
+		expect(used).toHaveLength(2)
+		expect(used[1]).toMatch(/:r2$/)
+		expect(secrets.open<Login>(String(await row(client, 'anthropic'))).refresh).toBe('r3')
+	})
+
+	it('leaves alone what it cannot read', async () => {
+		const { client, store, clock } = setup(async () => ({ access: 'a2', refresh: 'r2', expires: clock.now() + HOUR }))
+		await store.save('anthropic', { access: 'a1', refresh: 'r1', expires: clock.now() + HOUR })
+		clock.pass(HOUR)
+		const foreign = createSecrets(Buffer.alloc(32, 9).toString('base64')).seal({ access: 'x', refresh: 'x', expires: 0 })
+		await client.execute({
+			sql: 'UPDATE subscription_logins SET value = ? WHERE provider = ?',
+			args: [foreign, 'anthropic'],
+		})
+
+		expect(await store.getApiKey('anthropic')).toBe('a2')
+		expect(await row(client, 'anthropic')).toBe(foreign)
+	})
 })

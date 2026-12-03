@@ -61,7 +61,7 @@ export function createSubscriptionStore(
 	})
 	const known = new Map<string, Login>()
 	/**
-	 * Providers whose remembered pair is not in the database, with what the database held instead
+	 * Providers whose remembered pair may not be in the database, with what the database held instead
 	 * when the save failed: null for no row, undefined when that is not known.
 	 */
 	const unsaved = new Map<string, string | null | undefined>()
@@ -216,10 +216,13 @@ export function createSubscriptionStore(
 				// Someone else's pair, or this one from a write whose answer got lost.
 				if (theirs && theirs.refresh !== spent)
 					return remember(theirs)
-				// Gone, unreadable, or the spent pair itself: nothing there to protect.
-				over = theirs
-					? sealed as string
-					: await readSealed(provider) ?? null
+				// The spent pair itself, or nothing: written over. What cannot be read is left alone.
+				if (theirs)
+					over = sealed
+				else if (sealed === undefined || !secrets.isSealed(sealed))
+					over = null
+				else
+					over = undefined
 				failure = new Error('what the database holds kept changing')
 			}
 			catch (error) {
@@ -233,34 +236,34 @@ export function createSubscriptionStore(
 		return remember(kept, { over })
 	}
 	const swap = async (provider: string, old: Login) => {
-		// A pair the database never got cannot be compared with what other servers see.
-		if (unsaved.has(provider)) {
-			const noted = unsaved.get(provider)
-			const basis = noted !== undefined
-				? noted
-				: await readSealed(provider).then(sealed => sealed ?? null, () => undefined)
-			return keep(provider, old, old.refresh, await refresh(old.refresh), basis)
-		}
 		const owner = randomUUID()
 		for (let waited = 0; ; waited += POLL_MS) {
 			// A claim that cannot be asked for is a claim not held: no swap.
 			if (await claim(provider, owner)) {
 				try {
 					// Looked at under the claim: another server may have swapped and saved already.
-					let basis = await readSealed(provider)
-					const kept = basis === undefined
+					const sealed = await readSealed(provider)
+					const theirs = sealed === undefined
 						? undefined
-						: await open<Login>(provider, basis)
-					if (kept && kept.refresh !== old.refresh && lasts(kept)) {
-						if (!overtaken(provider, old))
-							known.set(provider, kept)
+						: await open<Login>(provider, sealed)
+					// The pair this server could not save last time replaced exactly this one: it is spent.
+					const replaced = sealed !== undefined && unsaved.get(provider) === sealed
+					if (theirs && theirs.refresh !== old.refresh && !replaced) {
+						if (!lasts(theirs))
+							return await keep(provider, old, theirs.refresh, await refresh(theirs.refresh), sealed)
+						if (!overtaken(provider, old)) {
+							known.set(provider, theirs)
+							unsaved.delete(provider)
+						}
 						return known.get(provider)
 					}
-					// A row that could not be opened may have been removed by the look at it.
-					if (basis !== undefined && !kept)
-						basis = await readSealed(provider)
-					const spent = (kept ?? old).refresh
-					return await keep(provider, old, spent, await refresh(spent), basis ?? null)
+					// Written over its own row or the one it replaced, or into an empty place. What cannot be read is left alone.
+					let basis: string | null | undefined
+					if (theirs)
+						basis = sealed
+					else if (sealed === undefined || !secrets.isSealed(sealed))
+						basis = null
+					return await keep(provider, old, old.refresh, await refresh(old.refresh), basis)
 				}
 				finally {
 					await release(provider, owner)
