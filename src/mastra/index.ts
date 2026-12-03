@@ -7,11 +7,16 @@ import { PinoLogger } from '@mastra/loggers'
 import { MastraPlatformExporter, MastraStorageExporter, Observability, SensitiveDataFilter } from '@mastra/observability'
 import { databaseConfig } from '../lib/db'
 import { concierge } from './agents/concierge'
+import { forumChannelIds, handlers, resolveResourceId, rosterSize } from './channels'
 
 // Discord runs through the project's Connect connection on Mastra platform, which
 // holds the bot token. The platform sets both variables on a deploy; without them
 // (plain local development) the server starts with no chat channel.
 const connected = Boolean(process.env.MASTRA_PROJECT_ID && process.env.MASTRA_PLATFORM_ACCESS_TOKEN)
+
+// In the trip forums the bot answers every message, not only @mentions. The Discord
+// adapter reads this list from the environment and offers no option for it.
+process.env.DISCORD_RESPOND_TO_CHANNEL_IDS = forumChannelIds.join(',')
 
 export const mastra = new Mastra({
 	agents: { concierge },
@@ -31,7 +36,14 @@ export const mastra = new Mastra({
 		// Travelers see the answer, not the tool calls behind it.
 		providers: {
 			discord: {
-				providerOptions: { toolDisplay: 'hidden' },
+				providerOptions: {
+					toolDisplay: 'hidden',
+					handlers,
+					resolveResourceId,
+					// Do not read earlier messages of a thread into a run: they were
+					// never checked by the gate and may come from someone it refused.
+					threadContext: { maxMessages: 0 },
+				},
 			},
 		},
 	}) }),
@@ -51,3 +63,5 @@ export const mastra = new Mastra({
 		},
 	}),
 })
+
+mastra.getLogger().info('Travel roster loaded', rosterSize)

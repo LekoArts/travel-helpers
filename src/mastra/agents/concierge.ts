@@ -1,7 +1,9 @@
+import type { Traveler } from '../../lib/trips/access'
 import process from 'node:process'
 import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { Memory } from '@mastra/memory'
+import { getTraveler } from '../../lib/trips/access'
 import { fleet } from '../fleet'
 import { countryTool } from '../tools/country-tool'
 import { exchangeRateTool } from '../tools/exchange-rate-tool'
@@ -11,18 +13,27 @@ import { globalHolidaysTool } from '../tools/global-holidays-tool'
 import { weatherTool } from '../tools/weather-tool'
 import { wikipediaImageTool } from '../tools/wikipedia-image-tool'
 
+/** Tells the model who it is talking to and how public the conversation is. */
+function whereYouAre(traveler: Traveler | undefined): string {
+	if (!traveler)
+		return ''
+	if (traveler.place === 'dm')
+		return `\n\nYou are talking to ${traveler.name} in a private conversation that can cover any of their trips.`
+	return '\n\nThis is the forum post of one trip. Several people on the trip may write here and all of them read your answers, so keep to this trip and leave out anything private to one person.'
+}
+
 export const concierge = new Agent({
 	id: 'concierge',
 	name: 'Concierge',
 	description: fleet.concierge.description,
-	instructions: `You are a travel concierge. People talk to you in chat to plan and prepare trips.
+	instructions: ({ requestContext }) => `You are a travel concierge. People talk to you in chat to plan and prepare trips.
 
 How you work:
 - Answer in short chat messages. Lead with the answer, then the detail that matters.
 - Use your tools for facts instead of recalling them: country basics (capital, currency, languages, time zones, driving side), exchange rates, German Foreign Office travel advice, public holidays, typical weather for a date range. Use web search for anything current, and name the source.
 - Ask one question at a time when you need something, such as travel dates or where the person starts from.
 - Say so plainly when a tool fails or you could not find something. Never invent prices, opening times or availability.
-- Travelers here usually start from Germany. Give prices in euros unless asked otherwise.`,
+- Travelers here usually start from Germany. Give prices in euros unless asked otherwise.${whereYouAre(getTraveler(requestContext))}`,
 	model: process.env.CONCIERGE_MODEL || 'mastra/openai/gpt-6.1-sol',
 	memory: new Memory({
 		options: {

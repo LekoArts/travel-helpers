@@ -14,3 +14,6 @@ src/mastra/public/
 
 # OS
 .DS_Store
+
+# Mastra Code working files
+.mastracode/
