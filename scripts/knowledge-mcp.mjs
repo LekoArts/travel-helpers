@@ -22,7 +22,11 @@ const REDIRECT = `http://127.0.0.1:${PORT}/callback`
 const b64 = b => b.toString('base64url')
 
 async function form(url, body) {
-	const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) })
+	const res = await fetch(url, {
+		method: 'POST',
+		headers: { 'content-type': 'application/x-www-form-urlencoded' },
+		body: new URLSearchParams(body),
+	})
 	const json = await res.json()
 	if (!res.ok)
 		throw new Error(`${url} ${res.status}: ${JSON.stringify(json)}`)
@@ -33,7 +37,13 @@ async function login() {
 	const reg = await fetch(`${AS}/oauth2/register`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
-		body: JSON.stringify({ client_name: 'travel-helpers knowledge setup', redirect_uris: [REDIRECT], grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none' }),
+		body: JSON.stringify({
+			client_name: 'travel-helpers knowledge setup',
+			redirect_uris: [REDIRECT],
+			grant_types: ['authorization_code', 'refresh_token'],
+			response_types: ['code'],
+			token_endpoint_auth_method: 'none',
+		}),
 	})
 	const client = await reg.json()
 	if (!reg.ok)
@@ -41,7 +51,16 @@ async function login() {
 	const verifier = b64(randomBytes(32))
 	const state = b64(randomBytes(16))
 	const url = new URL(`${AS}/oauth2/authorize`)
-	url.search = new URLSearchParams({ response_type: 'code', client_id: client.client_id, redirect_uri: REDIRECT, code_challenge: b64(createHash('sha256').update(verifier).digest()), code_challenge_method: 'S256', state, scope: 'openid profile email offline_access', resource: RESOURCE }).toString()
+	url.search = new URLSearchParams({
+		response_type: 'code',
+		client_id: client.client_id,
+		redirect_uri: REDIRECT,
+		code_challenge: b64(createHash('sha256').update(verifier).digest()),
+		code_challenge_method: 'S256',
+		state,
+		scope: 'openid profile email offline_access',
+		resource: RESOURCE,
+	}).toString()
 	const code = await new Promise((resolve, reject) => {
 		const server = createServer((req, res) => {
 			const u = new URL(req.url, REDIRECT)
@@ -52,18 +71,33 @@ async function login() {
 			if (u.searchParams.get('state') !== state)
 				return reject(new Error('state mismatch'))
 			const c = u.searchParams.get('code')
-			c ? resolve(c) : reject(new Error(u.searchParams.get('error_description') ?? 'no code'))
+			c
+				? resolve(c)
+				: reject(new Error(u.searchParams.get('error_description') ?? 'no code'))
 		}).listen(PORT, '127.0.0.1', () => {
 			console.log('Opening browser for sign-in…')
-			execFile('open', [url.toString()])
+			execFile('open', [
+				url.toString(),
+			])
 		})
 		setTimeout(() => {
 			server.close()
 			reject(new Error('timed out waiting for sign-in'))
 		}, 280_000)
 	})
-	const tok = await form(`${AS}/oauth2/token`, { grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: client.client_id, code_verifier: verifier, resource: RESOURCE })
-	writeFileSync(TOKEN, JSON.stringify({ client_id: client.client_id, ...tok, at: Date.now() }), { mode: 0o600 })
+	const tok = await form(`${AS}/oauth2/token`, {
+		grant_type: 'authorization_code',
+		code,
+		redirect_uri: REDIRECT,
+		client_id: client.client_id,
+		code_verifier: verifier,
+		resource: RESOURCE,
+	})
+	writeFileSync(TOKEN, JSON.stringify({
+		client_id: client.client_id,
+		...tok,
+		at: Date.now(),
+	}), { mode: 0o600 })
 	console.log('Signed in.')
 }
 
@@ -72,8 +106,17 @@ async function token() {
 		throw new Error('Not signed in. Run: node scripts/knowledge-mcp.mjs login')
 	let t = JSON.parse(readFileSync(TOKEN, 'utf8'))
 	if (t.refresh_token && Date.now() - t.at > ((t.expires_in ?? 300) - 60) * 1000) {
-		const n = await form(`${AS}/oauth2/token`, { grant_type: 'refresh_token', refresh_token: t.refresh_token, client_id: t.client_id, resource: RESOURCE })
-		t = { ...t, ...n, at: Date.now() }
+		const n = await form(`${AS}/oauth2/token`, {
+			grant_type: 'refresh_token',
+			refresh_token: t.refresh_token,
+			client_id: t.client_id,
+			resource: RESOURCE,
+		})
+		t = {
+			...t,
+			...n,
+			at: Date.now(),
+		}
 		writeFileSync(TOKEN, JSON.stringify(t), { mode: 0o600 })
 	}
 	return t.access_token
@@ -83,8 +126,18 @@ let id = 0
 async function rpc(method, params) {
 	const res = await fetch(MCP, {
 		method: 'POST',
-		headers: { 'content-type': 'application/json', 'accept': 'application/json, text/event-stream', 'authorization': `Bearer ${await token()}`, 'mcp-protocol-version': '2025-06-18' },
-		body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }),
+		headers: {
+			'content-type': 'application/json',
+			'accept': 'application/json, text/event-stream',
+			'authorization': `Bearer ${await token()}`,
+			'mcp-protocol-version': '2025-06-18',
+		},
+		body: JSON.stringify({
+			jsonrpc: '2.0',
+			id: ++id,
+			method,
+			params,
+		}),
 	})
 	const text = await res.text()
 	if (!res.ok)
@@ -98,7 +151,11 @@ async function rpc(method, params) {
 }
 
 function print(result) {
-	for (const c of result.content ?? []) console.log(c.type === 'text' ? c.text : JSON.stringify(c))
+	for (const c of result.content ?? []) {
+		console.log(c.type === 'text'
+			? c.text
+			: JSON.stringify(c))
+	}
 	if (result.isError)
 		process.exitCode = 2
 }
@@ -108,9 +165,17 @@ if (cmd === 'login') {
 	await login()
 }
 else {
-	await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'travel-helpers-knowledge-setup', version: '0.1.0' } })
+	await rpc('initialize', {
+		protocolVersion: '2025-06-18',
+		capabilities: {},
+		clientInfo: { name: 'travel-helpers-knowledge-setup', version: '0.1.0' },
+	})
 	if (cmd === 'tools') {
-		for (const t of (await rpc('tools/list', {})).tools) console.log(`${t.name}\t${JSON.stringify(t.inputSchema?.properties ? Object.keys(t.inputSchema.properties) : [])}`)
+		for (const t of (await rpc('tools/list', {})).tools) {
+			console.log(`${t.name}\t${JSON.stringify(t.inputSchema?.properties
+				? Object.keys(t.inputSchema.properties)
+				: [])}`)
+		}
 	}
 	else if (cmd === 'schema') {
 		console.log(JSON.stringify((await rpc('tools/list', {})).tools.find(t => t.name === name), null, 1))
@@ -119,26 +184,63 @@ else {
 		const scopes = JSON.parse(readFileSync(new URL('../docs/architecture/knowledge/scopes.json', import.meta.url), 'utf8'))
 		if (cmd === 'apply' && !args)
 			throw new Error('apply needs the previewId that preview returned')
-		print(await rpc('tools/call', { name: cmd === 'apply' ? 'apply_knowledge_config' : 'preview_knowledge_config', arguments: { instanceId: name, scopes, ...(cmd === 'apply' ? { previewId: args } : {}) } }))
+		print(await rpc('tools/call', {
+			name: cmd === 'apply'
+				? 'apply_knowledge_config'
+				: 'preview_knowledge_config',
+			arguments: {
+				instanceId: name,
+				scopes,
+				...(cmd === 'apply'
+					? { previewId: args }
+					: {}),
+			},
+		}))
 	}
 	else if (cmd === 'check') {
 		const { organizationId: org } = JSON.parse((await rpc('tools/call', { name: 'whoami', arguments: {} })).content[0].text)
 		// Example ids only; explain_access evaluates rules and stores nothing.
 		const trip = id => `trip:${org}:${id}`
 		const runs = {
-			'scout working on the Lisbon trip': [`org:${org}`, trip('lisbon'), 'agent:concert-scout'],
-			'concierge working for alice (on the Lisbon trip)': [`org:${org}`, `org:${org}:edit`, trip('lisbon'), `${trip('lisbon')}:edit`, `private:${org}:alice`, 'agent:concierge'],
+			'scout working on the Lisbon trip': [
+				`org:${org}`,
+				trip('lisbon'),
+				'agent:concert-scout',
+			],
+			'concierge working for alice (on the Lisbon trip)': [
+				`org:${org}`,
+				`org:${org}:edit`,
+				trip('lisbon'),
+				`${trip('lisbon')}:edit`,
+				`private:${org}:alice`,
+				'agent:concierge',
+			],
 		}
-		const targets = [`org:${org}`, `place:${org}:lisbon`, trip('lisbon'), trip('tokyo'), `private:${org}:alice`, `private:${org}:bob`]
+		const targets = [
+			`org:${org}`,
+			`place:${org}:lisbon`,
+			trip('lisbon'),
+			trip('tokyo'),
+			`private:${org}:alice`,
+			`private:${org}:bob`,
+		]
 		for (const [who, principals] of Object.entries(runs)) {
 			for (const scope of targets) {
 				console.log(`\n## ${who} -> ${scope}`)
-				print(await rpc('tools/call', { name: 'explain_access', arguments: { instanceId: name, principals, scope } }))
+				print(await rpc('tools/call', {
+					name: 'explain_access',
+					arguments: { instanceId: name, principals, scope },
+				}))
 			}
 		}
 	}
 	else if (cmd === 'call') {
-		print(await rpc('tools/call', { name, arguments: args ? JSON.parse(args) : {} }))
+		print(await rpc('tools/call', {
+			name,
+			arguments: args
+				? JSON.parse(args)
+				: {},
+		}))
 	}
 	else {
 		console.log('usage: login | tools | schema <tool> | call <tool> [json] | preview <instanceId> | apply <instanceId> <previewId> | check <instanceId>')

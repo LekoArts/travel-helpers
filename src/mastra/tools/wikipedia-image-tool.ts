@@ -1,6 +1,6 @@
 import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
-import { getWikipediaImage } from '../../lib/mastra/apis'
+import { getWikipediaImage } from '../../lib/travel/apis'
 
 export const wikipediaImageTool = createTool({
 	id: 'wikipedia-image-tool',
@@ -46,7 +46,9 @@ export const wikipediaImageTool = createTool({
 			return {
 				status: 'error' as const,
 				result: [] as [],
-				errorMessage: error instanceof Error ? error.message : 'Unknown error',
+				errorMessage: error instanceof Error
+					? error.message
+					: 'Unknown error',
 			}
 		}
 	},

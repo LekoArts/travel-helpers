@@ -1,32 +1,39 @@
+import process from 'node:process'
+import { channels } from '@mastra/connect'
 import { Mastra } from '@mastra/core/mastra'
 import { LibSQLStore } from '@mastra/libsql'
 import { PinoLogger } from '@mastra/loggers'
-import { basicsAgent } from './agents/basics-agent'
-import { exploreAgent } from './agents/explore-agent'
-import { flightAgent } from './agents/flight-agent'
-import { holidaysAgent } from './agents/holidays-agent'
-import { quickFactsAgent } from './agents/quick-facts-agent'
-import { researchAgent } from './agents/research-agent'
-import { singleStopWorkflow } from './workflows/single-stop-workflow'
+import { MastraPlatformExporter, MastraStorageExporter, Observability, SensitiveDataFilter } from '@mastra/observability'
+import { concierge } from './agents/concierge'
+
+// Discord runs through the project's Connect connection on Mastra platform, which
+// holds the bot token. The platform sets both variables on a deploy; without them
+// (plain local development) the server starts with no chat channel.
+const connected = Boolean(process.env.MASTRA_PROJECT_ID && process.env.MASTRA_PLATFORM_ACCESS_TOKEN)
 
 export const mastra = new Mastra({
-	agents: {
-		holidaysAgent,
-		basicsAgent,
-		flightAgent,
-		quickFactsAgent,
-		researchAgent,
-		exploreAgent,
-	},
-	workflows: {
-		singleStopWorkflow,
-	},
+	agents: { concierge },
 	storage: new LibSQLStore({
 		id: 'mastra-storage',
-		url: 'file:./mastra.db',
+		url: process.env.TURSO_DATABASE_URL || 'file:./mastra.db',
+		authToken: process.env.TURSO_AUTH_TOKEN || undefined,
 	}),
-	logger: new PinoLogger({
-		name: 'Mastra',
-		level: 'info',
+	...(connected && { channels: await channels({
+		providers: ['discord'],
+	}) }),
+	logger: new PinoLogger({ name: 'travel-helpers', level: 'info' }),
+	observability: new Observability({
+		configs: {
+			default: {
+				serviceName: 'travel-helpers',
+				exporters: [
+					new MastraStorageExporter(),
+					new MastraPlatformExporter(),
+				],
+				spanOutputProcessors: [
+					new SensitiveDataFilter(),
+				],
+			},
+		},
 	}),
 })

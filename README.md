@@ -1,66 +1,41 @@
 # Travel Helpers
 
-Building an AI-powered travel assistant isn't something new or novel, however I'm personally not really satisfied with the overly non-deterministic nature of most of these apps. So I want to mix deterministic API calls with AI to get the best of both worlds.
+A fleet of travel agents you talk to in Discord. A concierge answers, and specialist agents do research and watch for things on a schedule. Built on [Mastra](https://mastra.ai) and deployed on Mastra platform.
 
-The APIs and prompts are quite specific to the way I like to travel and where I'm from but feel free to fork and adapt it to your own needs.
+The full design is in [`docs/architecture/agent-fleet.html`](docs/architecture/agent-fleet.html).
 
-https://github.com/user-attachments/assets/8e78c3d3-1ad6-4e46-bd59-26a5d64fd88f
+## Status
 
-## Prerequisites
+The project was restarted from scratch on the current Mastra packages. So far it has one agent, the concierge, with these tools:
 
-- Node.js (LTS version recommended)
-- pnpm 10.23.0 or higher
-- OpenAI API key
+- exchange rate to the euro
+- German Foreign Office travel advice
+- public holidays (worldwide, and per German state)
+- typical weather for a place and date range
+- Wikipedia images
+- web search and fetch
 
-## Installation
+The other agents, the people and trip tables, schedules and Knowledge are designed but not built.
 
-1. Clone the repository:
-
-   ```bash
-   git clone git@github.com:LekoArts/travel-helpers.git
-   cd travel-helpers
-   ```
-
-2. Install dependencies:
-
-   ```bash
-   pnpm install
-   ```
-
-3. Configure environment variables:
-
-   ```bash
-   cp .env.example .env
-   ```
-
-   Edit `.env` and add your configuration:
-
-   ```
-   OPENAI_API_KEY=your-api-key
-   ```
-
-4. Initialize the database:
-
-   ```bash
-   pnpm db:push
-   ```
-
-## Development
-
-Start the development server:
+## Run it
 
 ```bash
-pnpm dev
+pnpm install
+cp .env.example .env   # set OPENAI_API_KEY
+pnpm dev               # Studio on http://localhost:4111
 ```
 
-This runs both the Vite development server and Mastra in parallel. The application will be available at `http://localhost:5173`.
+Without the two Mastra platform variables the server starts with no Discord channel, and you talk to the concierge in Studio.
 
-## Agents
+## Discord
 
-The application includes several specialized Mastra agents:
+Discord runs through [Mastra Connect](https://mastra.ai/docs/mastra-platform/connect). The bot token is stored on the platform, not in this project.
 
-- **Basics Agent**: General travel information and basics
-- **Flight Agent**: Flight-related queries and assistance
-- **Holidays Agent**: Holiday calendar and event information
-- **Quick Facts Agent**: Rapid destination facts and statistics
-- **Research Agent**: In-depth destination research
+1. Create an application and bot in the Discord Developer Portal and enable the Message Content intent.
+2. Run `mastra connect add discord` and enter the bot token.
+3. Deploy with `mastra deploy`.
+4. In Studio, connect the Discord channel to the concierge and invite the bot to your server.
+
+## The old app
+
+`legacy/` holds the earlier SvelteKit app with its trip pages and chat UI. It still runs on its own (`cd legacy && pnpm install && pnpm dev`) but is no longer developed.

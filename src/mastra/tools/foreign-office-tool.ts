@@ -1,7 +1,7 @@
 import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
-import { getFOContentId, getFODetails } from '../../lib/mastra/apis'
-import { CountryCodeSchema } from '../../lib/mastra/country-list'
+import { getFOContentId, getFODetails } from '../../lib/travel/apis'
+import { CountryCodeSchema } from '../../lib/travel/country-list'
 
 export const foreignOfficeTool = createTool({
 	id: 'foreign-office-tool',
@@ -36,7 +36,9 @@ export const foreignOfficeTool = createTool({
 			return {
 				status: 'error' as const,
 				result: [] as [],
-				errorMessage: error instanceof Error ? error.message : 'Unknown error',
+				errorMessage: error instanceof Error
+					? error.message
+					: 'Unknown error',
 			}
 		}
 	},
