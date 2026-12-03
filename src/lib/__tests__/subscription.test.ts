@@ -125,6 +125,32 @@ describe('subscription store, when things go wrong', () => {
 		expect(await store.getApiKey('anthropic')).toBe('a2')
 	})
 
+	it('refreshes with the unsaved pair, not the spent one still in the database, and saves the next', async () => {
+		const used: string[] = []
+		const { client, store, clock } = setup(async (token) => {
+			used.push(token)
+			return { access: `a${used.length + 1}`, refresh: `r${used.length + 1}`, expires: clock.now() + HOUR }
+		})
+		await store.save('anthropic', { access: 'a1', refresh: 'r1', expires: clock.now() + HOUR })
+		clock.pass(HOUR)
+		const execute = client.execute.bind(client)
+		client.execute = (async (statement: unknown) => {
+			if (typeof statement === 'object' && statement !== null && 'sql' in statement && String(statement.sql).startsWith('INSERT'))
+				throw new Error('database is away')
+			return execute(statement as Parameters<typeof execute>[0])
+		}) as typeof client.execute
+		await store.getApiKey('anthropic')
+		client.execute = execute
+		clock.pass(HOUR)
+
+		expect(await store.getApiKey('anthropic')).toBe('a3')
+		expect(used).toEqual(['r1', 'r2'])
+		const afterRestart = createSubscriptionStore(client, async () => {
+			throw new Error('no refresh expected')
+		}, clock.now)
+		expect(await afterRestart.getApiKey('anthropic')).toBe('a3')
+	})
+
 	it('gives a started sign-in\'s secret to only one of two completions', async () => {
 		const { store } = setup()
 		await store.savePending('anthropic', 'verifier-1')

@@ -46,6 +46,8 @@ export function createSubscriptionStore(client: Client, refresh: (refreshToken: 
 		throw error
 	})
 	const known = new Map<string, Login>()
+	/** Providers whose remembered pair is not in the database. */
+	const unsaved = new Set<string>()
 	const refreshing = new Map<string, Promise<Login | undefined>>()
 
 	const write = async (key: string, value: unknown) => {
@@ -73,29 +75,34 @@ export function createSubscriptionStore(client: Client, refresh: (refreshToken: 
 	/** The database is asked again once the remembered token is old: another process may have swapped it. */
 	const load = async (provider: string) => {
 		const remembered = known.get(provider)
-		if (remembered && lasts(remembered))
+		// A pair the database never got is newer than whatever the database holds.
+		if (remembered && (lasts(remembered) || unsaved.has(provider)))
 			return remembered
 		const login = await read<Login>(provider) ?? remembered
+		// Reading took a moment: a pair that arrived meanwhile wins.
+		if (known.get(provider) !== remembered)
+			return known.get(provider)
 		if (login)
 			known.set(provider, login)
 		return login
 	}
 	const save = async (provider: string, login: Login) => {
-		const { access, refresh, expires } = login
-		await write(provider, { access, refresh, expires })
-		known.set(provider, { access, refresh, expires })
+		const kept = { access: login.access, refresh: login.refresh, expires: login.expires }
+		known.set(provider, kept)
+		unsaved.add(provider)
+		await write(provider, kept)
+		if (known.get(provider) === kept)
+			unsaved.delete(provider)
 	}
 	/** Two requests that find the token old share one swap: the second refresh token would be refused. */
 	const renew = (provider: string, old: Login) => {
 		let running = refreshing.get(provider)
 		if (!running) {
 			running = refresh(old.refresh)
-				.then(async ({ access, refresh, expires }) => {
-					const login = { access, refresh, expires }
+				.then(async (login) => {
 					// The old refresh token is spent now, so the new pair is used even when it could not be kept.
-					known.set(provider, login)
-					await save(provider, login).catch(error => console.error(`[subscription] ${provider}: the refreshed sign-in could not be saved and is lost on restart.`, reason(error)))
-					return login
+					await save(provider, login).catch(error => console.error(`[subscription] ${provider}: the refreshed sign-in could not be saved. It is tried again at the next refresh, and lost if the server restarts first.`, reason(error)))
+					return known.get(provider)
 				})
 				// No token: the caller reports the sign-in as ended, and a fallback model takes over.
 				.catch((error) => {

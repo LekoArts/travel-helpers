@@ -11,6 +11,14 @@ function failed(error: unknown) {
 		: 'unknown error'
 }
 
+/** What a request sent, or nothing usable: `null` and broken JSON count as empty. */
+async function body(request: { json: () => Promise<unknown> }): Promise<Record<string, unknown>> {
+	const sent = await request.json().catch(() => undefined)
+	return typeof sent === 'object' && sent !== null
+		? sent as Record<string, unknown>
+		: {}
+}
+
 /**
  * Sign this deployment in to a Claude Pro/Max subscription, and check that it
  * works. Like every route, these need a member of the Mastra organization.
@@ -35,7 +43,7 @@ export const subscriptionRoutes = [
 	registerApiRoute('/subscription/claude/complete', {
 		method: 'POST',
 		handler: async (c) => {
-			const { code } = await c.req.json<{ code?: unknown }>().catch(() => ({ code: undefined }))
+			const { code } = await body(c.req)
 			if (typeof code !== 'string' || !code.trim())
 				return c.json({ status: 'error', errorMessage: 'Send the code Claude showed.' }, 400)
 			// A code is good for one exchange, so a failed try needs a new start.
@@ -55,11 +63,11 @@ export const subscriptionRoutes = [
 	registerApiRoute('/subscription/claude/check', {
 		method: 'POST',
 		handler: async (c) => {
-			const body = await c.req.json<{ model?: unknown, search?: unknown }>().catch(() => ({ model: undefined, search: undefined }))
-			const model = typeof body.model === 'string' && /^claude-[\w.-]{1,60}$/.test(body.model)
-				? body.model
+			const sent = await body(c.req)
+			const model = typeof sent.model === 'string' && /^claude-[\w.-]{1,60}$/.test(sent.model)
+				? sent.model
 				: 'claude-sonnet-5-5'
-			const search = body.search === true
+			const search = sent.search === true
 			const agent = new Agent({
 				id: 'subscription-check',
 				name: 'Subscription check',
