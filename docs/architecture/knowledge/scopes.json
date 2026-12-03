@@ -1,0 +1,35 @@
+{
+	"org:$orgId": {
+		"description": "The shared brain: how the fleet works, who does what, and every traveler's profile. Every agent reads it; only the concierge edits.",
+		"access": [
+			{ "principal": "self", "role": "viewer" },
+			{ "principal": "org:$orgId:edit", "role": "editor" }
+		]
+	},
+	"place:$orgId:$placeId": {
+		"description": "One per destination. What stays true about a place across trips. Every agent reads and adds; the concierge edits.",
+		"belongsTo": "org:$orgId",
+		"access": [
+			{ "principal": "org:$orgId", "role": "contributor" },
+			{ "principal": "org:$orgId:edit", "role": "editor" }
+		]
+	},
+	"trip:$orgId:$tripId": {
+		"description": "One per trip. Plan, options, findings and decisions. Only runs working for someone on that trip hold it.",
+		"belongsTo": "org:$orgId",
+		"access": [
+			{ "principal": "self", "role": "contributor" },
+			{ "principal": "trip:$orgId:$tripId:edit", "role": "editor" }
+		]
+	},
+	"trip:$orgId:$tripId:edit": {
+		"description": "Held alongside a trip by the concierge to edit that trip's pages. Keeps no pages of its own.",
+		"access": []
+	},
+	"private:$orgId:$userId": {
+		"description": "One per person. Booking references, documents and loyalty numbers. Only the concierge, and only while working for that person.",
+		"access": [
+			{ "principal": "self", "role": "editor" }
+		]
+	}
+}
