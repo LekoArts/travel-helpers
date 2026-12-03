@@ -15,7 +15,20 @@ const SUBSCRIPTION = 'claude-subscription/'
 
 /** A Claude model paid for by the Claude Pro/Max subscription that signed in to this deployment. */
 export function claudeModel(modelId: string) {
-	return opencodeClaudeMaxProvider(modelId, { authStorage: subscriptions })
+	const model = opencodeClaudeMaxProvider(modelId, { authStorage: subscriptions })
+	// The model names its provider "anthropic.messages", which Mastra's web search does not recognise.
+	if (typeof model !== 'object')
+		return model
+	return new Proxy(model, {
+		get(target, key) {
+			if (key === 'provider')
+				return 'anthropic'
+			const value = Reflect.get(target, key, target)
+			return typeof value === 'function'
+				? value.bind(target)
+				: value
+		},
+	})
 }
 
 /**
