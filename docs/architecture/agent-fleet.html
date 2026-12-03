@@ -931,15 +931,16 @@ async function linkTrip(event) {
   if (event.command !== '/link-trip' || event.channel.isDM) return   <span class="c">// exact command string: check</span>
   const person = await personByDiscordId(event.user.userId)
   const trip = person?.isOwner ? await takePendingLink(person.id) : null
-  if (!trip) return finish(event, 'Nothing to link.')                <span class="c">// not you, or nothing pending</span>
-  if (trip.channelId) return finish(event, 'That trip already has a channel.')   <span class="c">// no relinking in v1</span>
-  const sent = await event.channel.post(`This channel is now the ${trip.name} trip.`)
-  if (!(await bind(sent.thread, tripHome(trip.id)))) return finish(event, 'Could not link.')
+  <span class="c">// The adapter has already answered Discord with a deferred reply ("thinking…"). The</span>
+  <span class="c">// first post to the command's own channel replaces it; later posts are follow-ups.</span>
+  <span class="c">// So every branch posts exactly once, and nothing is left hanging.</span>
+  if (!trip) return event.channel.post('Nothing to link.')           <span class="c">// not you, or nothing pending</span>
+  if (trip.channelId) return event.channel.post('That trip already has a channel.')   <span class="c">// no relinking in v1</span>
+  const sent = await event.channel.post(`This channel is now the ${trip.name} trip. Findings appear here.`)
+  <span class="c">// sent.thread is the channel itself, not a Discord thread inside it.</span>
+  if (!(await bind(sent.thread, tripHome(trip.id)))) return event.channel.post('Could not link this channel.')
   await setTripChannel(trip.id, event.channel.id)                    <span class="c">// recorded only after the binding checks out</span>
-  return finish(event, 'Linked.')
-}
-<span class="c">// finish(): the adapter has already acknowledged the command; how to complete or dismiss</span>
-<span class="c">// that pending reply was not read. See the open questions.</span></code></pre>
+}</code></pre>
 	<p class="sub">Register the command on the provider: <code>commands: [{ name: 'link-trip', description: 'Link this channel to a trip' }]</code>. The default is only <code>/help</code>.</p>
 	<p class="sub">A trip run takes its scopes from the channel, so it does not matter that a message arriving while a run is active keeps that run's request context: every member of the channel is on the trip and the run holds no one's private area. <code>add_person</code> only works in your own DM. <code>/link-trip</code> is handled by server code and only acts for you; no agent runs for it, so nothing personal is ever loaded in a shared channel. You said you only add people you trust to a trip, so inside a trip channel the membership check is a cheap guard, not the main wall: the wall is that a trip run never holds a private area. A person run holds private data and gets no tool that posts into a channel: Knowledge scopes limit what a run can read, not where it can write text.</p>
 
@@ -952,8 +953,15 @@ async function linkTrip(event) {
 			<li><span class="tag bad">cannot</span> Create Discord channels. You create the channel; the bot only gets linked to it.</li>
 			<li><span class="tag warn">note</span> The provider has no <code>resolveThreadId</code> option, though one set on the agent's own channel config is kept. The design does not use it: a thread has to be bound before the first inbound message so findings can reach people, and <code>subscribeThread()</code> does both.</li>
 			<li><span class="tag warn">note</span> Slash commands are registered by name and description only, so a command cannot take an argument.</li>
-			<li><span class="tag warn">note</span> Every @mention in a channel opens a new Discord thread, so one trip channel holds several conversations. They share the trip's memory owner and scopes; each has its own message history.</li>
-			<li><span class="tag warn">note</span> The default invite already covers reading, sending in channels and in threads, embeds, files, reactions and commands. Creating threads is not in it, and a channel's own permission overrides can still block the bot.</li>
+			<li><span class="tag warn">note</span> Every @mention at the top of a channel opens a new Discord thread from that message, so one trip channel holds several conversations. They share the trip's memory owner and scopes; each has its own message history.</li>
+			<li><span class="tag warn">note</span> A slash command is acknowledged at once with a deferred reply. The first message posted to that channel while handling it replaces the deferred reply (an edit of the original), later ones are follow-ups. Discord keeps the reply open for 15 minutes, far longer than linking takes.</li>
+			<li><span class="tag warn">note</span> The default invite already covers reading, sending in channels and in threads, embeds, files, reactions and commands. Creating threads is not in it. Add "Create Public Threads" through the provider's <code>permissions</code> option: without it the adapter logs the failure and the conversation falls back into the channel itself. A channel's own permission overrides can still block the bot.</li>
+		</ul>
+		<h3 style="margin-top:14px">Where things appear in a trip channel</h3>
+		<ul>
+			<li><b>Findings</b> are top-level messages in the channel. The thread bound to the trip is the channel itself, because that is where <code>/link-trip</code> posts its first message.</li>
+			<li><b>Conversations</b> each get their own Discord thread: mention the bot and the adapter opens one from your message. It is a separate Mastra thread with its own history, owned by the trip, holding the trip's scopes.</li>
+			<li><b>Following up on a finding:</b> mention the bot. The new conversation does not see the finding's chat message, but the finding itself is on the trip's Knowledge pages, which every trip run reads.</li>
 		</ul>
 	</div>
 
@@ -1125,23 +1133,35 @@ export default defineSchedule({
 	</table>
 	</div>
 
-	<h3>Still unknown</h3>
+	<h3>Settled by reading source</h3>
+	<div class="table-wrap">
+	<table>
+		<thead><tr><th>Question</th><th>What source says</th><th>What the design does</th></tr></thead>
+		<tbody>
+			<tr><td>How does <code>/link-trip</code> finish its reply?</td><td>The adapter defers at once; the first post to the command's channel edits that deferred reply, later posts are follow-ups, and the reply stays open for 15 minutes</td><td>Every branch of the handler posts exactly once</td></tr>
+			<tr><td>Where does a finding appear in a trip channel?</td><td>The trip is bound to the channel itself; each top-level @mention opens its own Discord thread</td><td>Findings at the top of the channel, conversations in threads, invite with "Create Public Threads"</td></tr>
+			<tr><td>Does <code>subscribeThread()</code> give the thread that was asked for?</td><td>Not always: an existing mapping keeps its owner and id, and a taken id is replaced by a random one</td><td>The sketch checks the result and refuses otherwise. Test adding a person twice and linking a second channel</td></tr>
+			<tr><td>Does a slash command start a run?</td><td>No: a custom handler replaces the default, and only the default starts one</td><td>Still test <code>/link-trip</code> and <code>/help</code> from a second account</td></tr>
+			<tr><td>What happens when an ask reaches a peer thread running with other scopes?</td><td><code>sendMessage</code> returns <code>blocked</code> with reason <code>scope-mismatch</code></td><td>Handle it in <code>ask_agent</code>: wait and resend</td></tr>
+			<tr><td>Where do people, Discord ids, trip members and trip channels live?</td><td>App data; the Drizzle client reads <code>DATABASE_URL</code> without an auth token</td><td>Add the tables and point Drizzle at the Turso database</td></tr>
+		</tbody>
+	</table>
+	</div>
+
+	<h3>Still unknown: needs a live test</h3>
+	<p class="sub">Each of these needs a deployed server, most with two Discord accounts. The one exception is the persona and rules row: it only needs the first real page content from you.</p>
 	<div class="table-wrap">
 	<table>
 		<thead><tr><th>Question</th><th>What source says</th><th>How to settle it</th></tr></thead>
 		<tbody>
 			<tr><td>Does the handler's request context reach <code>resolveResourceId</code> and the <code>scopes</code> function?</td><td>Types say values set before <code>defaultHandler</code> are visible to the resolvers, and core reuses the same instance for the run</td><td>Spike with two Discord accounts, a DM each and one trip channel</td></tr>
 			<tr><td>Does a notification to a stored channel thread come out in Discord?</td><td>A woken run replies through the channel only if the thread carries the channel binding core wrote on the first message (<code>agent-channels.ts</code>)</td><td>Spike: link a channel, send one notification to the stored thread, expect one post. Same for a DM thread</td></tr>
-			<tr><td>Where does a finding appear in a trip channel?</td><td>The bound thread is the one the link message started. Each later @mention opens another Discord thread</td><td>Spike: link, mention twice, send one finding, look where it lands</td></tr>
-			<tr><td>Does <code>subscribeThread()</code> give the thread that was asked for?</td><td>Not always: an existing mapping keeps its owner and id, and a taken id is replaced by a random one</td><td>The sketch checks the result and refuses otherwise. Test adding a person twice and linking a second channel</td></tr>
-			<tr><td>How does <code>/link-trip</code> finish its reply?</td><td>The adapter acknowledges the command first; completing or dismissing that reply was not read</td><td>Test success, not you, nothing pending and a failed post; none may leave "thinking…" hanging</td></tr>
-			<tr><td>Does a slash command start a run?</td><td>No: a custom handler replaces the default, and only the default starts one</td><td>Still test <code>/link-trip</code> and <code>/help</code> from a second account</td></tr>
+			<tr><td>Does the concierge also answer plain, unmentioned messages at the top of a linked channel?</td><td>Binding subscribes the bot to the channel-level thread, and subscribed messages have their own handler. Whether Discord delivers unmentioned channel messages to it was not established</td><td>Spike: post one plain message in a linked channel. If it answers and that is unwanted, drop <code>onSubscribedMessage</code> for channels</td></tr>
+			<tr><td>Does <code>event.channel.post()</code> return the channel-level thread?</td><td>Core's own example binds <code>sent.thread</code> after <code>channel.post()</code>; for a command the adapter addresses the channel by its own id</td><td>Part of the linking spike: after <code>/link-trip</code>, one notification must land at the top of the channel</td></tr>
 			<tr><td>Does <code>dedupeKey</code> behave the same on the deployed store?</td><td>Core's in-memory store matches per thread, source and kind, and only against records still pending, so fan-out is safe and a delivered finding can notify again</td><td>The scout's <code>seen</code> ledger stays the real guard; check the Turso adapter</td></tr>
 			<tr><td>Is every way into the concierge gated?</td><td>Five separate handler slots: direct message, mention, subscribed message, catch-all message, slash command, plus actions</td><td>Test each from an account you have not added</td></tr>
 			<tr><td>Does the <code>scopes</code> function see the run's resource id on every kind of wake?</td><td>It receives the incoming scopes, which include the Memory <code>resource:</code> scope; not confirmed for notification and schedule wakes</td><td>Spike: one chat run, one notification, one scheduled fire, restart in between, read the scopes each time</td></tr>
-			<tr><td>What happens when an ask reaches a peer thread running with other scopes?</td><td><code>sendMessage</code> returns <code>blocked</code> with reason <code>scope-mismatch</code></td><td>Handle it in <code>ask_agent</code>: wait and resend</td></tr>
 			<tr><td>Can an admin write persona and rules pages through the MCP?</td><td>Agents can't edit them; only host code holds the edit scopes</td><td>Try one <code>write_knowledge_page</code> to <code>agent:concierge#persona</code></td></tr>
-			<tr><td>Where do people, Discord ids, trip members and trip channels live?</td><td>App data; the Drizzle client reads <code>DATABASE_URL</code> without an auth token</td><td>Add the tables and point Drizzle at the Turso database</td></tr>
 			<tr><td>Subscription credentials on a deployed server</td><td>Providers exist; storage and refresh after redeploy unproven</td><td>Spike before building on it</td></tr>
 		</tbody>
 	</table>
