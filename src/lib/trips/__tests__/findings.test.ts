@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createClient } from '@libsql/client'
 import { describe, expect, it } from 'vitest'
 import { createDatabaseFindingLedger, findingsMessage, usableFindings } from '../findings'
@@ -18,32 +21,35 @@ describe('the finding ledger', () => {
 
 		const first = await findings.hold('t1', 'concert-scout', ['a', 'b', 'a'])
 		expect(first.keys).toEqual(['a', 'b'])
-		await findings.settle('t1', 'concert-scout', {
-			...first,
-			keys: ['a'],
-		}, 'told')
-		await findings.release('t1', 'concert-scout', {
-			...first,
-			keys: ['b'],
-		})
+		await findings.told('t1', 'concert-scout', first, ['a'])
+		await findings.release('t1', 'concert-scout', first)
 
 		expect((await findings.hold('t1', 'concert-scout', ['a', 'b'])).keys).toEqual(['b'])
 	})
 
-	it('offers a finding again when it was given back, as after a failed delivery', async () => {
+	it('gives up on a finding that was offered three times without reaching Discord', async () => {
 		const findings = ledger().open()
 
-		await findings.release('t1', 'deal-watch', await findings.hold('t1', 'deal-watch', ['a']))
-
-		expect((await findings.hold('t1', 'deal-watch', ['a'])).keys).toEqual(['a'])
-	})
-
-	it('never offers a finding again that the concierge chose not to pass on', async () => {
-		const findings = ledger().open()
-
-		await findings.settle('t1', 'deal-watch', await findings.hold('t1', 'deal-watch', ['a']), 'skipped')
+		for (const givenUp of [
+			[],
+			[],
+			['a'],
+		]) {
+			const hold = await findings.hold('t1', 'deal-watch', ['a'])
+			expect(hold.keys).toEqual(['a'])
+			expect(await findings.release('t1', 'deal-watch', hold)).toEqual(givenUp)
+		}
 
 		expect((await findings.hold('t1', 'deal-watch', ['a'])).keys).toEqual([])
+	})
+
+	it('does not count it as an offer when the concierge never got the finding', async () => {
+		const findings = ledger().open()
+
+		for (let run = 0; run < 5; run++)
+			expect(await findings.release('t1', 'deal-watch', await findings.hold('t1', 'deal-watch', ['a']), { offered: false })).toEqual([])
+
+		expect((await findings.hold('t1', 'deal-watch', ['a'])).keys).toEqual(['a'])
 	})
 
 	it('gives a finding to one of two runs that ask at the same time', async () => {
@@ -62,6 +68,26 @@ describe('the finding ledger', () => {
 		expect(holds.flatMap(hold => hold.keys).sort()).toEqual(['a', 'b'])
 	})
 
+	it('gives a finding to one of two servers on the same database', async () => {
+		const directory = mkdtempSync(join(tmpdir(), 'ledger-'))
+		try {
+			const url = `file:${join(directory, 'ledger.db')}`
+			const servers = [
+				createClient({ url }),
+				createClient({ url }),
+			].map(client => createDatabaseFindingLedger(client))
+			await servers[0].hold('t0', 'concert-scout', ['setup'])
+
+			for (let round = 0; round < 10; round++) {
+				const holds = await Promise.all(servers.map(server => server.hold('t1', 'concert-scout', [`k${round}`])))
+				expect(holds.flatMap(hold => hold.keys)).toEqual([`k${round}`])
+			}
+		}
+		finally {
+			rmSync(directory, { recursive: true, force: true })
+		}
+	})
+
 	it('lets a later run take over findings from a run that died holding them', async () => {
 		const { clock, open } = ledger()
 		const findings = open()
@@ -75,15 +101,16 @@ describe('the finding ledger', () => {
 		expect(taken.keys).toEqual(['a'])
 
 		// The dead run waking up late must not undo or settle what is no longer its own.
+		await findings.told('t1', 'concert-scout', dead, ['a'])
 		await findings.release('t1', 'concert-scout', dead)
-		await findings.settle('t1', 'concert-scout', dead, 'told')
 		clock.now = 3 * HOUR
 		expect((await findings.hold('t1', 'concert-scout', ['a'])).keys).toEqual(['a'])
 	})
 
 	it('keeps trips and agents apart', async () => {
 		const findings = ledger().open()
-		await findings.settle('t1', 'concert-scout', await findings.hold('t1', 'concert-scout', ['a']), 'told')
+		const hold = await findings.hold('t1', 'concert-scout', ['a'])
+		await findings.told('t1', 'concert-scout', hold, ['a'])
 
 		expect((await findings.hold('t2', 'concert-scout', ['a'])).keys).toEqual(['a'])
 		expect((await findings.hold('t1', 'deal-watch', ['a'])).keys).toEqual(['a'])
@@ -107,6 +134,12 @@ describe('findings from the web', () => {
 		])
 
 		expect(kept).toEqual([finding])
+	})
+
+	it('drops a finding whose link is too long to be a link', () => {
+		expect(usableFindings([
+			{ ...finding, url: `https://example.com/${'a'.repeat(600)}` },
+		])).toEqual([])
 	})
 
 	it('cuts long text down', () => {

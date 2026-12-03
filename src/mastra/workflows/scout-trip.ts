@@ -1,5 +1,5 @@
 import type { Mastra } from '@mastra/core/mastra'
-import type { Delivery } from '../../lib/trips/delivery'
+import type { Delivered } from '../../lib/trips/delivery'
 import type { FleetAgentId } from '../fleet'
 import { RequestContext } from '@mastra/core/request-context'
 import { createStep, createWorkflow } from '@mastra/core/workflows'
@@ -26,11 +26,11 @@ const reportSchema = z.object({
 	agent: z.string(),
 	found: z.number(),
 	told: z.number(),
-	/** What became of the new findings, when there were any. */
+	/** How the concierge's run on the new findings ended, when there were any. */
 	outcome: z.enum([
-		'posted',
-		'declined',
+		'ran',
 		'failed',
+		'elsewhere',
 		'busy',
 		'no-conversation',
 	]).optional(),
@@ -52,9 +52,10 @@ function tripContext(tripId: string): RequestContext {
 
 /**
  * Hand findings to the concierge on the trip's Discord conversation, who
- * decides what to pass on, and report what Discord shows afterwards.
+ * decides what to pass on, and report which of them Discord shows afterwards.
+ * Nothing when the trip has no Discord conversation yet.
  */
-async function tellConcierge(mastra: Mastra, tripId: string, agentId: FleetAgentId, findings: Finding[]): Promise<Delivery | 'no-conversation'> {
+async function tellConcierge(mastra: Mastra, tripId: string, agentId: FleetAgentId, findings: Finding[]): Promise<Delivered<Finding> | undefined> {
 	const concierge = mastra.getAgent('concierge')
 	const resourceId = `trip:${tripId}`
 	const memory = await concierge.getMemory()
@@ -64,49 +65,53 @@ async function tellConcierge(mastra: Mastra, tripId: string, agentId: FleetAgent
 	const thread = threads.find(t => typeof t.metadata?.channel_externalThreadId === 'string')
 	const chat = concierge.getChannels()?.sdk
 	if (!thread || !chat)
-		return 'no-conversation'
+		return undefined
 	const discordThreadId = thread.metadata!.channel_externalThreadId as string
 	const { adapter } = chat.thread(discordThreadId)
 
-	return deliver({
-		ownMessageIds: async () => {
-			const { messages } = await adapter.fetchMessages(discordThreadId, { limit: 25 })
-			return messages.filter(message => message.author.isMe).map(message => message.id)
+	return deliver(findings, {
+		ownMessages: async () => {
+			const { messages } = await adapter.fetchMessages(discordThreadId, { limit: 50 })
+			return messages.filter(message => message.author.isMe).map(message => ({ id: message.id, text: message.text }))
 		},
-		wake: async () => {
+		wake: async (open) => {
 			const sent = concierge.sendSignal(
 				{
 					type: 'notification',
 					tagName: 'scout-finding',
 					attributes: { agent: agentId },
-					contents: findingsMessage(findings),
+					contents: findingsMessage(open),
 				},
 				{
 					resourceId,
 					threadId: thread.id,
-					// What a run already under way does with a finding cannot be seen from here.
 					ifActive: { behavior: 'discard' },
 					ifIdle: {
 						behavior: 'wake',
 						streamOptions: {
 							requestContext: tripContext(tripId),
+							// The concierge may hand work to another agent first. Its answer comes after that.
+							untilIdle: true,
 						},
 					},
 				},
 			)
 			const accepted = await sent.accepted
+			// Another server may own the conversation and take the findings into a run of its own.
+			if (accepted.action === 'deliver')
+				return { end: 'elsewhere' }
 			if (accepted.action !== 'wake')
-				return { status: 'busy' }
+				return { end: 'busy' }
 			try {
 				await accepted.output.consumeStream()
 				const failed = accepted.output.error || await accepted.output.finishReason === 'error'
 				return {
-					status: failed ? 'failed' : 'ran',
+					end: failed ? 'failed' : 'ran',
 					text: await accepted.output.text,
 				}
 			}
 			catch {
-				return { status: 'failed', text: '' }
+				return { end: 'failed', text: '' }
 			}
 		},
 	})
@@ -144,32 +149,39 @@ const runScouts = createStep({
 					reports.push({ agent: agentId, found: findings.length, told: 0 })
 					continue
 				}
-				let outcome: Delivery | 'no-conversation' = 'failed'
+				const fresh = findings.filter(f => hold.keys.includes(f.key))
+				let delivered: Delivered<Finding> | undefined
+				let givenUp: string[] = []
 				try {
-					outcome = await tellConcierge(mastra as Mastra, tripId, agentId, findings.filter(f => hold.keys.includes(f.key)))
+					delivered = await tellConcierge(mastra as Mastra, tripId, agentId, fresh)
 				}
 				finally {
-					// Told only when the message is in Discord. Not offered again when the
-					// concierge chose silence. Everything else is offered again next run.
-					if (outcome === 'posted')
-						await ledger.settle(tripId, agentId, hold, 'told')
-					else if (outcome === 'declined')
-						await ledger.settle(tripId, agentId, hold, 'skipped')
-					else
-						await ledger.release(tripId, agentId, hold)
+					// Told only when the finding's link is in Discord. The rest is offered
+					// again next run, which counts as an offer once the concierge had it.
+					const told = delivered?.told.map(f => f.key) ?? []
+					await ledger.told(tripId, agentId, hold, told)
+					givenUp = await ledger.release(tripId, agentId, hold, { offered: delivered !== undefined && delivered.end !== 'busy' })
 				}
+				const told = delivered?.told.length ?? 0
+				const outcome = delivered
+					? delivered.end ?? 'ran'
+					: 'no-conversation'
 				const log = mastra.getLogger()
-				const details = { agentId, tripId, keys: hold.keys }
-				if (outcome === 'failed')
-					log.warn('Scout findings did not reach Discord and will be offered again', details)
-				else if (outcome === 'declined')
-					log.info('The concierge chose not to pass on scout findings', details)
+				if (delivered && told < fresh.length && outcome !== 'busy') {
+					log.warn('Scout findings are not in Discord after the concierge had them', {
+						agentId,
+						tripId,
+						outcome,
+						offered: fresh.length,
+						told,
+					})
+				}
+				if (givenUp.length > 0)
+					log.warn('Gave up on scout findings that never reached Discord', { agentId, tripId, keys: givenUp })
 				reports.push({
 					agent: agentId,
 					found: findings.length,
-					told: outcome === 'posted'
-						? hold.keys.length
-						: 0,
+					told,
 					outcome,
 				})
 			}

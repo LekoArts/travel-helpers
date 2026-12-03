@@ -35,6 +35,7 @@ export interface IncomingMessage {
 const TRAVELER_KEY = 'traveler'
 /** The person a scheduled run works for: the fleet itself, on one trip. */
 export const FLEET_PERSON = 'fleet'
+const CLOCK_SKEW_MS = 5 * 60 * 1000
 /** A traveler younger than this is believed as it is. */
 const FRESH_MS = 24 * 60 * 60 * 1000
 /** An older one is believed only while its person is still known, and never past this age. */
@@ -94,6 +95,9 @@ export function getTraveler(requestContext: RequestContext, now = Date.now(), st
 	if (given.length !== expected.length || !timingSafeEqual(given, expected))
 		return undefined
 	const age = now - issuedAt
+	// A traveler from the future was not made by a clock this deployment trusts.
+	if (age < -CLOCK_SKEW_MS)
+		return undefined
 	if (age <= FRESH_MS)
 		return traveler
 	return age <= MAX_AGE_MS && stillKnown?.(traveler.personId)

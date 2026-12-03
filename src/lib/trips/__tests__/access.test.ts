@@ -202,6 +202,14 @@ describe('the traveler on a request context', () => {
 		expect(getTraveler(context, 31 * day, () => true)).toBeUndefined()
 	})
 
+	it('is ignored when it claims to be from the future', () => {
+		const context = new RequestContext()
+		setTraveler(context, traveler, 60 * 60 * 1000)
+
+		expect(getTraveler(context, 0, () => true)).toBeUndefined()
+		expect(getTraveler(context, 59 * 60 * 1000, () => true)).toEqual(traveler)
+	})
+
 	it('still needs a true signature when it is old', () => {
 		const context = new RequestContext()
 		setTraveler(context, traveler, 0)
