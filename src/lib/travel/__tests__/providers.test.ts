@@ -78,9 +78,8 @@ describe('toPlace', () => {
 		}, at)?.name).toBe('Ratskeller')
 	})
 
-	it('drops a place without a name, without a position, or one that closed down', () => {
+	it('drops a place without a name, or one that closed down', () => {
 		expect(toPlace({ place_id: 'p3', lat: 1, lon: 2 }, at)).toBeUndefined()
-		expect(toPlace({ place_id: 'p4', name: 'Nowhere' }, at)).toBeUndefined()
 		expect(toPlace({ ...wildmosers, disused: true }, at)).toBeUndefined()
 	})
 })
@@ -276,6 +275,36 @@ describe('what is checked before an answer is stored', () => {
 				{ lat: 1, lon: 2, country_code: 123 },
 			],
 		}).results[0]).toEqual({ lat: 1, lon: 2 })
+		// An entry without a usable position or id makes the whole answer unusable, so a stored one is kept.
+		expect(locationsSchema.safeParse({
+			results: [{}],
+		}).success).toBe(false)
+		expect(locationsSchema.safeParse({
+			results: [
+				{ lat: '1', lon: 2 },
+			],
+		}).success).toBe(false)
+		expect(locationsSchema.safeParse({
+			results: [
+				{ lat: 91, lon: 2 },
+			],
+		}).success).toBe(false)
+		expect(locationsSchema.safeParse({ results: [] }).success).toBe(true)
+		expect(placesSchema.safeParse({
+			features: [
+				{
+					properties: { name: 'A', lat: 1, lon: 2 },
+				},
+			],
+		}).success).toBe(false)
+		expect(placesSchema.safeParse({
+			features: [
+				{
+					properties: { place_id: 'a', lat: 1, lon: 200 },
+				},
+			],
+		}).success).toBe(false)
+		expect(placesSchema.safeParse({ features: [] }).success).toBe(true)
 		expect(placesSchema.safeParse({
 			features: [{}],
 		}).success).toBe(false)
@@ -283,6 +312,7 @@ describe('what is checked before an answer is stored', () => {
 			features: [
 				{
 					properties: {
+						place_id: 'a',
 						name: 'A',
 						lat: 1,
 						lon: 2,
@@ -293,7 +323,12 @@ describe('what is checked before an answer is stored', () => {
 		})).toEqual({
 			features: [
 				{
-					properties: { name: 'A', lat: 1, lon: 2 },
+					properties: {
+						place_id: 'a',
+						name: 'A',
+						lat: 1,
+						lon: 2,
+					},
 				},
 			],
 		})

@@ -237,6 +237,8 @@ else {
 	}
 	else if (cmd === 'pages') {
 		const { organizationId: org } = JSON.parse((await rpc('tools/call', { name: 'whoami', arguments: {} })).content[0].text)
+		if (typeof org !== 'string' || !org)
+			throw new Error('whoami named no organization')
 		const pages = JSON.parse(readFileSync(new URL('../docs/architecture/knowledge/pending-pages.json', import.meta.url), 'utf8'))
 		for (const { pageId, ...page } of pages) {
 			const ref = page.ref.replace('$org', org)
@@ -247,9 +249,13 @@ else {
 					name: 'knowledge_read',
 					arguments: { instanceId: name, pageId },
 				})
-				expectedVersion = JSON.parse(read.content[0].text).page?.version
-				if (read.isError || !Number.isInteger(expectedVersion))
+				if (read.isError)
 					throw new Error(`${ref}: page ${pageId} could not be read`)
+				const found = JSON.parse(read.content[0].text).page
+				// The id has to be the page the ref names, or its version would guard the wrong page.
+				if (found?.id !== pageId || found.key !== ref.split('#')[1].split('/').at(-1) || !Number.isInteger(found.version))
+					throw new Error(`${ref}: page ${pageId} is not that page`)
+				expectedVersion = found.version
 			}
 			console.log(`\n## ${ref} (${expectedVersion === undefined
 				? 'new'
@@ -258,7 +264,7 @@ else {
 				console.log(page.body)
 				continue
 			}
-			print(await rpc('tools/call', {
+			const written = await rpc('tools/call', {
 				name: 'write_knowledge_page',
 				arguments: {
 					instanceId: name,
@@ -266,7 +272,10 @@ else {
 					ref,
 					...(expectedVersion !== undefined && { expectedVersion }),
 				},
-			}))
+			})
+			print(written)
+			if (written.isError)
+				throw new Error(`${ref} was not written. The pages after it were not tried.`)
 		}
 	}
 	else if (cmd === 'call') {

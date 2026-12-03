@@ -96,6 +96,18 @@ describe('plan_trip', () => {
 		expect(fleet.deleteThread).toHaveBeenCalledWith(planThread('run-1'))
 	})
 
+	it('does not stop a run that ended before it was called off', async () => {
+		const fleet = fleetWith(async () => ({
+			status: 'failed',
+			error: new Error('planner broke'),
+		}))
+		const caller = new AbortController()
+		fleet.ready()
+		await plan(fleet.mastra, caller.signal)
+		caller.abort()
+		expect(fleet.run.cancel).not.toHaveBeenCalled()
+	})
+
 	it('answers with an error, not a throw, when the run cannot be set up', async () => {
 		const fleet = fleetWith(async () => ({ status: 'success' }))
 		fleet.createRun.mockRejectedValueOnce(new Error('no storage'))

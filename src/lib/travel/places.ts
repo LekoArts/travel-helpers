@@ -76,8 +76,8 @@ const maybe = <T extends z.ZodType>(kind: T) => kind.optional().catch(undefined)
 
 /**
  * What is read from a Geoapify answer. Checked before an answer is stored, and
- * only this much is stored. The map's data is hand-entered: a field of the
- * wrong kind is dropped, not a reason to refuse the places around it.
+ * only this much is stored. The map's data is hand-entered: a describing
+ * field of the wrong kind is dropped, not a reason to refuse the places around it.
  */
 const propertiesSchema = z.object({
 	place_id: maybe(z.string()),
@@ -88,8 +88,9 @@ const propertiesSchema = z.object({
 	formatted: maybe(z.string()),
 	address_line2: maybe(z.string()),
 	country_code: maybe(z.string()),
-	lat: maybe(z.number()),
-	lon: maybe(z.number()),
+	// Without a position an entry is no answer: such an answer is refused whole, and what is stored stays.
+	lat: z.number().min(-90).max(90),
+	lon: z.number().min(-180).max(180),
 	distance: maybe(z.number()),
 	categories: maybe(z.array(z.string())),
 	website: maybe(z.string()),
@@ -110,7 +111,11 @@ export const locationsSchema = z.object({
 	results: z.array(propertiesSchema),
 })
 export const placesSchema = z.object({
-	features: z.array(z.object({ properties: propertiesSchema })),
+	features: z.array(z.object({
+		properties: propertiesSchema.extend({
+			place_id: z.string().min(1),
+		}),
+	})),
 })
 
 function wheelchairOf(properties: GeoapifyProperties): Place['wheelchair'] {
@@ -188,7 +193,7 @@ export async function findLocation(text: string): Promise<FoundLocation | undefi
 		lang: 'en',
 	}, locationsSchema)
 	const found = results[0]
-	if (!found || typeof found.lat !== 'number' || typeof found.lon !== 'number')
+	if (!found)
 		return undefined
 	return {
 		name: found.name ?? text,
