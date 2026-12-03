@@ -1,0 +1,332 @@
+import type { TravelTimes } from '../../travel/routes'
+import type { Leg, Plan, PlanLimits, Stop } from '../plan'
+import { describe, expect, it, vi } from 'vitest'
+import { checkPlan, measurePlan, planSchema, planText } from '../plan'
+
+function stop(name: string, start: string, end: string, extra: Partial<Stop> = {}): Stop {
+	return {
+		name,
+		kind: 'sight',
+		start,
+		end,
+		lat: 25,
+		lon: 121.5,
+		arriveBy: 'walk',
+		fixed: false,
+		note: '',
+		...extra,
+	}
+}
+
+function plan(...days: [date: string, ...stops: Stop[]][]): Plan {
+	return {
+		days: days.map(([date, ...stops]) => ({
+			date,
+			theme: 'A day',
+			stops: stops.map((s, i) => i === 0
+				? { ...s, arriveBy: null }
+				: s),
+		})),
+		assumptions: [],
+		unknowns: [],
+	}
+}
+
+const trip: PlanLimits = { startDate: '2027-05-01', endDate: '2027-05-01', fixed: [] }
+function leg(stopIndex: number, minutes: number | null, km: number | null, mode: Leg['mode'] = 'walk'): Leg {
+	return {
+		date: '2027-05-01',
+		stop: stopIndex,
+		from: 'a',
+		to: 'b',
+		mode,
+		minutes,
+		km,
+	}
+}
+const errors = (issues: ReturnType<typeof checkPlan>) => issues.filter(issue => issue.severity === 'error').map(issue => issue.message)
+const warnings = (issues: ReturnType<typeof checkPlan>) => issues.filter(issue => issue.severity === 'warning').map(issue => issue.message)
+
+describe('checkPlan', () => {
+	it('finds nothing wrong with a day that fits', () => {
+		const day = plan([
+			'2027-05-01',
+			stop('Temple', '09:00', '10:00'),
+			stop('Museum', '10:30', '12:00'),
+		])
+
+		expect(checkPlan(day, trip, [
+			leg(1, 20, 1.5),
+		])).toEqual([])
+	})
+
+	it('says when the way to the next stop takes longer than the plan leaves', () => {
+		const day = plan([
+			'2027-05-01',
+			stop('Temple', '09:00', '10:00'),
+			stop('Museum', '10:30', '12:00'),
+		])
+
+		expect(errors(checkPlan(day, trip, [
+			leg(1, 71, 5.8),
+		]))).toEqual([
+			'"Temple" to "Museum" takes 71 minutes by walk (5.8 km), but the plan leaves 30.',
+		])
+	})
+
+	it('holds public transport to the driving time and says it is not a timetable', () => {
+		const tight = plan([
+			'2027-05-01',
+			stop('Temple', '09:00', '10:00'),
+			stop('Gorge', '10:30', '12:00', { arriveBy: 'transit' }),
+		])
+		const loose = plan([
+			'2027-05-01',
+			stop('Temple', '09:00', '10:00'),
+			stop('Gorge', '13:30', '15:00', { arriveBy: 'transit' }),
+		])
+
+		expect(errors(checkPlan(tight, trip, [
+			leg(1, 150, 160, 'transit'),
+		]))[0]).toContain('even by car it takes 150')
+		const checked = checkPlan(loose, trip, [
+			leg(1, 150, 160, 'transit'),
+		])
+		expect(errors(checked)).toEqual([])
+		expect(warnings(checked)[0]).toContain('not checked against a timetable')
+	})
+
+	it('says when stops overlap, run backwards or do not say how to get there', () => {
+		const day = plan([
+			'2027-05-01',
+			stop('Temple', '09:00', '11:00'),
+			stop('Museum', '10:30', '10:00'),
+			stop('Park', '12:00', '13:00', { arriveBy: null }),
+		])
+
+		expect(errors(checkPlan(day, trip, []))).toEqual([
+			'"Museum" ends at 10:00, not after it starts at 10:30.',
+			'"Museum" starts at 10:30, before "Temple" ends at 11:00.',
+			'"Park" does not say how the travelers get there from "Museum".',
+		])
+	})
+
+	it('warns, and does not fail, when a way could not be measured', () => {
+		const day = plan([
+			'2027-05-01',
+			stop('Temple', '09:00', '10:00'),
+			stop('Hidden bar', '10:30', '12:00', { lat: null, lon: null, kind: 'meal' }),
+		])
+		const checked = checkPlan(day, trip, [])
+
+		expect(errors(checked)).toEqual([])
+		expect(warnings(checked)).toEqual(['The way from "Temple" to "Hidden bar" could not be measured, so its 30 minutes are unchecked.'])
+	})
+
+	it('adds up a day\'s walking against the limit', () => {
+		const day = plan([
+			'2027-05-01',
+			stop('A', '09:00', '10:00'),
+			stop('B', '11:00', '12:00'),
+			stop('C', '13:00', '14:00'),
+			stop('D', '15:00', '16:00', { arriveBy: 'drive' }),
+		])
+		const legs = [
+			leg(1, 40, 3.2),
+			leg(2, 45, 3.4),
+			leg(3, 20, 12, 'drive'),
+		]
+
+		expect(errors(checkPlan(day, { ...trip, maxWalkKmPerDay: 5 }, legs))).toEqual(['6.6 km of walking between stops, over the limit of 5 km.'])
+		expect(errors(checkPlan(day, { ...trip, maxWalkKmPerDay: 7 }, legs))).toEqual([])
+	})
+
+	it('keeps bookings exactly as they were given', () => {
+		const fixed = [
+			{
+				name: 'Flight home',
+				date: '2027-05-01',
+				start: '18:00',
+				end: '21:00',
+			},
+			{
+				name: 'Tea ceremony',
+				date: '2027-05-01',
+				start: '14:00',
+				end: '15:00',
+			},
+		]
+		const moved = plan([
+			'2027-05-01',
+			stop('Temple', '09:00', '10:00'),
+			stop('flight home', '17:00', '20:00', { fixed: true, kind: 'travel' }),
+		])
+
+		expect(errors(checkPlan(moved, { ...trip, fixed }, [
+			leg(1, 30, 2),
+		]))).toEqual([
+			'The booking "Flight home" is 18:00 to 21:00, but the plan has it 17:00 to 20:00.',
+			'The booking "Tea ceremony" on 2027-05-01, 14:00 to 15:00, is missing from the plan.',
+		])
+	})
+
+	it('refuses a booking the planner made up', () => {
+		const day = plan([
+			'2027-05-01',
+			stop('Dinner at Raw', '19:00', '21:00', { fixed: true, kind: 'meal' }),
+		])
+
+		expect(errors(checkPlan(day, trip, []))).toEqual(['"Dinner at Raw" is marked as booked, but no such booking was given.'])
+	})
+
+	it('says when a day is outside the trip, planned twice or not planned', () => {
+		const days = plan([
+			'2027-05-01',
+			stop('A', '09:00', '10:00'),
+		], [
+			'2027-05-01',
+			stop('B', '09:00', '10:00'),
+		], [
+			'2027-05-09',
+			stop('C', '09:00', '10:00'),
+		])
+		const checked = checkPlan(days, { ...trip, endDate: '2027-05-02' }, [])
+
+		expect(errors(checked)).toEqual(['2027-05-01 is planned twice.', '2027-05-09 is outside the trip (2027-05-01 to 2027-05-02).'])
+		expect(warnings(checked)).toEqual(['2027-05-02 has no plan.'])
+	})
+
+	it('warns about the same sight on two days, not about two lunches', () => {
+		const days = plan([
+			'2027-05-01',
+			stop('Temple', '09:00', '10:00'),
+			stop('Lunch', '12:00', '13:00', { kind: 'meal' }),
+		], [
+			'2027-05-02',
+			stop('temple ', '09:00', '10:00'),
+			stop('Lunch', '12:00', '13:00', { kind: 'meal' }),
+		])
+		const checked = checkPlan(days, { ...trip, endDate: '2027-05-02' }, [
+			leg(1, 10, 1),
+			{
+				...leg(1, 10, 1),
+				date: '2027-05-02',
+			},
+		])
+
+		expect(warnings(checked)).toEqual(['"temple " is planned on 2027-05-01 and again on 2027-05-02.'])
+	})
+})
+
+describe('measurePlan', () => {
+	const matrix = (mode: TravelTimes['mode'], n: number): TravelTimes => ({
+		mode,
+		minutes: Array.from({ length: n }, (_, from) => Array.from({ length: n }, (_, to) => Math.abs(to - from) * 10)),
+		km: Array.from({ length: n }, (_, from) => Array.from({ length: n }, (_, to) => Math.abs(to - from))),
+		source: 'test',
+		retrievedAt: '',
+	})
+
+	it('measures each day once per way of moving, transit as driving', async () => {
+		const measure = vi.fn(async (points: unknown[], mode: TravelTimes['mode']) => matrix(mode, points.length))
+		const day = plan([
+			'2027-05-01',
+			stop('A', '09:00', '10:00'),
+			stop('B', '11:00', '12:00'),
+			stop('No position', '12:00', '13:00', { lat: null, lon: null }),
+			stop('C', '13:00', '14:00', { arriveBy: 'transit' }),
+			stop('D', '15:00', '16:00'),
+		])
+
+		const legs = await measurePlan(day, measure)
+
+		expect(measure.mock.calls.map(([points, mode]) => [points.length, mode])).toEqual([
+			[4, 'walk'],
+		])
+		expect(legs).toEqual([
+			{
+				date: '2027-05-01',
+				stop: 1,
+				from: 'A',
+				to: 'B',
+				mode: 'walk',
+				minutes: 10,
+				km: 1,
+			},
+			{
+				date: '2027-05-01',
+				stop: 4,
+				from: 'C',
+				to: 'D',
+				mode: 'walk',
+				minutes: 10,
+				km: 1,
+			},
+		])
+	})
+
+	it('measures transit between two stops with positions as driving', async () => {
+		const measure = vi.fn(async (points: unknown[], mode: TravelTimes['mode']) => matrix(mode, points.length))
+		const day = plan([
+			'2027-05-01',
+			stop('A', '09:00', '10:00'),
+			stop('B', '11:00', '12:00', { arriveBy: 'transit' }),
+		])
+
+		const legs = await measurePlan(day, measure)
+
+		expect(measure).toHaveBeenCalledWith(expect.anything(), 'drive')
+		expect(legs[0]).toMatchObject({ mode: 'transit', minutes: 10 })
+	})
+
+	it('leaves a day unmeasured when the measuring fails', async () => {
+		const day = plan([
+			'2027-05-01',
+			stop('A', '09:00', '10:00'),
+			stop('B', '11:00', '12:00'),
+		])
+
+		const legs = await measurePlan(day, async () => {
+			throw new Error('quota')
+		})
+
+		expect(legs).toEqual([
+			{
+				date: '2027-05-01',
+				stop: 1,
+				from: 'A',
+				to: 'B',
+				mode: 'walk',
+				minutes: null,
+				km: null,
+			},
+		])
+	})
+})
+
+describe('the plan schema', () => {
+	it('refuses a time that is not on a clock', () => {
+		const bad = plan([
+			'2027-05-01',
+			stop('A', '9:00', '25:00'),
+		])
+
+		expect(planSchema.safeParse(bad).success).toBe(false)
+		expect(planSchema.safeParse(plan([
+			'2027-05-01',
+			stop('A', '09:00', '10:00'),
+		])).success).toBe(true)
+	})
+})
+
+describe('planText', () => {
+	it('writes a day with its times, ways and bookings', () => {
+		const text = planText(plan([
+			'2027-05-01',
+			stop('Temple', '09:00', '10:00'),
+			stop('Flight', '18:00', '21:00', { fixed: true, arriveBy: 'transit', note: 'Leave by 15:30' }),
+		]))
+
+		expect(text).toBe('2027-05-01: A day\n- 09:00–10:00 Temple\n- 18:00–21:00 Flight (transit) [booked] — Leave by 15:30')
+	})
+})
