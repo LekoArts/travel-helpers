@@ -191,6 +191,28 @@ describe('the traveler on a request context', () => {
 		expect(getTraveler(context, 23 * 60 * 60 * 1000)).toEqual(traveler)
 		expect(getTraveler(context, 25 * 60 * 60 * 1000)).toBeUndefined()
 	})
+
+	it('outlives a day while its person is still on the roster, as background work picked up late needs', () => {
+		const context = new RequestContext()
+		setTraveler(context, traveler, 0)
+		const day = 24 * 60 * 60 * 1000
+
+		expect(getTraveler(context, 3 * day, id => id === 'alice')).toEqual(traveler)
+		expect(getTraveler(context, 3 * day, () => false)).toBeUndefined()
+		expect(getTraveler(context, 31 * day, () => true)).toBeUndefined()
+	})
+
+	it('still needs a true signature when it is old', () => {
+		const context = new RequestContext()
+		setTraveler(context, traveler, 0)
+		context.set('traveler', {
+			...context.get('traveler') as object,
+			tripId: 't9',
+			tripIds: ['t9'],
+		})
+
+		expect(getTraveler(context, 3 * 24 * 60 * 60 * 1000, () => true)).toBeUndefined()
+	})
 })
 
 describe('parseRoster', () => {

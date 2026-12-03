@@ -2,8 +2,9 @@ import type { FleetAgentId } from '../fleet'
 import { RequestContext } from '@mastra/core/request-context'
 import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
-import { getTraveler, memoryOwner, narrowTraveler, setTraveler } from '../../lib/trips/access'
+import { memoryOwner, narrowTraveler, setTraveler } from '../../lib/trips/access'
 import { fleet } from '../fleet'
+import { currentTraveler } from '../traveler'
 
 const specialists = (Object.keys(fleet) as FleetAgentId[]).filter(id => fleet[id].role === 'specialist')
 
@@ -22,7 +23,7 @@ export const askAgentTool = createTool({
 	}),
 	background: { enabled: true, timeoutMs: 600_000 },
 	execute: async ({ agent, request }, { mastra, requestContext, abortSignal }) => {
-		const asker = requestContext && getTraveler(requestContext)
+		const asker = requestContext && currentTraveler(requestContext)
 		if (!asker || !mastra)
 			return { status: 'error' as const, errorMessage: 'Asking another agent only works in a conversation with a traveler.' }
 		// In a trip's post the other agent works on that trip. In a DM it works

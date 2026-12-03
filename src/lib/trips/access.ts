@@ -33,8 +33,12 @@ export interface IncomingMessage {
 }
 
 const TRAVELER_KEY = 'traveler'
-/** A traveler older than this is no longer believed, so a removed person does not linger. */
-const MAX_AGE_MS = 24 * 60 * 60 * 1000
+/** The person a scheduled run works for: the fleet itself, on one trip. */
+export const FLEET_PERSON = 'fleet'
+/** A traveler younger than this is believed as it is. */
+const FRESH_MS = 24 * 60 * 60 * 1000
+/** An older one is believed only while its person is still known, and never past this age. */
+const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
 
 // Request contexts are saved and sent between servers as JSON, and API callers
 // can put their own values on one. A traveler is therefore signed with a key
@@ -73,8 +77,14 @@ export function setTraveler(requestContext: RequestContext, traveler: Traveler, 
 	requestContext.set(TRAVELER_KEY, signed)
 }
 
-/** The traveler of a run, or nothing when this server did not decide on one. */
-export function getTraveler(requestContext: RequestContext, now = Date.now()): Traveler | undefined {
+/**
+ * The traveler of a run, or nothing when this server did not decide on one.
+ *
+ * Work that waited more than a day, such as a background job picked up after
+ * an outage, keeps its traveler as long as `stillKnown` says the person is
+ * still on the roster. Without `stillKnown` a traveler ends after a day.
+ */
+export function getTraveler(requestContext: RequestContext, now = Date.now(), stillKnown?: (personId: string) => boolean): Traveler | undefined {
 	const found = requestContext.get(TRAVELER_KEY) as Partial<SignedTraveler> | undefined
 	if (!found || typeof found.signature !== 'string' || typeof found.issuedAt !== 'number' || !Array.isArray(found.tripIds))
 		return undefined
@@ -83,7 +93,10 @@ export function getTraveler(requestContext: RequestContext, now = Date.now()): T
 	const given = Buffer.from(signature)
 	if (given.length !== expected.length || !timingSafeEqual(given, expected))
 		return undefined
-	return now - issuedAt <= MAX_AGE_MS
+	const age = now - issuedAt
+	if (age <= FRESH_MS)
+		return traveler
+	return age <= MAX_AGE_MS && stillKnown?.(traveler.personId)
 		? traveler
 		: undefined
 }

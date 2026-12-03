@@ -2,33 +2,91 @@ import { createClient } from '@libsql/client'
 import { describe, expect, it } from 'vitest'
 import { createDatabaseFindingLedger, findingsMessage, usableFindings } from '../findings'
 
-const ledger = () => createDatabaseFindingLedger(createClient({ url: ':memory:' }))
+function ledger() {
+	const clock = { now: 0 }
+	const client = createClient({ url: ':memory:' })
+	return {
+		clock,
+		open: () => createDatabaseFindingLedger(client, () => clock.now),
+	}
+}
+const HOUR = 60 * 60 * 1000
 
 describe('the finding ledger', () => {
-	it('calls everything unseen until it was told', async () => {
-		const findings = ledger()
+	it('offers a finding until the trip was told about it', async () => {
+		const findings = ledger().open()
 
-		expect(await findings.unseen('t1', 'concert-scout', ['a', 'b', 'a'])).toEqual(['a', 'b'])
+		const first = await findings.hold('t1', 'concert-scout', ['a', 'b', 'a'])
+		expect(first.keys).toEqual(['a', 'b'])
+		await findings.settle('t1', 'concert-scout', {
+			...first,
+			keys: ['a'],
+		}, 'told')
+		await findings.release('t1', 'concert-scout', {
+			...first,
+			keys: ['b'],
+		})
 
-		await findings.markTold('t1', 'concert-scout', ['a'])
+		expect((await findings.hold('t1', 'concert-scout', ['a', 'b'])).keys).toEqual(['b'])
+	})
 
-		expect(await findings.unseen('t1', 'concert-scout', ['a', 'b'])).toEqual(['b'])
+	it('offers a finding again when it was given back, as after a failed delivery', async () => {
+		const findings = ledger().open()
+
+		await findings.release('t1', 'deal-watch', await findings.hold('t1', 'deal-watch', ['a']))
+
+		expect((await findings.hold('t1', 'deal-watch', ['a'])).keys).toEqual(['a'])
+	})
+
+	it('never offers a finding again that the concierge chose not to pass on', async () => {
+		const findings = ledger().open()
+
+		await findings.settle('t1', 'deal-watch', await findings.hold('t1', 'deal-watch', ['a']), 'skipped')
+
+		expect((await findings.hold('t1', 'deal-watch', ['a'])).keys).toEqual([])
+	})
+
+	it('gives a finding to one of two runs that ask at the same time', async () => {
+		const { open } = ledger()
+		const [one, other] = [
+			open(),
+			open(),
+		]
+
+		const holds = await Promise.all([
+			one.hold('t1', 'concert-scout', ['a', 'b']),
+			other.hold('t1', 'concert-scout', ['a', 'b']),
+			one.hold('t1', 'concert-scout', ['b', 'a']),
+		])
+
+		expect(holds.flatMap(hold => hold.keys).sort()).toEqual(['a', 'b'])
+	})
+
+	it('lets a later run take over findings from a run that died holding them', async () => {
+		const { clock, open } = ledger()
+		const findings = open()
+		const dead = await findings.hold('t1', 'concert-scout', ['a'])
+
+		clock.now = HOUR / 2
+		expect((await findings.hold('t1', 'concert-scout', ['a'])).keys).toEqual([])
+
+		clock.now = HOUR
+		const taken = await findings.hold('t1', 'concert-scout', ['a'])
+		expect(taken.keys).toEqual(['a'])
+
+		// The dead run waking up late must not undo or settle what is no longer its own.
+		await findings.release('t1', 'concert-scout', dead)
+		await findings.settle('t1', 'concert-scout', dead, 'told')
+		clock.now = 3 * HOUR
+		expect((await findings.hold('t1', 'concert-scout', ['a'])).keys).toEqual(['a'])
 	})
 
 	it('keeps trips and agents apart', async () => {
-		const findings = ledger()
-		await findings.markTold('t1', 'concert-scout', ['a'])
+		const findings = ledger().open()
+		await findings.settle('t1', 'concert-scout', await findings.hold('t1', 'concert-scout', ['a']), 'told')
 
-		expect(await findings.unseen('t2', 'concert-scout', ['a'])).toEqual(['a'])
-		expect(await findings.unseen('t1', 'deal-watch', ['a'])).toEqual(['a'])
-	})
-
-	it('accepts being told the same finding twice', async () => {
-		const findings = ledger()
-		await findings.markTold('t1', 'deal-watch', ['a'])
-		await findings.markTold('t1', 'deal-watch', ['a', 'b'])
-
-		expect(await findings.unseen('t1', 'deal-watch', ['a', 'b', 'c'])).toEqual(['c'])
+		expect((await findings.hold('t2', 'concert-scout', ['a'])).keys).toEqual(['a'])
+		expect((await findings.hold('t1', 'deal-watch', ['a'])).keys).toEqual(['a'])
 	})
 })
 

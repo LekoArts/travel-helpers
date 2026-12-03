@@ -1,13 +1,11 @@
 import type { ChannelHandler, ChannelHandlers, ResolveResourceId } from '@mastra/core/channels'
 import type { Access } from '../lib/trips/access'
-import process from 'node:process'
 import { database } from '../lib/db'
-import { decideAccess, getTraveler, memoryOwner, setTraveler } from '../lib/trips/access'
-import { parseRoster } from '../lib/trips/roster'
+import { decideAccess, memoryOwner, setTraveler } from '../lib/trips/access'
 import { createDatabaseTripStore } from '../lib/trips/store'
+import { currentTraveler, roster } from './traveler'
 import { ensureScoutSchedule } from './workflows/scout-trip'
 
-const roster = parseRoster(process.env.TRAVEL_ROSTER)
 const trips = createDatabaseTripStore(database)
 
 /**
@@ -57,7 +55,7 @@ export const handlers: ChannelHandlers = {
 
 /** A trip post's memory belongs to the trip, a DM's to the person. */
 export const resolveResourceId: ResolveResourceId = ({ requestContext, defaultResourceId }) => {
-	const traveler = getTraveler(requestContext)
+	const traveler = currentTraveler(requestContext)
 	return traveler
 		? memoryOwner(traveler)
 		: defaultResourceId

@@ -2,8 +2,8 @@ import type { AgentConfig } from '@mastra/core/agent'
 import type { FleetAgentId } from './fleet'
 import process from 'node:process'
 import { PlatformKnowledge } from '@mastra/platform'
-import { getTraveler } from '../lib/trips/access'
 import { travelerScopes } from './fleet'
+import { currentTraveler } from './traveler'
 
 const orgId = process.env.MASTRA_ORGANIZATION_ID
 
@@ -22,5 +22,5 @@ export const knowledge = orgId && token && process.env.MASTRA_KNOWLEDGE_INSTANCE
  */
 export function knowledgeScopes(agentId: FleetAgentId): AgentConfig['scopes'] {
 	return ({ scopes, requestContext }) =>
-		travelerScopes(agentId, orgId, getTraveler(requestContext), scopes)
+		travelerScopes(agentId, orgId, currentTraveler(requestContext), scopes)
 }

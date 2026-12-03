@@ -1,10 +1,12 @@
 import type { Mastra } from '@mastra/core/mastra'
+import type { Delivery } from '../../lib/trips/delivery'
 import type { FleetAgentId } from '../fleet'
 import { RequestContext } from '@mastra/core/request-context'
 import { createStep, createWorkflow } from '@mastra/core/workflows'
 import { z } from 'zod'
 import { database } from '../../lib/db'
-import { setTraveler } from '../../lib/trips/access'
+import { FLEET_PERSON, setTraveler } from '../../lib/trips/access'
+import { deliver } from '../../lib/trips/delivery'
 import { createDatabaseFindingLedger, findingsMessage, usableFindings } from '../../lib/trips/findings'
 import { fleet } from '../fleet'
 
@@ -24,6 +26,14 @@ const reportSchema = z.object({
 	agent: z.string(),
 	found: z.number(),
 	told: z.number(),
+	/** What became of the new findings, when there were any. */
+	outcome: z.enum([
+		'posted',
+		'declined',
+		'failed',
+		'busy',
+		'no-conversation',
+	]).optional(),
 	error: z.string().optional(),
 })
 
@@ -31,7 +41,7 @@ const reportSchema = z.object({
 function tripContext(tripId: string): RequestContext {
 	const requestContext = new RequestContext()
 	setTraveler(requestContext, {
-		personId: 'fleet',
+		personId: FLEET_PERSON,
 		name: 'The fleet',
 		place: 'trip',
 		tripId,
@@ -42,48 +52,64 @@ function tripContext(tripId: string): RequestContext {
 
 /**
  * Hand findings to the concierge on the trip's Discord conversation, who
- * decides what to pass on. False when the trip has no conversation yet, the
- * concierge could not take them or its run failed, so they are offered again
- * on the next run. True does not prove a Discord message: the concierge may
- * have judged a finding not worth one.
+ * decides what to pass on, and report what Discord shows afterwards.
  */
-async function tellConcierge(mastra: Mastra, tripId: string, agentId: FleetAgentId, findings: Finding[]): Promise<boolean> {
+async function tellConcierge(mastra: Mastra, tripId: string, agentId: FleetAgentId, findings: Finding[]): Promise<Delivery | 'no-conversation'> {
 	const concierge = mastra.getAgent('concierge')
 	const resourceId = `trip:${tripId}`
 	const memory = await concierge.getMemory()
 	const { threads } = await memory!.listThreads({
 		filter: { resourceId },
 	})
-	const thread = threads.find(t => t.metadata?.channel_externalThreadId)
-	if (!thread)
-		return false
+	const thread = threads.find(t => typeof t.metadata?.channel_externalThreadId === 'string')
+	const chat = concierge.getChannels()?.sdk
+	if (!thread || !chat)
+		return 'no-conversation'
+	const discordThreadId = thread.metadata!.channel_externalThreadId as string
+	const { adapter } = chat.thread(discordThreadId)
 
-	const sent = concierge.sendSignal(
-		{
-			type: 'notification',
-			tagName: 'scout-finding',
-			attributes: { agent: agentId },
-			contents: findingsMessage(findings),
+	return deliver({
+		ownMessageIds: async () => {
+			const { messages } = await adapter.fetchMessages(discordThreadId, { limit: 25 })
+			return messages.filter(message => message.author.isMe).map(message => message.id)
 		},
-		{
-			resourceId,
-			threadId: thread.id,
-			ifIdle: {
-				behavior: 'wake',
-				streamOptions: {
-					requestContext: tripContext(tripId),
+		wake: async () => {
+			const sent = concierge.sendSignal(
+				{
+					type: 'notification',
+					tagName: 'scout-finding',
+					attributes: { agent: agentId },
+					contents: findingsMessage(findings),
 				},
-			},
+				{
+					resourceId,
+					threadId: thread.id,
+					// What a run already under way does with a finding cannot be seen from here.
+					ifActive: { behavior: 'discard' },
+					ifIdle: {
+						behavior: 'wake',
+						streamOptions: {
+							requestContext: tripContext(tripId),
+						},
+					},
+				},
+			)
+			const accepted = await sent.accepted
+			if (accepted.action !== 'wake')
+				return { status: 'busy' }
+			try {
+				await accepted.output.consumeStream()
+				const failed = accepted.output.error || await accepted.output.finishReason === 'error'
+				return {
+					status: failed ? 'failed' : 'ran',
+					text: await accepted.output.text,
+				}
+			}
+			catch {
+				return { status: 'failed', text: '' }
+			}
 		},
-	)
-	const accepted = await sent.accepted
-	// The concierge was already in a run on this conversation and read them there.
-	if (accepted.action === 'deliver')
-		return true
-	if (accepted.action !== 'wake')
-		return false
-	await accepted.output.consumeStream()
-	return !accepted.output.error && await accepted.output.finishReason !== 'error'
+	})
 }
 
 const runScouts = createStep({
@@ -112,16 +138,39 @@ const runScouts = createStep({
 				if (!run.object)
 					throw new Error('The scout ended without a report')
 				const findings = usableFindings(run.object.findings)
-				const unseen = new Set(await ledger.unseen(tripId, agentId, findings.map(f => f.key)))
-				const fresh = findings.filter(f => unseen.has(f.key))
-				// A finding counts as told only once the concierge has dealt with it.
-				const told = fresh.length > 0 && await tellConcierge(mastra as Mastra, tripId, agentId, fresh)
-				if (told)
-					await ledger.markTold(tripId, agentId, fresh.map(f => f.key))
+				// Holding the findings keeps a second run of this trip from telling them too.
+				const hold = await ledger.hold(tripId, agentId, findings.map(f => f.key))
+				if (hold.keys.length === 0) {
+					reports.push({ agent: agentId, found: findings.length, told: 0 })
+					continue
+				}
+				let outcome: Delivery | 'no-conversation' = 'failed'
+				try {
+					outcome = await tellConcierge(mastra as Mastra, tripId, agentId, findings.filter(f => hold.keys.includes(f.key)))
+				}
+				finally {
+					// Told only when the message is in Discord. Not offered again when the
+					// concierge chose silence. Everything else is offered again next run.
+					if (outcome === 'posted')
+						await ledger.settle(tripId, agentId, hold, 'told')
+					else if (outcome === 'declined')
+						await ledger.settle(tripId, agentId, hold, 'skipped')
+					else
+						await ledger.release(tripId, agentId, hold)
+				}
+				const log = mastra.getLogger()
+				const details = { agentId, tripId, keys: hold.keys }
+				if (outcome === 'failed')
+					log.warn('Scout findings did not reach Discord and will be offered again', details)
+				else if (outcome === 'declined')
+					log.info('The concierge chose not to pass on scout findings', details)
 				reports.push({
 					agent: agentId,
 					found: findings.length,
-					told: told ? fresh.length : 0,
+					told: outcome === 'posted'
+						? hold.keys.length
+						: 0,
+					outcome,
 				})
 			}
 			catch (error) {
