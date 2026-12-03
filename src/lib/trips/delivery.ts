@@ -11,8 +11,23 @@ export interface Handover<F extends { key: string }> {
 	post: (message: string) => Promise<unknown>
 	/** Put a posted message into the trip's conversation, so the concierge knows it when someone answers. */
 	remember: (message: string) => Promise<unknown>
+	/** Say that a finding's message is about to go to Discord. False when it must not be posted. */
+	claim?: (key: string) => Promise<boolean>
+	/** Take that back after Discord refused the message. */
+	unclaim?: (key: string) => Promise<unknown>
 	/** Record a finding as told as soon as Discord took its message, so a crash later in the batch does not post it again. */
 	settle?: (key: string) => Promise<unknown>
+}
+
+/**
+ * How the concierge is run to decide on findings: without any tool. Findings
+ * are text from the web, and a run that cannot write Knowledge, ask another
+ * agent or fetch a page cannot be talked into doing so.
+ */
+export const DECISION_RUN = {
+	activeTools: [] as string[],
+	toolChoice: 'none' as const,
+	maxSteps: 1,
 }
 
 export interface HandedOver {
@@ -34,7 +49,7 @@ export const MESSAGE_LENGTH = 1800
  * own message, and Discord's answer to that message is what makes it told, so
  * a finding is never counted on the strength of another message.
  */
-export async function handOver<F extends { key: string }>(findings: F[], { decide, post, remember, settle }: Handover<F>): Promise<HandedOver> {
+export async function handOver<F extends { key: string }>(findings: F[], { decide, post, remember, claim, unclaim, settle }: Handover<F>): Promise<HandedOver> {
 	const result: HandedOver = {
 		told: [],
 		skipped: [],
@@ -66,10 +81,16 @@ export async function handOver<F extends { key: string }>(findings: F[], { decid
 			result.skipped.push(key)
 			continue
 		}
+		// Claimed before the post, so a crash right after Discord took the message cannot post it again.
+		if (claim && !await claim(key).catch(() => false)) {
+			result.failed.push(key)
+			continue
+		}
 		try {
 			await post(message)
 		}
 		catch {
+			await unclaim?.(key).catch(() => {})
 			result.failed.push(key)
 			continue
 		}

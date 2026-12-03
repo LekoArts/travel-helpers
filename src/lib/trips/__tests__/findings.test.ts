@@ -43,6 +43,50 @@ describe('the finding ledger', () => {
 		expect((await findings.hold('t1', 'deal-watch', ['a'])).keys).toEqual([])
 	})
 
+	it('does not offer a finding again when a run died while posting it', async () => {
+		const { clock, open } = ledger()
+		const findings = open()
+		const hold = await findings.hold('t1', 'deal-watch', ['a', 'b'])
+
+		expect(await findings.claim('t1', 'deal-watch', hold, 'a')).toBe(true)
+		clock.now += 2 * HOUR
+
+		expect((await findings.hold('t1', 'deal-watch', ['a', 'b'])).keys).toEqual(['b'])
+	})
+
+	it('offers a finding again when Discord refused its message', async () => {
+		const findings = ledger().open()
+		const hold = await findings.hold('t1', 'deal-watch', ['a'])
+
+		await findings.claim('t1', 'deal-watch', hold, 'a')
+		await findings.unclaim('t1', 'deal-watch', hold, 'a')
+		await findings.release('t1', 'deal-watch', hold)
+
+		expect((await findings.hold('t1', 'deal-watch', ['a'])).keys).toEqual(['a'])
+	})
+
+	it('refuses the claim of a run that lost its hold to another run', async () => {
+		const { clock, open } = ledger()
+		const findings = open()
+		const slow = await findings.hold('t1', 'deal-watch', ['a'])
+		clock.now += 2 * HOUR
+		const next = await findings.hold('t1', 'deal-watch', ['a'])
+
+		expect(await findings.claim('t1', 'deal-watch', slow, 'a')).toBe(false)
+		expect(await findings.claim('t1', 'deal-watch', next, 'a')).toBe(true)
+	})
+
+	it('records a claimed finding as told', async () => {
+		const findings = ledger().open()
+		const hold = await findings.hold('t1', 'deal-watch', ['a'])
+
+		await findings.claim('t1', 'deal-watch', hold, 'a')
+		await findings.settle('t1', 'deal-watch', hold, ['a'], 'told')
+		await findings.release('t1', 'deal-watch', hold)
+
+		expect((await findings.hold('t1', 'deal-watch', ['a'])).keys).toEqual([])
+	})
+
 	it('never offers a finding again that the concierge decided against', async () => {
 		const findings = ledger().open()
 		const hold = await findings.hold('t1', 'deal-watch', ['a', 'b'])

@@ -1,12 +1,12 @@
 import type { Mastra } from '@mastra/core/mastra'
-import type { HandedOver } from '../../lib/trips/delivery'
+import type { HandedOver, Handover } from '../../lib/trips/delivery'
 import type { FleetAgentId } from '../fleet'
 import { RequestContext } from '@mastra/core/request-context'
 import { createStep, createWorkflow } from '@mastra/core/workflows'
 import { z } from 'zod'
 import { database } from '../../lib/db'
 import { FLEET_PERSON, setTraveler } from '../../lib/trips/access'
-import { handOver } from '../../lib/trips/delivery'
+import { DECISION_RUN, handOver } from '../../lib/trips/delivery'
 import { createDatabaseFindingLedger, findingsMessage, usableFindings } from '../../lib/trips/findings'
 import { fleet } from '../fleet'
 
@@ -58,7 +58,7 @@ const decisionsSchema = z.object({
  * message in the trip's Discord post and put it into the conversation there.
  * Nothing when the trip has no Discord conversation yet.
  */
-async function tellTrip(mastra: Mastra, tripId: string, agentId: FleetAgentId, findings: Finding[], settle: (key: string) => Promise<unknown>): Promise<HandedOver | undefined> {
+async function tellTrip(mastra: Mastra, tripId: string, agentId: FleetAgentId, findings: Finding[], receipts: Pick<Handover<Finding>, 'claim' | 'unclaim' | 'settle'>): Promise<HandedOver | undefined> {
 	const concierge = mastra.getAgent('concierge')
 	const resourceId = `trip:${tripId}`
 	const memory = await concierge.getMemory()
@@ -72,13 +72,13 @@ async function tellTrip(mastra: Mastra, tripId: string, agentId: FleetAgentId, f
 	const discordPost = chat.thread(conversation.metadata!.channel_externalThreadId as string)
 
 	return handOver(findings, {
-		settle,
+		...receipts,
 		// The concierge decides on a thread of its own, so nothing it writes there is posted by itself.
 		decide: async (open) => {
 			const run = await concierge.generate(`The ${agentId} agent found the following for this trip. Decide for each finding whether the travelers should hear about it now. Give back every key. For a finding worth telling, write the short message to post in the trip's Discord post, with its link. For one that is not, leave the message empty.\n\n${findingsMessage(open)}`, {
 				requestContext: tripContext(tripId),
 				memory: { resource: resourceId, thread: `scout-findings:${resourceId}` },
-				maxSteps: 10,
+				...DECISION_RUN,
 				structuredOutput: { schema: decisionsSchema },
 			})
 			if (!run.object)
@@ -143,7 +143,11 @@ const runScouts = createStep({
 				let handed: HandedOver | undefined
 				let givenUp: string[] = []
 				try {
-					handed = await tellTrip(mastra as Mastra, tripId, agentId, fresh, key => ledger.settle(tripId, agentId, hold, [key], 'told'))
+					handed = await tellTrip(mastra as Mastra, tripId, agentId, fresh, {
+						claim: key => ledger.claim(tripId, agentId, hold, key),
+						unclaim: key => ledger.unclaim(tripId, agentId, hold, key),
+						settle: key => ledger.settle(tripId, agentId, hold, [key], 'told'),
+					})
 				}
 				finally {
 					// Told only when Discord took the finding's own message. What is left

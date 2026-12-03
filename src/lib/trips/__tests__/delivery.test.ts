@@ -1,5 +1,9 @@
+import { Agent } from '@mastra/core/agent'
+import { MastraLanguageModelV2Mock } from '@mastra/core/test-utils/llm-mock'
+import { createTool } from '@mastra/core/tools'
 import { describe, expect, it } from 'vitest'
-import { handOver } from '../delivery'
+import { z } from 'zod'
+import { DECISION_RUN, handOver } from '../delivery'
 
 const concert = { key: 'concert', url: 'https://example.com/tickets' }
 const fare = { key: 'fare-eur-99', url: 'https://example.com/tickets' }
@@ -231,5 +235,98 @@ describe('handing findings to the concierge', () => {
 			'post Fares dropped to 99.',
 			'settle fare-eur-99',
 		])
+	})
+
+	it('claims a finding before posting it and gives the claim back when Discord refuses', async () => {
+		const order: string[] = []
+
+		const result = await handOver([concert, fare], {
+			decide: async () => [
+				{ key: 'concert', message: 'A concert!' },
+				{ key: 'fare-eur-99', message: 'Fares dropped to 99.' },
+			],
+			claim: async (key) => {
+				order.push(`claim ${key}`)
+				return true
+			},
+			post: async (message) => {
+				order.push(`post ${message}`)
+				if (message.includes('concert'))
+					throw new Error('Discord did not take the message')
+			},
+			unclaim: async (key) => {
+				order.push(`unclaim ${key}`)
+			},
+			settle: async (key) => {
+				order.push(`settle ${key}`)
+			},
+			remember: async () => {},
+		})
+
+		expect(order).toEqual([
+			'claim concert',
+			'post A concert!',
+			'unclaim concert',
+			'claim fare-eur-99',
+			'post Fares dropped to 99.',
+			'settle fare-eur-99',
+		])
+		expect(result.failed).toEqual(['concert'])
+	})
+
+	it('does not post a finding it could not claim', async () => {
+		const post = discord()
+
+		const result = await handOver([concert], {
+			...post,
+			decide: async () => [
+				{ key: 'concert', message: 'A concert!' },
+			],
+			claim: async () => false,
+		})
+
+		expect(post.posted).toEqual([])
+		expect(result.failed).toEqual(['concert'])
+	})
+})
+
+describe('the run that decides on findings', () => {
+	it('offers the model none of the agent\'s tools', async () => {
+		const offered: unknown[] = []
+		const agent = new Agent({
+			id: 'decider',
+			name: 'Decider',
+			instructions: 'Decide.',
+			model: new MastraLanguageModelV2Mock({
+				doGenerate: async (options: any) => {
+					offered.push(options.tools, options.toolChoice)
+					return {
+						content: [
+							{ type: 'text', text: 'ok' },
+						],
+						finishReason: 'stop',
+						usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+						warnings: [],
+					}
+				},
+			} as any),
+			tools: {
+				write: createTool({
+					id: 'write',
+					description: 'Writes something down.',
+					inputSchema: z.object({
+						text: z.string(),
+					}),
+					execute: async () => ({ status: 'ok' }),
+				}),
+			},
+		})
+
+		const run = await agent.generate('Decide on this finding.', DECISION_RUN)
+
+		expect(run.text).toBe('ok')
+		expect(offered).toHaveLength(2)
+		expect(offered[0] ?? []).toEqual([])
+		expect(offered[1]).toEqual({ type: 'none' })
 	})
 })

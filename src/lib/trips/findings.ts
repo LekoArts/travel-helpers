@@ -14,10 +14,13 @@ export interface Hold {
 
 /**
  * Remembers what became of each scout finding, so a trip is told once.
- * A finding is `held` while a run is handing it over. It ends as `told`, or
+ * A finding is `held` while a run is handing it over, and `posting` from just
+ * before its message goes to Discord. It ends as `told`, or
  * as `skipped` when the concierge decided against it or it was offered
  * three times without reaching Discord, and is then never offered again.
- * In between it is `open`.
+ * In between it is `open`. A finding left `posting` by a crash is not offered
+ * again: Discord may have its message, and telling a trip twice is worse than
+ * possibly not at all.
  */
 export interface FindingLedger {
 	/**
@@ -25,6 +28,13 @@ export interface FindingLedger {
 	 * over right now. Two runs asking at once never get the same finding.
 	 */
 	hold: (tripId: string, agentId: string, keys: string[]) => Promise<Hold>
+	/**
+	 * Mark a held finding as about to be posted. False when this run no longer
+	 * holds it, and then it must not be posted.
+	 */
+	claim: (tripId: string, agentId: string, hold: Hold, key: string) => Promise<boolean>
+	/** Take a claim back after Discord refused the message, so the finding is offered again. */
+	unclaim: (tripId: string, agentId: string, hold: Hold, key: string) => Promise<void>
 	/** Record how these held findings ended: `told` when Discord took the message, `skipped` when the concierge decided against it. */
 	settle: (tripId: string, agentId: string, hold: Hold, keys: string[], outcome: 'told' | 'skipped') => Promise<void>
 	/**
@@ -44,6 +54,22 @@ export function createDatabaseFindingLedger(client: Client, now: () => number = 
 		throw error
 	})
 	const mine = 'trip_id = ? AND agent_id = ? AND status = \'held\' AND hold_id = ?'
+	const move = async (from: string, to: string, tripId: string, agentId: string, hold: Hold, key: string) => {
+		await prepare()
+		const result = await client.execute({
+			sql: 'UPDATE scout_finding_ledger SET status = ?, at = ? WHERE trip_id = ? AND agent_id = ? AND hold_id = ? AND key = ? AND status = ?',
+			args: [
+				to,
+				now(),
+				tripId,
+				agentId,
+				hold.id,
+				key,
+				from,
+			],
+		})
+		return result.rowsAffected > 0
+	}
 
 	return {
 		async hold(tripId, agentId, keys) {
@@ -72,12 +98,16 @@ export function createDatabaseFindingLedger(client: Client, now: () => number = 
 				keys: wanted.filter((_, index) => results[index].rowsAffected > 0),
 			}
 		},
+		claim: (tripId, agentId, hold, key) => move('held', 'posting', tripId, agentId, hold, key),
+		async unclaim(tripId, agentId, hold, key) {
+			await move('posting', 'held', tripId, agentId, hold, key)
+		},
 		async settle(tripId, agentId, hold, keys, outcome) {
 			await prepare()
 			if (keys.length === 0)
 				return
 			await client.batch(keys.map(key => ({
-				sql: `UPDATE scout_finding_ledger SET status = ?, at = ? WHERE ${mine} AND key = ?`,
+				sql: 'UPDATE scout_finding_ledger SET status = ?, at = ? WHERE trip_id = ? AND agent_id = ? AND hold_id = ? AND key = ? AND status IN (\'held\', \'posting\')',
 				args: [
 					outcome,
 					now(),
