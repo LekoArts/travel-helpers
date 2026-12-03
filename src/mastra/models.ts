@@ -15,10 +15,12 @@ export const subscriptions = createSubscriptionStore(database, refreshAnthropicT
 const GATEWAY_MODEL = 'mastra/openai/gpt-6.1-sol'
 const DEFAULT_MODEL = 'claude-subscription/claude-opus-5-5'
 const SUBSCRIPTION = 'claude-subscription/'
+/** How hard Claude thinks before it answers. Without a level the model picks its own, which is slower. */
+const THINKING = 'medium'
 
 /** A Claude model paid for by the Claude Pro/Max subscription that signed in to this deployment. */
 export function claudeModel(modelId: string) {
-	const model = opencodeClaudeMaxProvider(modelId, { authStorage: subscriptions })
+	const model = opencodeClaudeMaxProvider(modelId, { authStorage: subscriptions, thinkingLevel: THINKING })
 	// The model names its provider "anthropic.messages", which Mastra's web search does not recognise.
 	if (typeof model !== 'object')
 		return model
