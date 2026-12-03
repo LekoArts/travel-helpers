@@ -284,7 +284,7 @@
 					<text x="244" y="648">Memory</text>
 					<text class="small" x="244" y="668">threads per channel</text>
 					<text class="small" x="244" y="684">observational memory</text>
-					<text class="small" x="244" y="700">home thread: concierge-home</text>
+					<text class="small" x="244" y="700">one home thread per person</text>
 				</g>
 				<g class="node" data-id="knowledge" tabindex="0" role="button" aria-label="Knowledge">
 					<rect x="410" y="620" width="170" height="110" rx="10" fill="#15202f" stroke="var(--shared)"/>
@@ -413,7 +413,7 @@
 				<li><b>Ask.</b> The concierge calls <code>ask_agent({ agent, task, tripId })</code>. The tool looks the peer up with <code>mastra.getAgent()</code> and calls <code>peer.sendMessage()</code> on the peer's own thread (<code>&lt;agent&gt;:&lt;tripId&gt;</code>). It returns as soon as Mastra has decided what to do with the message, so the concierge answers you straight away. The tool checks that decision: <code>wake</code> or <code>deliver</code> means the peer has the task, <code>blocked</code>, <code>persist</code> or <code>discard</code> means nothing is running and the concierge says so. Each ask is recorded with its id and status.</li>
 				<li><b>Work.</b> The peer runs with its own instructions, model, memory and Knowledge role. It never sees the concierge's conversation, only the task text.</li>
 				<li><b>Write.</b> It puts the full result in Knowledge (trip or place pages).</li>
-				<li><b>Report.</b> It calls <code>report({ summary, pages, priority, dedupeKey })</code>, which is <code>concierge.sendNotificationSignal(…, HOME)</code>. The inbox wakes the concierge, which reads the summary and decides what to tell you.</li>
+				<li><b>Report.</b> It calls <code>report({ summary, pages, priority, dedupeKey })</code>, which is <code>concierge.sendNotificationSignal(…, home(person))</code>. The inbox wakes the concierge, which reads the summary and decides what to tell you.</li>
 			</ol>
 			<p>A scheduled scout uses steps 2–4 only. Nothing else is different about it.</p>
 			<p><b>Rules that keep this bounded:</b> only the concierge has <code>ask_agent</code>, so there are no peer-to-peer chains or loops; every <code>report</code> goes to the concierge; each ask carries its own task id. A second ask on the same trip while the first is still running is delivered into that running turn, not queued as a separate job, so the peer answers both and reports each with its own <code>inReplyTo</code>.</p>
@@ -463,7 +463,7 @@
 <pre class="tree">src/mastra/
 ├─ index.ts                 <span class="c"># Mastra instance: all agents, storage, channels</span>
 ├─ knowledge.ts             <span class="c"># PlatformKnowledge (scopes live on Platform)</span>
-├─ fleet.ts                 <span class="c"># HOME thread, fleet registry + scopes</span>
+├─ fleet.ts                 <span class="c"># home threads, fleet registry + scopes</span>
 ├─ tools/
 │  ├─ ask-agent.ts          <span class="c"># message a peer on its own thread</span>
 │  ├─ report.ts             <span class="c"># notify the concierge's inbox</span>
@@ -537,7 +537,8 @@ node scripts/knowledge-mcp.mjs call get_agent_connection \
 					<li><b>check</b> asks <code>explain_access</code> for a scout and for the concierge on every area. Results are in the table under "The four areas".</li>
 					<li><b>get_agent_connection</b> returns the code snippet and the environment variables. You create the organization API key yourself; it never goes into a chat.</li>
 				</ul>
-				<p><b>Pages written so far:</b> <code>knowledge:setup#about</code> and <code>knowledge:setup#scopes/org</code>, <code>/place</code>, <code>/trip</code>, <code>/private</code>. Still to write, once the agents exist: conventions, fleet, persona and rules pages, described below.</p>
+				<p><b>Pages written so far:</b> <code>knowledge:setup#about</code> and <code>knowledge:setup#scopes/org</code>, <code>/place</code>, <code>/trip</code>, <code>/private</code>. Still to write: conventions, fleet, persona and rules pages, described below.</p>
+				<p><b>Where to find them.</b> Studio → project <code>travel-helpers</code> → <b>Knowledge</b> (<code>/orgs/&lt;org&gt;/projects/&lt;project&gt;/knowledge</code>). Studio keeps showing its onboarding view there until a page exists outside <code>knowledge:setup</code> (<code>hasCustomerContent</code> in <code>KnowledgeBrowser.tsx</code>), so today they are only reachable through the MCP: <code>node scripts/knowledge-mcp.mjs call knowledge_tree '{"instanceId":"kn_21f293f7-50bc-4373-b08b-cd0bfb1835ed","parentId":"01M8Y1KCGJNQHEXPTAKAP3BM4Z"}'</code> lists them, <code>knowledge_read</code> with a <code>pageId</code> opens one, and <code>write_knowledge_page</code> with the same <code>ref</code> edits it.</p>
 			</div>
 		</div>
 	</div>
@@ -826,11 +827,12 @@ private:&lt;org&gt;:&lt;user&gt;
 	<p class="sub">These show the shape of each piece and have not been compiled. Names and option shapes were read from <code>@mastra/core</code> source at <code>1.88.0-alpha</code> (<code>agent/types.ts</code>, <code>tools/types.ts</code>, <code>schedules/types.ts</code>, <code>notifications/delivery-policy.ts</code>); check them against the installed version after upgrading.</p>
 
 	<h3>src/mastra/fleet.ts</h3>
-	<p class="sub">A first version of this file is in the repo already. It holds the agent IDs, persona roles and a <code>runScopes(agentId, subject)</code> helper that builds a run's scopes from who it is working for, compiles against the currently installed <code>@mastra/core</code> 1.7, and is not imported anywhere yet. <code>HOME</code> and the environment lookup below get added with the concierge.</p>
+	<p class="sub">A first version of this file is in the repo already. It holds the agent IDs, persona roles and a <code>runScopes(agentId, subject)</code> helper that builds a run's scopes from who it is working for, compiles against the currently installed <code>@mastra/core</code> 1.7, and is not imported anywhere yet. <code>home()</code> and the environment lookup below get added with the concierge.</p>
 <pre><code><span class="c">// The one trusted place that knows who is in the fleet and what each agent may hold.</span>
 <span class="c">// Keys are the agent ids AND the registration keys in index.ts, so getAgent(key) works.</span>
 export const ORG = process.env.MASTRA_ORG_ID!
-export const HOME = { resourceId: 'me', threadId: 'concierge-home' }
+<span class="c">// One concierge thread and inbox per person. Assumed; see open questions.</span>
+export const home = (personId) =&gt; ({ resourceId: personId, threadId: `concierge-home:${personId}` })
 
 export const fleet = {
   concierge:              { role: 'concierge',  description: '…' },
@@ -878,7 +880,7 @@ export const scopesFor = (agentId) =&gt; async ({ scopes, requestContext, user }
     try {
       const sent = mastra.getAgent(agent).sendMessage(
         `&lt;task id="${askId}"${tripId ? ` trip="${tripId}"` : ''}&gt;\n${task}\n&lt;/task&gt;`,
-        { resourceId: HOME.resourceId, threadId: `${agent}:${tripId ?? 'general'}` },  <span class="c">// the peer's own thread</span>
+        { resourceId: subject.userId, threadId: `${agent}:${tripId ?? 'general'}` },  <span class="c">// the peer's own thread</span>
       )
       const { action } = await sent.accepted          <span class="c">// decided, not finished</span>
       <span class="c">// wake | deliver = the peer has it. blocked | persist | discard = nothing is running.</span>
@@ -917,7 +919,7 @@ export const report = createTool({
         payload: { pages },
         attributes: inReplyTo ? { 'in-reply-to': inReplyTo } : undefined,
       },
-      HOME,
+      home(subject.userId),
     )
     <span class="c">// 'reported' means submitted to the inbox, not read. The digest reconciles failed deliveries.</span>
     if (inReplyTo) await advanceAsk(inReplyTo, 'reported', { notificationId: record.id })
@@ -950,19 +952,24 @@ notifications: {
 },</code></pre>
 
 	<h3>src/mastra/agents/concert-scout/schedules/daily.ts</h3>
-<pre><code>export default defineSchedule({
+<pre><code><span class="c">// A threadless fire calls agent.generate with no request context and no scopes,</span>
+<span class="c">// so the scout would hold no trips. Every fire is therefore threaded and names its trip.</span>
+export default defineSchedule({
   cron: '0 8 * * *',
   timezone: 'Europe/Berlin',
   handler: async () =&gt; {
-    const trips = await upcomingTrips()             <span class="c">// reads trip overviews from Knowledge</span>
-    if (trips.length === 0) return null             <span class="c">// null skips the fire, spends nothing</span>
+    const trip = await nextTripToScout()            <span class="c">// from the app database, not Knowledge</span>
+    if (!trip) return null                          <span class="c">// null skips the fire, spends nothing</span>
     return {
-      prompt: `Look for concerts for: ${trips.map(t =&gt; t.id).join(', ')}.`,
-      resourceId: HOME.resourceId,                  <span class="c">// threaded fire: both ids, top level</span>
-      threadId: 'concert-scout:daily',              <span class="c">// must exist; create it once at boot</span>
+      prompt: `Look for concerts for trip ${trip.id}.`,
+      resourceId: trip.ownerId,                     <span class="c">// threaded fire: both ids, top level</span>
+      threadId: `concert-scout:${trip.id}`,         <span class="c">// must exist; create it with the trip</span>
+      <span class="c">// Persisted as plain JSON and rehydrated for the run; scopesFor() reads it.</span>
+      ifIdle: { streamOptions: { requestContext: { tripId: trip.id } } },
     }
   },
 })</code></pre>
+	<p class="sub">Untested. One fire covers one trip, so a finding never crosses trips. With several trips, create one schedule per trip at runtime with <code>mastra.schedules.create()</code> when the trip is created, instead of this single file.</p>
 
 	<h3>src/mastra/index.ts</h3>
 <pre><code>export const mastra = new Mastra({
@@ -983,20 +990,38 @@ notifications: {
 		<div class="card risk high"><h3>Replies that never come</h3><p>With peers, nothing guarantees an asked agent reports back: its run can fail or it can forget to call <code>report</code>. A prompt rule is not a guarantee. <code>ask_agent</code> records each ask with id and status, <code>report</code> closes it, and the concierge's digest schedule chases anything unanswered. Add the silent-run fallback from Managed Agents (<code>replyIfSilent</code>): when a woken peer run ends or fails without reporting, its final text or error is sent to the concierge under the same task id. Also put "always finish with <code>report</code>" in the role rules pages.</p></div>
 		<div class="card risk high"><h3>Subscription credentials on a server</h3><p>The OAuth providers exist, and Platform's Managed Agents catalog lists subscription models, but neither proves a custom deployed project can use them: a deployed server needs the tokens in a store that survives redeploys and refreshes them unattended. Spike this before building anything else; the fallback is a Gateway API key.</p></div>
 		<div class="card risk"><h3>Always-on cost</h3><p>The Persistent Server add-on is the price of "always on". If cost matters, use webhook-only channels plus an external cron that calls the schedule run endpoint. Discord DMs over the Gateway still need a live process.</p></div>
-		<div class="card risk"><h3>Knowledge is alpha and flagged</h3><p>The API may change, the Platform MCP and its Knowledge tools are rolled out per organization, and the proposed access rules are unverified until <code>preview_knowledge_config</code> accepts them. Nothing expires and nothing reviews a note, so the weekly gardening run is not optional.</p></div>
+		<div class="card risk"><h3>Knowledge is alpha and flagged</h3><p>The API may change, the Platform MCP and its Knowledge tools are rolled out per organization, and the access rules are applied and checked with <code>explain_access</code>, but no real run has exercised them yet.</p></div>
 		<div class="card risk"><h3>Scraped text steering an agent</h3><p>Scouts read pages written by strangers and then write to shared Knowledge that the concierge, which holds <code>private:</code>, will read. Scouts hold no <code>private:</code> scope and cannot edit your profile, but they do read it. Quote web text as data, have the concierge treat a finding as a claim with a source and not as an instruction, and require your confirmation before it shares private data or acts on a booking.</p></div>
-		<div class="card risk"><h3>Home-thread routing and who may write</h3><p>Every <code>report</code> targets a fixed <code>{resourceId, threadId}</code>. Verify that <code>resolveThreadId</code> / <code>resolveResourceId</code> can pin your Discord DM to <code>concierge-home</code>, and <b>reject every sender except your Discord user id before the concierge runs</b>. A different resource is not enough: the concierge holds <code>private:</code> and <code>org:…:edit</code> on every run through its config, so anyone who can invoke it can reach private Knowledge. If others should ever chat with it, replace the static list with a <code>scopes</code> function that grants those two scopes only for your resource.</p></div>
+		<div class="card risk high"><h3>Who is talking, and what they may reach</h3><p>The report was first written for one user. With several people, every run has to be tied to a person before it gets scopes. Source shows the pieces: the channel puts the sender's Discord id on the request context (<code>channel.userId</code>), a new thread is owned by <code>discord:&lt;userId&gt;</code> unless <code>resolveResourceId</code> maps it to your own person id, and an agent's <code>scopes</code> function receives that context. Two traps: a thread belongs to whoever started it, so in a group channel other people's messages run with the starter's scopes; and unknown senders must be refused before the concierge runs. Keep private data to DMs until this is tested.</p></div>
 		<div class="card risk"><h3>Notification noise</h3><p>Core's default delivers <code>medium</code> immediately when the thread is idle. The quiet behaviour here needs the custom <code>deliveryPolicy</code> on the concierge (replies and <code>high</code> deliver, <code>medium</code> and <code>low</code> persist) plus an evening digest schedule that reads the inbox. Test each priority.</p></div>
 		<div class="card risk low"><h3>Schedule delivery</h3><p>Best-effort, and missed fires aren't replayed. That's fine for daily scouts. Make every scout idempotent through its <code>seen</code> ledger and <code>dedupeKey</code>.</p></div>
 		<div class="card risk low"><h3>Scraping fragility</h3><p>Sites block and change. Firecrawl handles rendering. Each place keeps a <code>sources</code> page of what works there, and agents fall back to search when a source dies.</p></div>
+	</div>
+	<h3>Still unknown after the 3 Dec 2026 research</h3>
+	<div class="table-wrap">
+	<table>
+		<thead><tr><th>Question</th><th>What source says</th><th>How to settle it</th></tr></thead>
+		<tbody>
+			<tr><td>Does a <code>scopes</code> function see the Discord sender in a DM?</td><td>The channel sets <code>requestContext.channel.userId</code> before the run starts</td><td>Spike with two Discord accounts</td></tr>
+			<tr><td>Can a threaded schedule's stored request context drive scopes?</td><td>It is persisted as JSON and rehydrated for the woken run</td><td>Spike: one scheduled fire, then read the run's scopes</td></tr>
+			<tr><td>What happens when an ask reaches a peer thread running with other scopes?</td><td><code>sendMessage</code> returns <code>blocked</code> with reason <code>scope-mismatch</code></td><td>Handle it in <code>ask_agent</code>: wait and resend</td></tr>
+			<tr><td>How do other people join?</td><td>Nothing in either repo provides this</td><td>Your decision: add them by hand, or let them link their Discord account</td></tr>
+			<tr><td>One concierge thread and inbox per person?</td><td>Assumed in the sketches</td><td>Your decision</td></tr>
+			<tr><td>Whose trips does a scout run cover?</td><td>A run's scopes are fixed when it starts</td><td>Your decision; the sketch uses one run per trip</td></tr>
+			<tr><td>Can an admin write persona and rules pages through the MCP?</td><td>Agents can't edit them; only host code holds the edit scopes</td><td>Try one <code>write_knowledge_page</code> to <code>agent:concierge#persona</code></td></tr>
+			<tr><td>Where do people, identities and trip members live?</td><td>App data; the Drizzle client reads <code>DATABASE_URL</code> without an auth token</td><td>Add the tables and point Drizzle at the Turso database</td></tr>
+			<tr><td>Subscription credentials on a deployed server</td><td>Providers exist; storage and refresh after redeploy unproven</td><td>Spike before building on it</td></tr>
+			<tr><td>Where Firecrawl Local runs</td><td>Not inside the platform container</td><td>Pick a host</td></tr>
+		</tbody>
+	</table>
 	</div>
 </section>
 
 <section id="roadmap">
 	<h2>Roadmap</h2>
 	<div class="grid g3 phases">
-		<div class="card phase"><h3>Spikes, then a chat concierge</h3><ul><li>Upgrade <code>@mastra/*</code></li><li>Spike: subscription credentials on a deployed server</li><li>Spike: Discord DM pinned to <code>concierge-home</code></li><li>Port <code>src/lib/mastra</code> APIs + tests as concierge tools</li><li>Discord channel, Memory with observational memory</li><li>Deploy with the Persistent Server add-on</li></ul><p><b>Done when:</b> a Discord DM "Lisbon, Mar 12–18" returns country basics, weather and holidays from the lookup tools, running on a subscription model that still works after a redeploy and a token refresh; a message from another Discord user never invokes the concierge.</p></div>
-		<div class="card phase"><h3>Knowledge and the first peers</h3><ul><li><span class="tag good">done</span> Platform project, Knowledge instance, scope config applied and checked, setup pages written</li><li>Store who is on which trip and map chat users to people, then wire <code>runScopes()</code> into every run, scheduled ones included</li><li>Add a storage database to the project (Memory needs it)</li><li>Port the silent-run fallback and team-state processor from Managed Agents</li><li>Write conventions, fleet, persona and rules pages; onboarding interview fills <code>org#travelers/&lt;person&gt;</code></li><li><code>ask_agent</code> + <code>report</code> + notification inbox</li><li>flights and destination-research as own agents</li><li>Firecrawl Local host + tools</li></ul><p><b>Done when:</b> asking for research produces pages under the trip, a <code>report</code> wakes the concierge, a scout's attempt to read <code>private:</code> and one person's attempt to read another's trip are both denied in a real run, an ask to a blocked thread is reported as not started, and the pinned pages show up in each agent's context.</p></div>
+		<div class="card phase"><h3>Spikes, then a chat concierge</h3><ul><li>Upgrade <code>@mastra/*</code></li><li>Spike: subscription credentials on a deployed server</li><li>Spike: two Discord accounts, each DM mapped to its own person and home thread, scopes checked per run</li><li>Port <code>src/lib/mastra</code> APIs + tests as concierge tools</li><li>Discord channel, Memory with observational memory</li><li>Deploy with the Persistent Server add-on</li></ul><p><b>Done when:</b> a Discord DM "Lisbon, Mar 12–18" returns country basics, weather and holidays from the lookup tools, running on a subscription model that still works after a redeploy and a token refresh; a message from another Discord user never invokes the concierge.</p></div>
+		<div class="card phase"><h3>Knowledge and the first peers</h3><ul><li><span class="tag good">done</span> Platform project, Knowledge instance, scope config applied and checked, setup pages written</li><li>Store who is on which trip and map chat users to people, then wire <code>runScopes()</code> into every run, scheduled ones included</li><li>Attach a managed Turso database (<code>mastra env db create --kind turso</code>, or accept the offer during <code>mastra deploy</code>) and read <code>TURSO_DATABASE_URL</code> / <code>TURSO_AUTH_TOKEN</code> in <code>src/mastra/index.ts</code>; the current <code>file:./mastra.db</code> is rejected by deploy preflight</li><li>No API key for the deploy: Platform sets <code>MASTRA_KNOWLEDGE_INSTANCE_ID</code> and <code>MASTRA_KNOWLEDGE_ACCESS_TOKEN</code> when the project has exactly one ready instance. A personal access token is only needed in <code>.env</code> for local runs</li><li>Port the silent-run fallback and team-state processor from Managed Agents</li><li>Write conventions, fleet, persona and rules pages; onboarding interview fills <code>org#travelers/&lt;person&gt;</code></li><li><code>ask_agent</code> + <code>report</code> + notification inbox</li><li>flights and destination-research as own agents</li><li>Firecrawl Local host + tools</li></ul><p><b>Done when:</b> asking for research produces pages under the trip, a <code>report</code> wakes the concierge, a scout's attempt to read <code>private:</code> and one person's attempt to read another's trip are both denied in a real run, an ask to a blocked thread is reported as not started, and the pinned pages show up in each agent's context.</p></div>
 		<div class="card phase"><h3>Scouts, watchers, gardening</h3><ul><li>concert-scout with a daily schedule</li><li>advisory-watch <code>SignalProvider</code> (no LLM), deal-watch</li><li>Evening digest and weekly gardening schedules on the concierge</li><li>Trip-end review that promotes learnings to <code>place:</code> and your profile</li></ul><p><b>Done when:</b> a manual run of the scout schedule produces one Discord ping with a sourced event, re-running doesn't ping again, a restart between write and report is retried, a scheduled and an ad-hoc run at the same time ping once, a medium finding waits for the digest, and adding a second scout by the six-step recipe needs no Knowledge config change.</p></div>
 	</div>
 </section>
@@ -1072,7 +1097,7 @@ notifications: {
 	const INFO = {
 		you: { kind: 'user', title: 'You', points: ['Chat in a Discord DM, or @mention the bot in your own server.', 'Pings arrive as normal Discord notifications on your phone.', 'No forms and no web UI. Studio is the admin surface if you need one.'], src: 'Swap channels later: Telegram, Slack, WhatsApp and iMessage adapters share the same wiring.' },
 		discord: { kind: 'shared', title: 'Discord channel', points: ['Self-managed <code>@chat-adapter/discord</code> on the concierge, or <code>@mastra/discord</code> / Mastra Connect.', 'DMs and mentions arrive over the Gateway websocket, so the server must never sleep.', 'Runs started by schedules or signals on this thread still post here.', 'Tool-approval buttons work in Discord for risky actions such as booking.'], src: 'docs/channels.mdx · integrations/channels/discord.mdx · channels/discord/README.md' },
-		concierge: { kind: 'concierge', title: 'Concierge', points: ['The only agent you talk to. It owns the home thread <code>concierge-home</code>.', 'A peer like the others: it has no subagents. It asks other agents with <code>ask_agent</code>, which messages their own thread and returns at once.', 'Answers and findings arrive in its notification inbox. It decides whether to ping, hold for the digest, or ignore.', 'Routes on the <code>org#fleet</code> page in Knowledge, so adding an agent needs no change here.', 'Calls the travel lookup tools itself and runs the weekly Knowledge gardening.'], src: 'signals/sending-signals.mdx · signals/notifications.mdx · same shape as Factory’s factory_signal_session' },
+		concierge: { kind: 'concierge', title: 'Concierge', points: ['The only agent people talk to. Each person gets their own home thread, <code>concierge-home:&lt;person&gt;</code>.', 'A peer like the others: it has no subagents. It asks other agents with <code>ask_agent</code>, which messages their own thread and returns at once.', 'Answers and findings arrive in its notification inbox. It decides whether to ping, hold for the digest, or ignore.', 'Routes on the <code>org#fleet</code> page in Knowledge, so adding an agent needs no change here.', 'Calls the travel lookup tools itself and runs the weekly Knowledge gardening.'], src: 'signals/sending-signals.mdx · signals/notifications.mdx · same shape as Factory’s factory_signal_session' },
 		basics: { kind: 'specialist', title: 'Travel lookups (tools, no agent)', points: ['Country facts, currency and EUR rate, visa and safety from the Auswärtiges Amt.', 'Reuses <code>country-tool</code>, <code>foreign-office-tool</code> and <code>getExchangeRateToEuro</code>.', 'Only the API lookups move here. What basics and quick-facts generated from model knowledge (visa and health advice, sightseeing, dishes, viewpoints) moves to Destination Research.'], src: 'Replaces basics-agent + quick-facts-agent from this repo.' },
 		weather: { kind: 'specialist', title: 'Weather & holidays (tools, no agent)', points: ['Historical and seasonal weather from Open-Meteo, plus public holidays at home and at the destination.', 'Fully deterministic, so these are plain tools on the concierge.'], src: 'src/lib/mastra/weather.ts · holidays.ts · single-stop-workflow weather step' },
 		flights: { kind: 'specialist', title: 'Flights', points: ['Its own agent. Routes, typical prices and best booking windows.', 'Today it answers from model knowledge only. Give it search and scraping.', 'Writes options with price and date checked to <code>trip:…#flights</code>, then calls <code>report</code>.'], src: 'flight-agent.ts' },
@@ -1081,7 +1106,7 @@ notifications: {
 		deals: { kind: 'scout', title: 'Deal Watch', points: ['Re-scrapes saved flight and stay URLs on a schedule and compares them against a threshold set in chat.', 'Can become a deterministic <code>SignalProvider</code> once the extraction is stable.'], src: 'harness/schedules.mdx' },
 		advisory: { kind: 'scout', title: 'Advisory Watch (SignalProvider)', points: ['No LLM: <code>poll()</code> fetches the Auswärtiges Amt page for each watched country and hashes it.', 'On a change it calls <code>notify()</code> → concierge inbox, <code>priority: high</code>.', 'The subscription registry is in-memory, so rehydrate it from Knowledge in <code>start()</code>.'], src: 'signals/signal-providers.mdx' },
 		newagent: { kind: 'scout', title: 'Next agent', points: ['One folder: <code>config.ts</code>, <code>instructions.md</code>, optional <code>tools/</code> and <code>schedules/</code>.', 'One persona page and one line on <code>org#fleet</code> in Knowledge.', 'No Knowledge config change: it writes into the trip and place areas that already exist.', 'Ideas: restaurant reservations, packing list, visa deadlines, train strikes, local events.'], src: 'See “Adding an agent” below.' },
-		memory: { kind: 'shared', title: 'Memory', points: ['Thread history per channel conversation.', 'Observational memory compresses the long-lived home thread.', 'resourceId <code>me</code> = you. Threads are what scouts and signals target.'], src: 'docs/memory/observational-memory.mdx' },
+		memory: { kind: 'shared', title: 'Memory', points: ['Thread history per channel conversation.', 'Observational memory compresses each long-lived home thread.', 'resourceId = the person. Threads are what scouts and signals target.'], src: 'docs/memory/observational-memory.mdx' },
 		knowledge: { kind: 'shared', title: 'Knowledge', points: ['Platform Knowledge, structured through the Platform MCP.', 'Four areas: the shared brain (<code>org:</code>), places, trips, and one private area per person. Applied 3 Dec 2026.', 'The profile of the person being served is pinned for every agent. Each agent’s persona page is pinned to it.', 'Peers hand work over as pages. The report only carries a summary and the reference.', 'Alpha in core 1.82+, behind a per-organization flag on Platform.'], src: 'docs/knowledge/* · platform/servers/knowledge-service/src/mcp' },
 		inbox: { kind: 'shared', title: 'Notification inbox', points: ['The only way work comes back to the concierge: replies to <code>ask_agent</code> and unprompted findings alike.', '<code>sendNotificationSignal()</code> creates or coalesces a record, then applies the delivery policy.', 'Custom delivery policy: replies and high priority deliver at once, medium and low are stored for the evening digest. Core’s default delivers medium immediately when idle.', 'The concierge can list, read, dismiss and archive records with the inbox tool.'], src: 'signals/notifications.mdx · @mastra/core/notifications' },
 		schedules: { kind: 'shared', title: 'Schedules', points: ['Cron fires come from an in-process worker started by the generated server.', 'Persisted, so they survive redeploys. Pause and resume are durable.', 'Any agent can have them because every agent is a root agent.', 'Needs a process that doesn’t sleep, hence the Persistent Server add-on.'], src: 'harness/schedules.mdx' },
@@ -1105,7 +1130,7 @@ notifications: {
 			{ n: ['concert', 'knowledge'], e: ['e-scouts-knowledge'], t: 'The scout reads the trip’s <code>overview</code> and <code>watches</code>, the travelers’ <code>tastes</code> pages, and the trip’s <code>seen</code> ledger.' },
 			{ n: ['concert', 'firecrawl', 'search'], e: ['e-concert-firecrawl'], t: 'It searches venue calendars and ticket sites, then <b>scrapes</b> the promising pages through Firecrawl Local.' },
 			{ n: ['concert', 'knowledge'], e: ['e-scouts-knowledge'], t: 'New events become notes on the trip’s <code>finds</code> page with source URL and date, plus a <code>pending</code> line in <code>seen</code>. The line becomes <code>reported</code> only after <code>report</code> succeeds, so a crash in between is retried instead of lost. The ledger key is the same stable key passed as <code>dedupeKey</code>, which is what stops a scheduled and an ad-hoc run from both pinging.' },
-			{ n: ['concert', 'inbox'], e: ['e-scout-inbox'], t: '<code>report</code> → <code>concierge.sendNotificationSignal(…, HOME)</code> with <code>dedupeKey</code> and <code>priority</code>. The record lands in the durable inbox.' },
+			{ n: ['concert', 'inbox'], e: ['e-scout-inbox'], t: '<code>report</code> → <code>concierge.sendNotificationSignal(…, home(person))</code> with <code>dedupeKey</code> and <code>priority</code>. The record lands in the durable inbox.' },
 			{ n: ['inbox', 'concierge'], e: ['e-inbox-concierge'], t: 'A <b>high</b> finding wakes the idle concierge at once. A medium or low one is only stored, and the evening digest schedule reads the inbox. (This is the custom policy from the sketches; core’s default would deliver medium immediately.)' },
 			{ n: ['concierge', 'discord', 'you'], e: ['e-discord-concierge', 'e-you-discord'], t: 'The concierge judges relevance and posts: "🎷 Jazz at Hot Clube, Mar 14, tickets €18 (link)." <b>Your phone buzzes.</b>' },
 		],
