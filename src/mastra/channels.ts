@@ -17,6 +17,7 @@ const claims = createDatabaseMessageClaims(database)
 const gate: ChannelHandler = async (thread, message, defaultHandler, ctx) => {
 	try {
 		// During a deploy the old and the new server both get the message: one answers.
+		// One message per call: batching (ctx.skipped) is off, and would need a claim per batched message.
 		if (!await claims.claim(thread.adapter.name, message.id))
 			return
 	}
