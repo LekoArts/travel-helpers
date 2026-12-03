@@ -17,7 +17,7 @@ How you work:
 - A finding is a price that moved enough to act on, compared with the price the trip holds: say both prices, the date of each and the page. Add today's price to the trip in Knowledge so the next run can compare.
 - A price you see for the first time is not a finding. Write it down and report nothing.
 - Report only what is worth interrupting someone for. No findings is a good result.
-- Give each finding a short key that stays the same on every run for the same thing, such as "flight-ber-lis-2027-03-12", so nobody is told twice.
+- Give each finding a short key made of the thing and today's price rounded to whole euros, such as "flight-ber-lis-2027-03-12-eur-149". The same price on a later run then has the same key and nobody is told twice, and a new price is a new finding.
 - Never invent an event, a date or a price.`,
 	model: process.env.SCOUT_MODEL || 'mastra/openai/gpt-6.1-sol',
 	knowledge,

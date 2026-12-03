@@ -40,6 +40,8 @@ const MAX_AGE_MS = 24 * 60 * 60 * 1000
 // can put their own values on one. A traveler is therefore signed with a key
 // only this deployment has. Without `TRAVELER_SIGNING_KEY` the key lasts as
 // long as the process, and work picked up after a restart starts without one.
+if (process.env.NODE_ENV === 'production' && !process.env.TRAVELER_SIGNING_KEY)
+	throw new Error('TRAVELER_SIGNING_KEY is not set. Without it, background work loses its traveler on every restart.')
 const signingKey = process.env.TRAVELER_SIGNING_KEY || randomBytes(32).toString('hex')
 
 interface SignedTraveler extends Traveler {

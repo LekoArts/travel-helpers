@@ -35,9 +35,9 @@ const gate: ChannelHandler = async (thread, message, defaultHandler, ctx) => {
 		return
 	}
 	setTraveler(ctx.requestContext, access.traveler)
-	// A trip gets its daily scout run the first time someone writes in its post.
+	// Writing in a trip's post keeps its daily scout run going. The answer does not wait for it.
 	if (access.traveler.tripId && ctx.mastra) {
-		await ensureScoutSchedule(ctx.mastra, access.traveler.tripId).catch(error =>
+		void ensureScoutSchedule(ctx.mastra, access.traveler.tripId).catch(error =>
 			ctx.mastra?.getLogger().error('Could not schedule the scouts for a trip', { error }))
 	}
 	await defaultHandler(thread, message)
