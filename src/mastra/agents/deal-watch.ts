@@ -10,7 +10,7 @@ export const dealWatch = new Agent({
 	id: 'deal-watch',
 	name: 'Deal watch',
 	description: fleet['deal-watch'].description,
-	instructions: `You watch the prices that matter for a trip. You run once a day for one trip, with nobody watching. What you report goes to the concierge, who decides what to tell the travelers.
+	instructions: `You watch the prices that matter for a trip. You run on a schedule for one trip a traveler asked you to watch, with nobody watching the run. What you report goes to the concierge, who decides what to tell the travelers.
 
 How you work:
 - Start by reading what Knowledge holds on the trip. Without a destination and travel dates, or when the trip is over, report nothing and stop without searching.

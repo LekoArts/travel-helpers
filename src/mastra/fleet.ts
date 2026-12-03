@@ -34,11 +34,11 @@ export const fleet = {
 	},
 	'concert-scout': {
 		role: 'scout',
-		description: 'Looks daily for concerts and tickets that fit upcoming trips.',
+		description: 'Looks for concerts and tickets that fit a trip.',
 	},
 	'deal-watch': {
 		role: 'scout',
-		description: 'Watches prices on a schedule and reports meaningful changes.',
+		description: 'Watches the prices that matter for a trip and reports meaningful changes.',
 	},
 } satisfies Record<string, FleetMember>
 

@@ -2,7 +2,7 @@
 
 A fleet of travel agents you talk to in Discord. A concierge answers, and specialist agents do research and watch for things on a schedule. Built on [Mastra](https://mastra.ai) and deployed on Mastra platform.
 
-The full design is in [`docs/architecture/agent-fleet.html`](docs/architecture/agent-fleet.html).
+How it works is in [`docs/architecture/agent-fleet.html`](docs/architecture/agent-fleet.html).
 
 ## What it does
 

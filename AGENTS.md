@@ -1,7 +1,7 @@
 # Travel Helpers
 
 A fleet of travel agents people talk to in Discord. Built on Mastra, deployed on Mastra platform.
-The design and the reasons behind it are in `docs/architecture/agent-fleet.html`. Read its "What is built" section before adding an agent.
+How the fleet works is in `docs/architecture/agent-fleet.html`. Follow its "Adding an agent" list when adding one.
 
 - `src/mastra/`: the Mastra instance (`index.ts`), agents, their tools, and the roster and run scopes (`fleet.ts`)
 - `src/lib/travel/`: plain lookup code behind the tools
