@@ -144,8 +144,12 @@ async function geoapify<T>(path: string, params: Record<string, string>): Promis
 		})
 		if (!res.ok)
 			throw new Error(`Geoapify request failed (${res.status})`)
+		const body = await res.json() as { results?: unknown, features?: unknown }
+		// Checked before it replaces a stored answer.
+		if (!Array.isArray(body.results) && !Array.isArray(body.features))
+			throw new TypeError('Geoapify gave no results')
 		return {
-			...await res.json() as object,
+			...body,
 			retrievedAt: new Date().toISOString(),
 		} as T
 	})

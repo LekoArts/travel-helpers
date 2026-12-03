@@ -3,8 +3,15 @@ import type { TravelMode, TravelTimes } from '../travel/routes'
 import { z } from 'zod'
 
 const time = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Use 24-hour HH:MM')
-const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').refine((day) => {
+	const parsed = new Date(`${day}T00:00:00Z`)
+	return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(day)
+}, 'Not a day on the calendar')
 
+/** How many stops a day may have. More than a day holds, and within what one travel-times request measures. */
+export const MAX_STOPS = 20
+
+/** A stop is on one day, in the place's own time. What runs past midnight ends at 23:59 and goes on the next day. */
 export const stopSchema = z.object({
 	name: z.string().min(1),
 	kind: z.enum([
@@ -64,7 +71,7 @@ export interface Leg {
 	from: string
 	to: string
 	mode: Stop['arriveBy']
-	/** Measured minutes, or null when it could not be measured. For transit this is the driving time: a lower bound, not a timetable. */
+	/** Measured minutes, or null when it could not be measured. For transit this is the driving time, for comparison: not a timetable. */
 	minutes: number | null
 	km: number | null
 }
@@ -79,7 +86,7 @@ export interface Issue {
 const minutesOf = (clock: string): number => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3))
 const located = (stop: Stop): stop is Stop & Point => stop.lat !== null && stop.lon !== null
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase()
-/** Transit has no timetable here. Nothing on rails or roads is much faster than a car door to door, so that is its lower bound. */
+/** Transit has no timetable here. The driving time is measured for comparison only: a fast train beats it. */
 function measuredAs(mode: NonNullable<Stop['arriveBy']>): TravelMode {
 	return mode === 'transit'
 		? 'drive'
@@ -147,7 +154,11 @@ export function checkPlan(plan: Plan, limits: PlanLimits, legs: Leg[]): Issue[] 
 			error(`${day.date} is outside the trip (${limits.startDate} to ${limits.endDate}).`, day.date)
 		if (seenDates.has(day.date))
 			error(`${day.date} is planned twice.`, day.date)
+		else if ([...seenDates].some(earlier => earlier > day.date))
+			error(`${day.date} comes after a later day. Days go in order.`, day.date)
 		seenDates.add(day.date)
+		if (day.stops.length > MAX_STOPS)
+			error(`${day.stops.length} stops in one day. At most ${MAX_STOPS}.`, day.date)
 
 		let walkedKm = 0
 		day.stops.forEach((stop, i) => {
@@ -172,29 +183,36 @@ export function checkPlan(plan: Plan, limits: PlanLimits, legs: Leg[]): Issue[] 
 			}
 			if (stop.arriveBy === 'walk' && leg.km !== null)
 				walkedKm += leg.km
-			if (leg.minutes > gap) {
-				error(stop.arriveBy === 'transit'
-					? `"${before.name}" to "${stop.name}" has ${gap} minutes, but even by car it takes ${leg.minutes} (${leg.km} km), and public transport is rarely faster.`
-					: `"${before.name}" to "${stop.name}" takes ${leg.minutes} minutes by ${stop.arriveBy} (${leg.km} km), but the plan leaves ${gap}.`, day.date)
-			}
-			else if (stop.arriveBy === 'transit') {
-				warning(`"${before.name}" to "${stop.name}" by public transport is not checked against a timetable (${leg.km} km, ${gap} minutes planned).`, day.date)
-			}
+			if (stop.arriveBy === 'transit')
+				warning(`"${before.name}" to "${stop.name}" by public transport is not checked against a timetable: ${gap} minutes planned for ${leg.km} km, which takes ${leg.minutes} by car.`, day.date)
+			else if (leg.minutes > gap)
+				error(`"${before.name}" to "${stop.name}" takes ${leg.minutes} minutes by ${stop.arriveBy} (${leg.km} km), but the plan leaves ${gap}.`, day.date)
 		})
 		if (limits.maxWalkKmPerDay !== undefined && walkedKm > limits.maxWalkKmPerDay)
 			error(`${Math.round(walkedKm * 10) / 10} km of walking between stops, over the limit of ${limits.maxWalkKmPerDay} km.`, day.date)
 	}
 
+	// Each booking is one stop and each booked stop one booking, with the same name, day and times.
+	const kept = new Set<Stop>()
 	for (const booked of limits.fixed) {
-		const stop = plan.days.find(day => day.date === booked.date)?.stops.find(s => same(s.name, booked.name))
-		if (!stop)
+		const named = plan.days.filter(day => day.date === booked.date).flatMap(day => day.stops).filter(s => same(s.name, booked.name) && !kept.has(s))
+		const stop = named.find(s => s.start === booked.start && s.end === booked.end)
+		if (stop) {
+			kept.add(stop)
+			if (!stop.fixed)
+				error(`The booking "${booked.name}" on ${booked.date} is in the plan but not marked as booked.`, booked.date)
+		}
+		else if (named[0]) {
+			kept.add(named[0])
+			error(`The booking "${booked.name}" is ${booked.start} to ${booked.end}, but the plan has it ${named[0].start} to ${named[0].end}.`, booked.date)
+		}
+		else {
 			error(`The booking "${booked.name}" on ${booked.date}, ${booked.start} to ${booked.end}, is missing from the plan.`, booked.date)
-		else if (stop.start !== booked.start || stop.end !== booked.end)
-			error(`The booking "${booked.name}" is ${booked.start} to ${booked.end}, but the plan has it ${stop.start} to ${stop.end}.`, booked.date)
+		}
 	}
 	for (const day of plan.days) {
 		for (const stop of day.stops) {
-			if (stop.fixed && !limits.fixed.some(booked => booked.date === day.date && same(booked.name, stop.name)))
+			if (stop.fixed && !kept.has(stop))
 				error(`"${stop.name}" is marked as booked, but no such booking was given.`, day.date)
 		}
 	}

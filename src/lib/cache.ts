@@ -6,14 +6,19 @@ import { database } from './db'
  * what their free plans allow. A provider not listed here is not limited.
  */
 export const DAILY_LIMITS: Record<string, number> = {
-	// Free plan: 3,000 credits a day.
-	'geoapify': 2500,
+	// Free plan: 3,000 credits a day. A search for 40 places costs two.
+	'geoapify': 1400,
 	// Free plan: 500 matrix requests a day.
 	'ors-matrix': 400,
 	// Fair use, no key.
 	'open-meteo': 5000,
 	'wikivoyage': 2000,
 }
+
+export const HOUR_MS = 60 * 60 * 1000
+export const DAY_MS = 24 * HOUR_MS
+/** How long an answer that ran out is kept, to fall back on when its provider fails. */
+const KEEP_STALE_MS = 30 * DAY_MS
 
 /** Thrown when a provider's requests for today are used up and nothing is stored to answer from. */
 export class QuotaReached extends Error {
@@ -60,9 +65,30 @@ export function createLookupCache(client: Client, limits: Record<string, number>
 		return rows.length > 0
 	}
 
+	/** Once a day, drop answers that ran out a month ago and counts of past weeks. */
+	let tidiedAt = 0
+	function tidy(): void {
+		if (now() - tidiedAt < DAY_MS)
+			return
+		tidiedAt = now()
+		client.batch([
+			{
+				sql: 'DELETE FROM lookup_cache WHERE expires_at < ?',
+				args: [now() - KEEP_STALE_MS],
+			},
+			{
+				sql: 'DELETE FROM provider_calls WHERE day < ?',
+				args: [
+					new Date(now() - 7 * DAY_MS).toISOString().slice(0, 10),
+				],
+			},
+		], 'write').catch(() => {})
+	}
+
 	return {
 		async cached<T>(provider: string, key: string, maxAgeMs: number, load: () => Promise<T>): Promise<T> {
 			await tables()
+			tidy()
 			const { rows } = await client.execute({
 				sql: 'SELECT data, expires_at FROM lookup_cache WHERE provider = ? AND key = ?',
 				args: [provider, key],
@@ -78,9 +104,10 @@ export function createLookupCache(client: Client, limits: Record<string, number>
 			}
 			let fresh: T
 			try {
-				// `fetch` throws a TypeError when the connection fails, which often works the second time.
-				fresh = await load().catch((error: unknown) => {
-					if (error instanceof TypeError)
+				// `fetch` throws a TypeError when the connection fails, which often works
+				// the second time. The second try is a request too, and is counted.
+				fresh = await load().catch(async (error: unknown) => {
+					if (error instanceof TypeError && await spend(provider))
 						return load()
 					throw error
 				})
@@ -106,6 +133,3 @@ export function createLookupCache(client: Client, limits: Record<string, number>
 
 /** The cache every provider lookup of this app goes through. */
 export const lookups = createLookupCache(database)
-
-export const HOUR_MS = 60 * 60 * 1000
-export const DAY_MS = 24 * HOUR_MS

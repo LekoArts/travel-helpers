@@ -52,9 +52,12 @@ export async function getGuide(place: string): Promise<Guide | undefined> {
 		})
 		if (!res.ok)
 			throw new Error(`Wikivoyage request failed (${res.status})`)
-		const body = await res.json() as { query?: { pages?: Record<string, { title?: string, extract?: string }> } }
+		const body = await res.json() as { error?: { info?: string }, query?: { pages?: Record<string, { title?: string, extract?: string }> } }
+		// Wikimedia reports its own failures with a 200.
+		if (body.error || !body.query?.pages)
+			throw new Error('Wikivoyage could not answer')
 		return {
-			page: Object.values(body.query?.pages ?? {})[0],
+			page: Object.values(body.query.pages)[0],
 			retrievedAt: new Date().toISOString(),
 		}
 	})

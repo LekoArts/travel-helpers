@@ -74,26 +74,18 @@ describe('checkPlan', () => {
 		])
 	})
 
-	it('holds public transport to the driving time and says it is not a timetable', () => {
-		const tight = plan([
+	it('does not judge public transport, only says what a car takes', () => {
+		const day = plan([
 			'2027-05-01',
-			stop('Temple', '09:00', '10:00'),
-			stop('Gorge', '10:30', '12:00', { arriveBy: 'transit' }),
+			stop('Tokyo', '09:00', '10:00'),
+			stop('Kyoto', '12:30', '15:00', { arriveBy: 'transit' }),
 		])
-		const loose = plan([
-			'2027-05-01',
-			stop('Temple', '09:00', '10:00'),
-			stop('Gorge', '13:30', '15:00', { arriveBy: 'transit' }),
+		const checked = checkPlan(day, trip, [
+			leg(1, 330, 460, 'transit'),
 		])
 
-		expect(errors(checkPlan(tight, trip, [
-			leg(1, 150, 160, 'transit'),
-		]))[0]).toContain('even by car it takes 150')
-		const checked = checkPlan(loose, trip, [
-			leg(1, 150, 160, 'transit'),
-		])
 		expect(errors(checked)).toEqual([])
-		expect(warnings(checked)[0]).toContain('not checked against a timetable')
+		expect(warnings(checked)).toEqual(['"Tokyo" to "Kyoto" by public transport is not checked against a timetable: 150 minutes planned for 460 km, which takes 330 by car.'])
 	})
 
 	it('says when stops overlap, run backwards or do not say how to get there', () => {
@@ -170,6 +162,53 @@ describe('checkPlan', () => {
 		])
 	})
 
+	it('refuses a second stop under a booking\'s name, and a booking that lost its mark', () => {
+		const fixed = [
+			{
+				name: 'Tea ceremony',
+				date: '2027-05-01',
+				start: '14:00',
+				end: '15:00',
+			},
+		]
+		const doubled = plan([
+			'2027-05-01',
+			stop('Tea ceremony', '14:00', '15:00', { fixed: true, kind: 'meal' }),
+			stop('Tea ceremony', '17:00', '18:00', { fixed: true, kind: 'meal', arriveBy: 'walk' }),
+		])
+		const unmarked = plan([
+			'2027-05-01',
+			stop('Tea ceremony', '14:00', '15:00', { fixed: false }),
+		])
+
+		expect(errors(checkPlan(doubled, { ...trip, fixed }, [
+			leg(1, 0, 0),
+		]))).toEqual(['"Tea ceremony" is marked as booked, but no such booking was given.'])
+		expect(errors(checkPlan(unmarked, { ...trip, fixed }, []))).toEqual(['The booking "Tea ceremony" on 2027-05-01 is in the plan but not marked as booked.'])
+	})
+
+	it('wants days in order and no more stops than a day holds', () => {
+		const backwards = plan([
+			'2027-05-02',
+			stop('A', '09:00', '10:00'),
+		], [
+			'2027-05-01',
+			stop('B', '09:00', '10:00'),
+		])
+		const crowded = plan([
+			'2027-05-01',
+			...Array.from({ length: 21 }, (_, i) => stop(`S${i}`, `${String(i).padStart(2, '0')}:00`, `${String(i).padStart(2, '0')}:30`, {
+				lat: null,
+				lon: null,
+				kind: 'rest',
+				arriveBy: i ? 'walk' : null,
+			})),
+		])
+
+		expect(errors(checkPlan(backwards, { ...trip, endDate: '2027-05-02' }, []))).toEqual(['2027-05-01 comes after a later day. Days go in order.'])
+		expect(errors(checkPlan(crowded, trip, []))).toEqual(['21 stops in one day. At most 20.'])
+	})
+
 	it('refuses a booking the planner made up', () => {
 		const day = plan([
 			'2027-05-01',
@@ -221,8 +260,8 @@ describe('checkPlan', () => {
 describe('measurePlan', () => {
 	const matrix = (mode: TravelTimes['mode'], n: number): TravelTimes => ({
 		mode,
-		minutes: Array.from({ length: n }, (_, from) => Array.from({ length: n }, (_, to) => Math.abs(to - from) * 10)),
-		km: Array.from({ length: n }, (_, from) => Array.from({ length: n }, (_, to) => Math.abs(to - from))),
+		minutes: Array.from({ length: n }, (_, from) => Array.from({ length: n }, (_, to) => from * 10 + to)),
+		km: Array.from({ length: n }, (_, from) => Array.from({ length: n }, (_, to) => from + to / 10)),
 		source: 'test',
 		retrievedAt: '',
 	})
@@ -250,8 +289,8 @@ describe('measurePlan', () => {
 				from: 'A',
 				to: 'B',
 				mode: 'walk',
-				minutes: 10,
-				km: 1,
+				minutes: 1,
+				km: 0.1,
 			},
 			{
 				date: '2027-05-01',
@@ -259,8 +298,8 @@ describe('measurePlan', () => {
 				from: 'C',
 				to: 'D',
 				mode: 'walk',
-				minutes: 10,
-				km: 1,
+				minutes: 23,
+				km: 2.3,
 			},
 		])
 	})
@@ -276,7 +315,7 @@ describe('measurePlan', () => {
 		const legs = await measurePlan(day, measure)
 
 		expect(measure).toHaveBeenCalledWith(expect.anything(), 'drive')
-		expect(legs[0]).toMatchObject({ mode: 'transit', minutes: 10 })
+		expect(legs[0]).toMatchObject({ mode: 'transit', minutes: 1 })
 	})
 
 	it('leaves a day unmeasured when the measuring fails', async () => {
@@ -312,6 +351,10 @@ describe('the plan schema', () => {
 		])
 
 		expect(planSchema.safeParse(bad).success).toBe(false)
+		expect(planSchema.safeParse(plan([
+			'2027-02-30',
+			stop('A', '09:00', '10:00'),
+		])).success).toBe(false)
 		expect(planSchema.safeParse(plan([
 			'2027-05-01',
 			stop('A', '09:00', '10:00'),

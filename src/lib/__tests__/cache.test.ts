@@ -75,6 +75,30 @@ describe('the lookup cache', () => {
 		expect(refused).toHaveBeenCalledTimes(1)
 	})
 
+	it('counts the second try, and gives up when it would go over the limit', async () => {
+		const { lookups } = cache({ p: 1 })
+		const flaky = vi.fn().mockRejectedValueOnce(new TypeError('fetch failed')).mockResolvedValueOnce('ok')
+
+		await expect(lookups.cached('p', 'a', 1000, flaky)).rejects.toThrow('fetch failed')
+		expect(flaky).toHaveBeenCalledTimes(1)
+	})
+
+	it('forgets answers that ran out a month ago', async () => {
+		const client = createClient({ url: ':memory:' })
+		const clock = {
+			now: Date.parse('2027-03-01T10:00:00Z'),
+		}
+		const lookups = createLookupCache(client, {}, () => clock.now)
+		await lookups.cached('p', 'old', 1000, async () => 1)
+		clock.now += 40 * 24 * 60 * 60 * 1000
+
+		await lookups.cached('p', 'new', 1000, async () => 2)
+		await vi.waitFor(async () => {
+			const { rows } = await client.execute('SELECT key FROM lookup_cache')
+			expect(rows.map(row => row.key)).toEqual(['new'])
+		})
+	})
+
 	it('stops asking a provider at its daily limit and starts again the next day', async () => {
 		const { lookups, clock } = cache({ p: 2 })
 		const load = vi.fn(async () => 'x')

@@ -118,13 +118,16 @@ function datesBetween(startDate: string, endDate: string): string[] {
  * typical weather from past years is the thing to use instead.
  */
 export async function getForecast(point: Point, startDate: string, endDate: string, now = Date.now()): Promise<Forecast> {
-	const today = new Date(now).toISOString().slice(0, 10)
-	const horizon = new Date(now + (FORECAST_DAYS - 1) * 24 * HOUR_MS).toISOString().slice(0, 10)
+	// The place's own date can be a day ahead of or behind UTC. Dates clearly out
+	// of reach are refused without a request; the rest is decided by the days that come back.
+	const yesterday = new Date(now - 24 * HOUR_MS).toISOString().slice(0, 10)
+	const horizon = new Date(now + FORECAST_DAYS * 24 * HOUR_MS).toISOString().slice(0, 10)
+	const tooFar = `A forecast only reaches ${FORECAST_DAYS} days ahead. Use typical weather from past years for these dates and say that it is not a forecast.`
 	if (endDate < startDate)
 		return { available: false, reason: 'The end date is before the start date.' }
 	if (startDate > horizon)
-		return { available: false, reason: `A forecast only reaches ${FORECAST_DAYS} days ahead, to ${horizon}. Use typical weather from past years for these dates and say that it is not a forecast.` }
-	if (endDate < today)
+		return { available: false, reason: tooFar }
+	if (endDate < yesterday)
 		return { available: false, reason: 'These dates are in the past.' }
 
 	const url = new URL('https://api.open-meteo.com/v1/forecast')
@@ -139,13 +142,24 @@ export async function getForecast(point: Point, startDate: string, endDate: stri
 		})
 		if (!res.ok)
 			throw new Error(`Open-Meteo request failed (${res.status})`)
-		const body = await res.json() as { daily: OpenMeteoDaily }
+		const body = await res.json() as { daily?: OpenMeteoDaily }
+		// Checked before it replaces a stored answer.
+		if (!Array.isArray(body.daily?.time) || !Array.isArray(body.daily.sunrise) || !Array.isArray(body.daily.weather_code))
+			throw new TypeError('Open-Meteo gave no forecast')
 		return {
 			daily: body.daily,
 			retrievedAt: new Date().toISOString(),
 		}
 	})
 	const days = toForecastDays(daily, startDate, endDate)
+	if (days.length === 0) {
+		return {
+			available: false,
+			reason: startDate > (daily.time.at(-1) ?? '')
+				? tooFar
+				: 'These dates are in the past.',
+		}
+	}
 	return {
 		available: true,
 		days,
