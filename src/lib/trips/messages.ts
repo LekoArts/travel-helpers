@@ -4,9 +4,12 @@ import type { Client } from '@libsql/client'
 const KEEP_MS = 24 * 60 * 60 * 1000
 
 /**
- * Lets one server answer a chat message. The channel layer drops a message it
+ * Lets one server take a chat message. The channel layer drops a message it
  * saw before, but only within one server: while a deploy swaps servers, both
  * get the message and both would start a run.
+ *
+ * This is one taker per message, not one answer: a server that takes a message
+ * and is stopped before it replies leaves the message unanswered.
  */
 export interface MessageClaims {
 	/** True for the first server to ask about this message, false for every later one. */
