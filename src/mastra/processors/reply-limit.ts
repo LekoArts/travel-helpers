@@ -39,11 +39,15 @@ export function fitReply(progress: ReplyProgress, text: string): string | null {
 		return text
 	}
 	progress.cut = true
-	// The places in the piece where a word ends, longest first.
+	// The places where a word ends, longest first. Only the start of the piece
+	// can fit, and a whole answer may arrive as one piece.
 	const ends = [
-		...text.matchAll(/\s+/g),
+		...text.slice(0, REPLY_LIMIT).matchAll(/\s+/g),
 	].map(space => space.index).reverse()
-	const kept = ends.map(end => text.slice(0, end)).find(head => fits(progress.written + head)) ?? ''
+	const end = ends.find(end => fits(progress.written + text.slice(0, end)))
+	const kept = end === undefined
+		? ''
+		: text.slice(0, end)
 	progress.written += kept + CUT_NOTICE
 	return kept + CUT_NOTICE
 }

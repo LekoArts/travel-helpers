@@ -99,6 +99,16 @@ describe('replyLimit on an agent', () => {
 		expect(await run.text).toBe(streamed)
 	})
 
+	it('cuts an answer that arrives as one piece, without taking long', async () => {
+		const started = Date.now()
+		const run = await writer(words(2000)).generate('Go.')
+
+		expect(run.text.endsWith(CUT_NOTICE)).toBe(true)
+		expect(discordLength(run.text)).toBeLessThanOrEqual(REPLY_LIMIT)
+		expect(run.text.length).toBeGreaterThan(REPLY_LIMIT - 100)
+		expect(Date.now() - started).toBeLessThan(2000)
+	})
+
 	it('leaves a short answer as it is', async () => {
 		const run = await writer(['Short ', 'answer.']).generate('Go.')
 		expect(run.text).toBe('Short answer.')
