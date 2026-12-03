@@ -42,12 +42,17 @@ export const fleet = {
 
 export type FleetAgentId = keyof typeof fleet
 
-/** Who a run is working for. Resolved by server code from the authenticated user. */
+/**
+ * Who or what a run is working for. Resolved by server code, never by the model.
+ *
+ * A person run (someone's DM) names the person and all their trips. A trip run
+ * (a trip's channel, or a scheduled scout) names one trip and no person.
+ */
 export interface RunSubject {
 	orgId: string
-	/** The person the run serves. */
-	userId: string
-	/** The trips that person is on. */
+	/** The person the run serves. Absent on a trip run, which then holds no private area. */
+	userId?: string
+	/** The trips the run may work on: all of a person's trips, or the single trip of a trip run. */
 	tripIds: string[]
 }
 
@@ -56,13 +61,16 @@ export interface RunSubject {
  * must never come from the model or a request body.
  *
  * Every agent reads the shared brain and works on the subject's trips. Only
- * the concierge edits, and only the concierge reaches the subject's private area.
+ * the concierge edits, and only a concierge run for a person reaches a private area.
  */
 export function runScopes(agentId: FleetAgentId, subject: RunSubject): string[] {
 	const { orgId, userId, tripIds } = subject
 	const trips = tripIds.map(id => `trip:${orgId}:${id}`)
 	const scopes = [`org:${orgId}`, ...trips]
-	if (fleet[agentId].role === 'concierge')
-		scopes.push(`org:${orgId}:edit`, ...trips.map(trip => `${trip}:edit`), `private:${orgId}:${userId}`)
+	if (fleet[agentId].role === 'concierge') {
+		scopes.push(`org:${orgId}:edit`, ...trips.map(trip => `${trip}:edit`))
+		if (userId)
+			scopes.push(`private:${orgId}:${userId}`)
+	}
 	return scopes
 }
