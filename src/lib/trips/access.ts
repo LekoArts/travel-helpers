@@ -1,6 +1,9 @@
 import type { RequestContext } from '@mastra/core/request-context'
 import type { Roster } from './roster'
 import type { TripStore } from './store'
+import { Buffer } from 'node:buffer'
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import process from 'node:process'
 
 /** Who a run is for and where it happens. Set by server code, never by the model. */
 export interface Traveler {
@@ -30,19 +33,55 @@ export interface IncomingMessage {
 }
 
 const TRAVELER_KEY = 'traveler'
-/** Travelers this server decided on. A look-alike sent in an API request is not in here. */
-const decided = new WeakSet<Traveler>()
+/** A traveler older than this is no longer believed, so a removed person does not linger. */
+const MAX_AGE_MS = 24 * 60 * 60 * 1000
 
-/** Put the traveler on a run's request context. Only the channel gate calls this. */
-export function setTraveler(requestContext: RequestContext, traveler: Traveler): void {
-	decided.add(traveler)
-	requestContext.set(TRAVELER_KEY, traveler)
+// Request contexts are saved and sent between servers as JSON, and API callers
+// can put their own values on one. A traveler is therefore signed with a key
+// only this deployment has. Without `TRAVELER_SIGNING_KEY` the key lasts as
+// long as the process, and work picked up after a restart starts without one.
+const signingKey = process.env.TRAVELER_SIGNING_KEY || randomBytes(32).toString('hex')
+
+interface SignedTraveler extends Traveler {
+	issuedAt: number
+	signature: string
+}
+
+function sign(traveler: Traveler, issuedAt: number): string {
+	const { personId, name, place, tripId = null, tripIds } = traveler
+	return createHmac('sha256', signingKey)
+		.update(JSON.stringify([
+			personId,
+			name,
+			place,
+			tripId,
+			tripIds,
+			issuedAt,
+		]))
+		.digest('hex')
+}
+
+/** Put the traveler on a run's request context. Only server code that decided who a run is for calls this. */
+export function setTraveler(requestContext: RequestContext, traveler: Traveler, now = Date.now()): void {
+	const signed: SignedTraveler = {
+		...traveler,
+		issuedAt: now,
+		signature: sign(traveler, now),
+	}
+	requestContext.set(TRAVELER_KEY, signed)
 }
 
 /** The traveler of a run, or nothing when this server did not decide on one. */
-export function getTraveler(requestContext: RequestContext): Traveler | undefined {
-	const traveler = requestContext.get(TRAVELER_KEY) as Traveler | undefined
-	return traveler && decided.has(traveler)
+export function getTraveler(requestContext: RequestContext, now = Date.now()): Traveler | undefined {
+	const found = requestContext.get(TRAVELER_KEY) as Partial<SignedTraveler> | undefined
+	if (!found || typeof found.signature !== 'string' || typeof found.issuedAt !== 'number' || !Array.isArray(found.tripIds))
+		return undefined
+	const { issuedAt, signature, ...traveler } = found as SignedTraveler
+	const expected = Buffer.from(sign(traveler, issuedAt))
+	const given = Buffer.from(signature)
+	if (given.length !== expected.length || !timingSafeEqual(given, expected))
+		return undefined
+	return now - issuedAt <= MAX_AGE_MS
 		? traveler
 		: undefined
 }
@@ -55,7 +94,7 @@ export function getTraveler(requestContext: RequestContext): Traveler | undefine
 export function narrowTraveler(traveler: Traveler, tripId: string | undefined): Traveler | undefined {
 	if (tripId !== undefined && !traveler.tripIds.includes(tripId))
 		return undefined
-	const narrowed: Traveler = tripId === undefined
+	return tripId === undefined
 		? {
 				personId: traveler.personId,
 				name: traveler.name,
@@ -69,8 +108,6 @@ export function narrowTraveler(traveler: Traveler, tripId: string | undefined): 
 				tripId,
 				tripIds: [tripId],
 			}
-	decided.add(narrowed)
-	return narrowed
 }
 
 /**

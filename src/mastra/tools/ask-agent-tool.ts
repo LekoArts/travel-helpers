@@ -10,7 +10,8 @@ const specialists = (Object.keys(fleet) as FleetAgentId[]).filter(id => fleet[id
 /**
  * Ask another agent of the fleet for work. The other agent runs on its own
  * thread, for the same person and at most the asker's own trip, so it never
- * holds more than the asker does.
+ * holds more Knowledge than the asker does. That limits what it can look up,
+ * not what the asker chooses to write into the request.
  */
 export const askAgentTool = createTool({
 	id: 'ask-agent-tool',

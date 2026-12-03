@@ -137,22 +137,59 @@ describe('the traveler on a request context', () => {
 	const traveler = {
 		personId: 'alice',
 		name: 'Alice',
-		place: 'dm' as const,
-		tripIds: [],
+		place: 'trip' as const,
+		tripId: 't1',
+		tripIds: ['t1'],
 	}
 
 	it('is returned when the server set it', () => {
 		const context = new RequestContext()
 		setTraveler(context, traveler)
 
-		expect(getTraveler(context)).toBe(traveler)
+		expect(getTraveler(context)).toEqual(traveler)
+	})
+
+	it('survives being saved as JSON and restored', () => {
+		const context = new RequestContext()
+		setTraveler(context, traveler)
+		const restored = new RequestContext()
+		restored.set('traveler', JSON.parse(JSON.stringify(context.get('traveler'))))
+
+		expect(getTraveler(restored)).toEqual(traveler)
 	})
 
 	it('is ignored when something else wrote a look-alike under the same key', () => {
 		const context = new RequestContext()
 		context.set('traveler', { ...traveler })
+		const forged = new RequestContext()
+		forged.set('traveler', {
+			...traveler,
+			issuedAt: Date.now(),
+			signature: 'f'.repeat(64),
+		})
 
 		expect(getTraveler(context)).toBeUndefined()
+		expect(getTraveler(forged)).toBeUndefined()
+	})
+
+	it('is ignored when a signed one was changed to reach another trip', () => {
+		const context = new RequestContext()
+		setTraveler(context, traveler)
+		context.set('traveler', {
+			...context.get('traveler') as object,
+			tripId: 't9',
+			tripIds: ['t9'],
+		})
+
+		expect(getTraveler(context)).toBeUndefined()
+	})
+
+	it('is ignored once it is more than a day old', () => {
+		const context = new RequestContext()
+		setTraveler(context, traveler, 0)
+
+		expect(getTraveler(context, 23 * 60 * 60 * 1000)).toEqual(traveler)
+		expect(getTraveler(context, 25 * 60 * 60 * 1000)).toBeUndefined()
 	})
 })
 
@@ -249,12 +286,12 @@ describe('narrowTraveler', () => {
 		}, 't2')).toBeUndefined()
 	})
 
-	it('carries no trip when none is named, and is trusted on a request context', () => {
-		const narrowed = narrowTraveler(inDm, undefined)!
-		const context = new RequestContext()
-		context.set('traveler', narrowed)
-
-		expect(narrowed.tripIds).toEqual([])
-		expect(getTraveler(context)).toBe(narrowed)
+	it('carries no trip when none is named', () => {
+		expect(narrowTraveler(inDm, undefined)).toEqual({
+			personId: 'alice',
+			name: 'Alice',
+			place: 'dm',
+			tripIds: [],
+		})
 	})
 })
