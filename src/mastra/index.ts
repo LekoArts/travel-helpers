@@ -33,7 +33,7 @@ export const mastra = new Mastra({
 		'concert-scout': concertScout,
 		'deal-watch': dealWatch,
 	},
-	workflows: { scoutTrip },
+	workflows: { 'scout-trip': scoutTrip },
 	// Asking another agent takes minutes, so it runs in the background and the
 	// concierge answers in the meantime.
 	backgroundTasks: { enabled: true },
