@@ -11,6 +11,10 @@ function ledger() {
 	return {
 		clock,
 		open: () => createDatabaseFindingLedger(client, () => clock.now),
+		status: async (key: string) => (await client.execute({
+			sql: 'SELECT status FROM scout_finding_ledger WHERE key = ?',
+			args: [key],
+		})).rows[0]?.status,
 	}
 }
 const HOUR = 60 * 60 * 1000
@@ -55,14 +59,28 @@ describe('the finding ledger', () => {
 	})
 
 	it('offers a finding again when Discord refused its message', async () => {
-		const findings = ledger().open()
+		const { open, status } = ledger()
+		const findings = open()
 		const hold = await findings.hold('t1', 'deal-watch', ['a'])
 
-		await findings.claim('t1', 'deal-watch', hold, 'a')
+		expect(await findings.claim('t1', 'deal-watch', hold, 'a')).toBe(true)
+		expect(await status('a')).toBe('posting')
 		await findings.unclaim('t1', 'deal-watch', hold, 'a')
 		await findings.release('t1', 'deal-watch', hold)
 
+		expect(await status('a')).toBe('open')
 		expect((await findings.hold('t1', 'deal-watch', ['a'])).keys).toEqual(['a'])
+	})
+
+	it('leaves a claimed finding alone when the run gives back its hold', async () => {
+		const { open, status } = ledger()
+		const findings = open()
+		const hold = await findings.hold('t1', 'deal-watch', ['a'])
+		await findings.claim('t1', 'deal-watch', hold, 'a')
+
+		await findings.release('t1', 'deal-watch', hold)
+
+		expect(await status('a')).toBe('posting')
 	})
 
 	it('refuses the claim of a run that lost its hold to another run', async () => {
@@ -77,14 +95,14 @@ describe('the finding ledger', () => {
 	})
 
 	it('records a claimed finding as told', async () => {
-		const findings = ledger().open()
+		const { open, status } = ledger()
+		const findings = open()
 		const hold = await findings.hold('t1', 'deal-watch', ['a'])
 
 		await findings.claim('t1', 'deal-watch', hold, 'a')
 		await findings.settle('t1', 'deal-watch', hold, ['a'], 'told')
-		await findings.release('t1', 'deal-watch', hold)
 
-		expect((await findings.hold('t1', 'deal-watch', ['a'])).keys).toEqual([])
+		expect(await status('a')).toBe('told')
 	})
 
 	it('never offers a finding again that the concierge decided against', async () => {

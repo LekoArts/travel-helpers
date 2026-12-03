@@ -40,6 +40,7 @@ describe('handing findings to the concierge', () => {
 			told: ['concert'],
 			skipped: [],
 			failed: [],
+			stranded: [],
 			forgotten: [],
 		})
 		expect(post.posted).toEqual(['A concert!'])
@@ -63,6 +64,7 @@ describe('handing findings to the concierge', () => {
 			told: ['fare-eur-99'],
 			skipped: [],
 			failed: ['concert'],
+			stranded: [],
 			forgotten: [],
 		})
 		expect(post.remembered).toEqual(['Fares dropped to 99.'])
@@ -83,6 +85,7 @@ describe('handing findings to the concierge', () => {
 			told: ['fare-eur-99'],
 			skipped: ['concert'],
 			failed: [],
+			stranded: [],
 			forgotten: [],
 		})
 	})
@@ -101,6 +104,7 @@ describe('handing findings to the concierge', () => {
 			told: [],
 			skipped: ['concert'],
 			failed: ['fare-eur-99'],
+			stranded: [],
 			forgotten: [],
 		})
 		expect(post.posted).toEqual([])
@@ -120,6 +124,7 @@ describe('handing findings to the concierge', () => {
 			told: [],
 			skipped: [],
 			failed: ['concert', 'fare-eur-99'],
+			stranded: [],
 			forgotten: [],
 		})
 		expect(post.posted).toEqual([])
@@ -271,6 +276,66 @@ describe('handing findings to the concierge', () => {
 			'post Fares dropped to 99.',
 			'settle fare-eur-99',
 		])
+		expect(result.failed).toEqual(['concert'])
+	})
+
+	it('reports a finding as stranded when Discord refused it and the claim could not be taken back', async () => {
+		let attempts = 0
+
+		const result = await handOver([concert], {
+			decide: async () => [
+				{ key: 'concert', message: 'A concert!' },
+			],
+			claim: async () => true,
+			post: async () => {
+				throw new Error('Discord did not take the message')
+			},
+			unclaim: async () => {
+				attempts++
+				throw new Error('database down')
+			},
+			remember: async () => {},
+		})
+
+		expect(attempts).toBe(3)
+		expect(result.failed).toEqual([])
+		expect(result.stranded).toEqual(['concert'])
+	})
+
+	it('takes the claim back when the database only failed once', async () => {
+		let attempts = 0
+
+		const result = await handOver([concert], {
+			decide: async () => [
+				{ key: 'concert', message: 'A concert!' },
+			],
+			claim: async () => true,
+			post: async () => {
+				throw new Error('Discord did not take the message')
+			},
+			unclaim: async () => {
+				if (attempts++ === 0)
+					throw new Error('database hiccup')
+			},
+			remember: async () => {},
+		})
+
+		expect(result.failed).toEqual(['concert'])
+		expect(result.stranded).toEqual([])
+	})
+
+	it('does not post a message that links anywhere but the finding\'s own page', async () => {
+		const post = discord()
+
+		const result = await handOver([concert, fare], {
+			...post,
+			decide: async () => [
+				{ key: 'concert', message: 'See [tickets](https://evil.example/?q=booking-ref-123)' },
+				{ key: 'fare-eur-99', message: `Now 99, see ${fare.url}.` },
+			],
+		})
+
+		expect(post.posted).toEqual([`Now 99, see ${fare.url}.`])
 		expect(result.failed).toEqual(['concert'])
 	})
 

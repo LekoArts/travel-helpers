@@ -1,10 +1,16 @@
+/** What a finding needs to be handed over: its key and the one page it may link to. */
+export interface Found {
+	key: string
+	url: string
+}
+
 /** What the concierge decided about one finding. An empty message means: do not tell the trip. */
 export interface Decision {
 	key: string
 	message: string
 }
 
-export interface Handover<F extends { key: string }> {
+export interface Handover<F extends Found> {
 	/** Ask the concierge which findings the trip should hear about, and in what words. */
 	decide: (findings: F[]) => Promise<Decision[]>
 	/** Post one message in the trip's Discord post. Throws when Discord did not take it. */
@@ -22,7 +28,8 @@ export interface Handover<F extends { key: string }> {
 /**
  * How the concierge is run to decide on findings: without any tool. Findings
  * are text from the web, and a run that cannot write Knowledge, ask another
- * agent or fetch a page cannot be talked into doing so.
+ * agent or fetch a page cannot be talked into doing so. This holds for the
+ * agent as it is configured: a processor added later could hand tools back.
  */
 export const DECISION_RUN = {
 	activeTools: [] as string[],
@@ -37,6 +44,8 @@ export interface HandedOver {
 	skipped: string[]
 	/** Nothing usable was decided about these, or their message did not reach Discord. */
 	failed: string[]
+	/** Discord refused the message and the claim could not be taken back, so these are not offered again. */
+	stranded: string[]
 	/** Told, but the trip's conversation could not take the message in. */
 	forgotten: string[]
 }
@@ -49,11 +58,12 @@ export const MESSAGE_LENGTH = 1800
  * own message, and Discord's answer to that message is what makes it told, so
  * a finding is never counted on the strength of another message.
  */
-export async function handOver<F extends { key: string }>(findings: F[], { decide, post, remember, claim, unclaim, settle }: Handover<F>): Promise<HandedOver> {
+export async function handOver<F extends Found>(findings: F[], { decide, post, remember, claim, unclaim, settle }: Handover<F>): Promise<HandedOver> {
 	const result: HandedOver = {
 		told: [],
 		skipped: [],
 		failed: [],
+		stranded: [],
 		forgotten: [],
 	}
 	const keys = [
@@ -73,7 +83,10 @@ export async function handOver<F extends { key: string }>(findings: F[], { decid
 		// No decision, or two that disagree, is not a decision. Neither is a message
 		// Discord would cut off: its link or a caveat could be the part that goes.
 		const [message] = messages
-		if (messages.size !== 1 || message.length > MESSAGE_LENGTH) {
+		const { url } = open.find(finding => finding.key === key)!
+		// A link to anywhere but the finding's own page is how web text would carry something out.
+		const strayLink = (message?.match(/https?:\/\/[^\s<>()[\]]+/g) ?? []).some(link => link.replace(/[.,;:!?]+$/, '') !== url)
+		if (messages.size !== 1 || message.length > MESSAGE_LENGTH || strayLink) {
 			result.failed.push(key)
 			continue
 		}
@@ -90,8 +103,11 @@ export async function handOver<F extends { key: string }>(findings: F[], { decid
 			await post(message)
 		}
 		catch {
-			await unclaim?.(key).catch(() => {})
-			result.failed.push(key)
+			// Without the claim taken back the finding would never be offered again, so try more than once.
+			let back = !unclaim
+			for (let attempt = 0; !back && attempt < 3; attempt++)
+				back = await unclaim!(key).then(() => true, () => false)
+			;(back ? result.failed : result.stranded).push(key)
 			continue
 		}
 		result.told.push(key)

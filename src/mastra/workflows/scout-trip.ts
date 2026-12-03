@@ -73,11 +73,10 @@ async function tellTrip(mastra: Mastra, tripId: string, agentId: FleetAgentId, f
 
 	return handOver(findings, {
 		...receipts,
-		// The concierge decides on a thread of its own, so nothing it writes there is posted by itself.
+		// Decided outside any conversation: nothing is posted by itself, and no earlier messages are there to leak.
 		decide: async (open) => {
 			const run = await concierge.generate(`The ${agentId} agent found the following for this trip. Decide for each finding whether the travelers should hear about it now. Give back every key. For a finding worth telling, write the short message to post in the trip's Discord post, with its link. For one that is not, leave the message empty.\n\n${findingsMessage(open)}`, {
 				requestContext: tripContext(tripId),
-				memory: { resource: resourceId, thread: `scout-findings:${resourceId}` },
 				...DECISION_RUN,
 				structuredOutput: { schema: decisionsSchema },
 			})
@@ -159,6 +158,8 @@ const runScouts = createStep({
 				const log = mastra.getLogger()
 				if (handed?.failed.length)
 					log.warn('Scout findings did not reach Discord and will be offered again', { agentId, tripId, keys: handed.failed })
+				if (handed?.stranded.length)
+					log.error('Scout findings are stuck as posting after Discord refused them and will not be offered again', { agentId, tripId, keys: handed.stranded })
 				if (handed?.forgotten.length)
 					log.warn('Scout findings are in Discord but not in the trip\'s conversation', { agentId, tripId, keys: handed.forgotten })
 				if (givenUp.length > 0)
