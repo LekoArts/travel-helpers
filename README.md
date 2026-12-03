@@ -28,6 +28,8 @@ cp .env.example .env   # set MASTRA_GATEWAY_API_KEY, TRAVELER_SIGNING_KEY, SUBSC
 pnpm dev               # Studio on http://localhost:4111
 ```
 
+Agents run on a Claude Pro/Max subscription once someone signed the server in: `TRAVEL_API_URL=http://localhost:4111 node scripts/claude-login.mjs login` for `pnpm dev`, without the variable for the deployed server. Until then they answer from the Gateway model, billed per token.
+
 Without the two Mastra platform variables the server starts with no Discord channel, and you talk to the concierge in Studio.
 
 ## Discord

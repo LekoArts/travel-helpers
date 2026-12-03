@@ -92,15 +92,34 @@ export function createSubscriptionStore(
 			return undefined
 		}
 	}
-	const read = async <T>(key: string): Promise<T | undefined> => {
+	const readSealed = async (key: string) => {
 		await prepare()
 		const { rows } = await client.execute({
 			sql: 'SELECT value FROM subscription_logins WHERE provider = ?',
 			args: [key],
 		})
-		if (rows.length === 0)
-			return undefined
-		return open<T>(key, String(rows[0].value))
+		return rows.length > 0
+			? String(rows[0].value)
+			: undefined
+	}
+	const read = async <T>(key: string): Promise<T | undefined> => {
+		const sealed = await readSealed(key)
+		return sealed === undefined
+			? undefined
+			: open<T>(key, sealed)
+	}
+	/** Writes only over the value it was given: false when the row holds something else by now. */
+	const writeOver = async (key: string, value: unknown, basis: string) => {
+		const { rowsAffected } = await client.execute({
+			sql: 'UPDATE subscription_logins SET value = ?, updated_at = ? WHERE provider = ? AND value = ?',
+			args: [
+				secrets.seal(value),
+				now(),
+				key,
+				basis,
+			],
+		})
+		return rowsAffected > 0
 	}
 	const lasts = (login: Login) => login.expires - EARLY_MS > now()
 	/**
@@ -150,12 +169,42 @@ export function createSubscriptionStore(
 	}
 	/** Someone signed in while a swap was under way: their sign-in stays, whatever the swap brought. */
 	const overtaken = (provider: string, old: Login) => known.get(provider)?.refresh !== old.refresh
-	const keep = async (provider: string, old: Login, login: Login) => {
-		if (overtaken(provider, old))
-			return known.get(provider)
-		// The old refresh token is spent now, so the new pair is used even when it could not be kept.
-		await save(provider, login).catch(error => console.error(`[subscription] ${provider}: the refreshed sign-in could not be saved. It is tried again at the next refresh, and lost if the server restarts first.`, reason(error)))
-		return known.get(provider)
+	/**
+	 * Keeps a swapped-in pair. `basis` is what the database held when the swap began: the pair is
+	 * written only over that, so a sign-in completed meanwhile, here or on another server, stays.
+	 */
+	const keep = async (provider: string, old: Login, login: Login, basis?: string) => {
+		const kept = { access: login.access, refresh: login.refresh, expires: login.expires }
+		for (let tries = 1; ; tries++) {
+			try {
+				if (basis !== undefined && !await writeOver(provider, kept, basis)) {
+					const theirs = await read<Login>(provider)
+					if (theirs && !overtaken(provider, old))
+						known.set(provider, theirs)
+					return known.get(provider)
+				}
+				if (basis === undefined)
+					await write(provider, kept)
+				if (!overtaken(provider, old)) {
+					known.set(provider, kept)
+					unsaved.delete(provider)
+				}
+				return known.get(provider)
+			}
+			catch (error) {
+				if (tries < 3) {
+					await pause(POLL_MS)
+					continue
+				}
+				// The old refresh token is spent, so the new pair is used even though it could not be kept.
+				console.error(`[subscription] ${provider}: the refreshed sign-in could not be saved. It is tried again at the next refresh, and lost if the server restarts first. Another server would have to be signed in again.`, reason(error))
+				if (!overtaken(provider, old)) {
+					known.set(provider, kept)
+					unsaved.add(provider)
+				}
+				return known.get(provider)
+			}
+		}
 	}
 	const swap = async (provider: string, old: Login) => {
 		// A pair the database never got cannot be compared with what other servers see.
@@ -167,13 +216,16 @@ export function createSubscriptionStore(
 			if (await claim(provider, owner)) {
 				try {
 					// Looked at under the claim: another server may have swapped and saved already.
-					const kept = await read<Login>(provider)
+					const basis = await readSealed(provider)
+					const kept = basis === undefined
+						? undefined
+						: await open<Login>(provider, basis)
 					if (kept && kept.refresh !== old.refresh && lasts(kept)) {
 						if (!overtaken(provider, old))
 							known.set(provider, kept)
 						return known.get(provider)
 					}
-					return await keep(provider, old, await refresh((kept ?? old).refresh))
+					return await keep(provider, old, await refresh((kept ?? old).refresh), kept && basis)
 				}
 				finally {
 					await release(provider, owner)

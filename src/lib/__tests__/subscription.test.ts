@@ -368,4 +368,25 @@ describe('subscription store, when things go wrong', () => {
 		expect(() => secrets.open(`travel:secret:v1:${iv}.${text.slice(0, -2)}AA.${tag}`)).toThrow()
 		expect(() => createSecrets(`${'!'.repeat(4)}${Buffer.alloc(32, 7).toString('base64')}`)).toThrow(/32 bytes/)
 	})
+
+	it('keeps a sign-in made on another server while this one was swapping the old token', async () => {
+		let finish: (login: Login) => void = () => {}
+		const { client, store: first, clock } = setup(() => new Promise<Login>((resolve) => {
+			finish = resolve
+		}))
+		const second = createSubscriptionStore(client, async () => {
+			throw new Error('no refresh expected')
+		}, secrets, clock.now, clock.pause)
+		await first.save('anthropic', { access: 'a1', refresh: 'r1', expires: clock.now() + HOUR })
+		clock.pass(HOUR)
+
+		const waiting = first.getApiKey('anthropic')
+		await new Promise(resolve => setTimeout(resolve, 5))
+		await second.save('anthropic', { access: 'b1', refresh: 'rb1', expires: clock.now() + HOUR })
+		finish({ access: 'a2', refresh: 'r2', expires: clock.now() + HOUR })
+
+		expect(await waiting).toBe('b1')
+		expect(await second.getApiKey('anthropic')).toBe('b1')
+		expect(secrets.open<Login>(String(await row(client, 'anthropic'))).refresh).toBe('rb1')
+	})
 })
