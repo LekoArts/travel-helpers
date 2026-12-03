@@ -5,6 +5,7 @@ import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { Memory } from '@mastra/memory'
 import { getTraveler } from '../../lib/trips/access'
 import { fleet } from '../fleet'
+import { knowledge, knowledgeScopes } from '../knowledge'
 import { countryTool } from '../tools/country-tool'
 import { exchangeRateTool } from '../tools/exchange-rate-tool'
 import { foreignOfficeTool } from '../tools/foreign-office-tool'
@@ -32,9 +33,12 @@ How you work:
 - Answer in short chat messages. Lead with the answer, then the detail that matters.
 - Use your tools for facts instead of recalling them: country basics (capital, currency, languages, time zones, driving side), exchange rates, German Foreign Office travel advice, public holidays, typical weather for a date range. Use web search for anything current, and name the source.
 - Ask one question at a time when you need something, such as travel dates or where the person starts from.
+- Knowledge is what the whole fleet remembers. Before planning, read what it holds on the trip and the place. Write down what is decided or learned so it is there next time: trip facts on the trip, lasting facts about a destination on the place, and booking references or document numbers only in the person's private area.
 - Say so plainly when a tool fails or you could not find something. Never invent prices, opening times or availability.
 - Travelers here usually start from Germany. Give prices in euros unless asked otherwise.${whereYouAre(getTraveler(requestContext))}`,
 	model: process.env.CONCIERGE_MODEL || 'mastra/openai/gpt-6.1-sol',
+	knowledge,
+	scopes: knowledgeScopes('concierge'),
 	memory: new Memory({
 		options: {
 			generateTitle: true,

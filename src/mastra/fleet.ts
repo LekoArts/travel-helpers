@@ -1,3 +1,5 @@
+import type { Traveler } from '../lib/trips/access'
+
 /**
  * The fleet roster: the one trusted place that says which agents exist, what
  * persona role each has, and which Knowledge scopes a run of it holds.
@@ -73,4 +75,25 @@ export function runScopes(agentId: FleetAgentId, subject: RunSubject): string[] 
 			scopes.push(`private:${orgId}:${userId}`)
 	}
 	return scopes
+}
+
+/**
+ * The final scopes of a run started by a traveler the gate let in.
+ *
+ * In a trip post the run works for the trip and holds nobody's private area,
+ * because everyone on the trip reads the answer. In a DM it works for the
+ * person. Memory's own `resource:` and `thread:` scopes pass through; every
+ * other incoming scope is dropped, so a caller cannot hand itself access.
+ */
+export function travelerScopes(agentId: FleetAgentId, orgId: string | undefined, traveler: Traveler | undefined, incoming: string[]): string[] {
+	const memory = incoming.filter(scope => scope.startsWith('resource:') || scope.startsWith('thread:'))
+	if (!orgId || !traveler)
+		return memory
+	const subject: RunSubject = traveler.place === 'dm'
+		? { orgId, userId: traveler.personId, tripIds: traveler.tripIds }
+		: { orgId, tripIds: traveler.tripIds }
+	return [
+		...memory,
+		...runScopes(agentId, subject),
+	]
 }
