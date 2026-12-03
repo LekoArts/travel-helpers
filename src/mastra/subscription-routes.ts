@@ -35,9 +35,17 @@ export const subscriptionRoutes = [
 	registerApiRoute('/subscription/claude/start', {
 		method: 'POST',
 		handler: async (c) => {
-			const { url, verifier } = await startAnthropicLogin()
-			await subscriptions.savePending(CLAUDE, verifier)
-			return c.json({ url })
+			try {
+				const { url, verifier } = await startAnthropicLogin()
+				await subscriptions.savePending(CLAUDE, verifier)
+				return c.json({ url })
+			}
+			catch (error) {
+				return c.json({
+					status: 'error',
+					errorMessage: failed(error),
+				})
+			}
 		},
 	}),
 	registerApiRoute('/subscription/claude/complete', {
@@ -49,13 +57,20 @@ export const subscriptionRoutes = [
 			// A code is good for one exchange, so a failed try needs a new start.
 			const verifier = await subscriptions.takePending(CLAUDE)
 			if (!verifier)
-				return c.json({ status: 'error', errorMessage: 'No sign-in is waiting. Start one first.' }, 400)
+				return c.json({ status: 'error', errorMessage: 'No sign-in is waiting, or it was started more than ten minutes ago. Start one first.' }, 400)
+			let login
 			try {
-				await subscriptions.save(CLAUDE, await completeAnthropicLogin(code, verifier))
-				return c.json({ status: 'success' })
+				login = await completeAnthropicLogin(code, verifier)
 			}
 			catch (error) {
 				return c.json({ status: 'error', errorMessage: `Claude did not accept the code. Start again. (${failed(error)})` }, 400)
+			}
+			try {
+				await subscriptions.save(CLAUDE, login)
+				return c.json({ status: 'success' })
+			}
+			catch (error) {
+				return c.json({ status: 'error', errorMessage: `The sign-in could not be kept. Start again. (${failed(error)})` })
 			}
 		},
 	}),
@@ -66,7 +81,7 @@ export const subscriptionRoutes = [
 			const sent = await body(c.req)
 			const model = typeof sent.model === 'string' && /^claude-[\w.-]{1,60}$/.test(sent.model)
 				? sent.model
-				: 'claude-sonnet-5-5'
+				: 'claude-opus-5-5'
 			const search = sent.search === true
 			const agent = new Agent({
 				id: 'subscription-check',

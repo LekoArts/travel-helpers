@@ -1,5 +1,6 @@
 import type { Client } from '@libsql/client'
 import type { CredentialStore } from '@mastra/code-sdk/auth/types'
+import type { Secrets } from './secrets'
 
 /** A subscription sign-in: what the provider handed out for one account. */
 export interface Login {
@@ -18,6 +19,11 @@ function reason(error: unknown) {
 
 /** Ask for a new access token this long before the old one ends. */
 const EARLY_MS = 60 * 1000
+/** A started sign-in can be completed this long. */
+const PENDING_MS = 10 * 60 * 1000
+/** How long one server may take to swap a token before another may try. */
+const CLAIM_MS = 30 * 1000
+const POLL_MS = 500
 
 export interface SubscriptionStore extends CredentialStore {
 	/** Keep a sign-in that was just completed. It replaces the one before. */
@@ -31,13 +37,20 @@ export interface SubscriptionStore extends CredentialStore {
 }
 
 /**
- * Keeps a subscription sign-in in the project database, because a deploy's
- * disk is thrown away. Access tokens last hours: an old one is swapped for a
- * new one and the new pair is saved, since the provider stops accepting the
- * old refresh token. Made for one server: two that find the token old in the
- * same moment both spend the refresh token, and one of them loses the sign-in.
+ * Keeps a subscription sign-in in the project database, encrypted, because a
+ * deploy's disk is thrown away. Access tokens last hours: an old one is
+ * swapped for a new one and the new pair is saved, since the provider stops
+ * accepting the old refresh token. Servers that find the token old in the
+ * same moment take turns through a claim row, so only one spends the refresh
+ * token and the others use the pair it saved.
  */
-export function createSubscriptionStore(client: Client, refresh: (refreshToken: string) => Promise<Login>, now: () => number = Date.now): SubscriptionStore {
+export function createSubscriptionStore(
+	client: Client,
+	refresh: (refreshToken: string) => Promise<Login>,
+	secrets: Secrets,
+	now: () => number = Date.now,
+	pause: (ms: number) => Promise<unknown> = ms => new Promise(resolve => setTimeout(resolve, ms)),
+): SubscriptionStore {
 	let ready: Promise<unknown> | undefined
 	const prepare = () => ready ??= client.execute(
 		'CREATE TABLE IF NOT EXISTS subscription_logins (provider TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)',
@@ -56,10 +69,27 @@ export function createSubscriptionStore(client: Client, refresh: (refreshToken: 
 			sql: 'INSERT INTO subscription_logins (provider, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (provider) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at',
 			args: [
 				key,
-				JSON.stringify(value),
+				secrets.seal(value),
 				now(),
 			],
 		})
+	}
+	const open = async <T>(key: string, kept: string): Promise<T | undefined> => {
+		if (!secrets.isSealed(kept)) {
+			// Kept readable, from before sign-ins were encrypted: it goes.
+			await client.execute({
+				sql: 'DELETE FROM subscription_logins WHERE provider = ? AND value = ?',
+				args: [key, kept],
+			})
+			return undefined
+		}
+		try {
+			return secrets.open<T>(kept)
+		}
+		catch (error) {
+			console.error(`[subscription] ${key}: what is kept cannot be decrypted. Check SUBSCRIPTION_SECRET_KEY, or sign in again.`, reason(error))
+			return undefined
+		}
 	}
 	const read = async <T>(key: string): Promise<T | undefined> => {
 		await prepare()
@@ -67,11 +97,59 @@ export function createSubscriptionStore(client: Client, refresh: (refreshToken: 
 			sql: 'SELECT value FROM subscription_logins WHERE provider = ?',
 			args: [key],
 		})
-		return rows.length > 0
-			? JSON.parse(String(rows[0].value)) as T
-			: undefined
+		if (rows.length === 0)
+			return undefined
+		return open<T>(key, String(rows[0].value))
 	}
 	const lasts = (login: Login) => login.expires - EARLY_MS > now()
+	/** Only one server at a time holds the claim. One that died with it loses it after CLAIM_MS. */
+	const claim = async (provider: string) => {
+		await prepare()
+		const { rows } = await client.execute({
+			sql: 'INSERT INTO subscription_logins (provider, value, updated_at) VALUES (?, \'\', ?) ON CONFLICT (provider) DO UPDATE SET updated_at = excluded.updated_at WHERE subscription_logins.updated_at < ? RETURNING provider',
+			args: [
+				`${provider}:refreshing`,
+				now(),
+				now() - CLAIM_MS,
+			],
+		})
+		return rows.length > 0
+	}
+	const release = (provider: string) => client.execute({
+		sql: 'DELETE FROM subscription_logins WHERE provider = ?',
+		args: [`${provider}:refreshing`],
+	})
+		.catch(error => console.error(`[subscription] ${provider}: the refresh claim could not be given back. It ends by itself in ${CLAIM_MS / 1000} seconds.`, reason(error)))
+	/** The pair another server is swapping in right now, once it is saved. */
+	const awaitOther = async (provider: string, old: Login) => {
+		for (let waited = 0; waited < CLAIM_MS; waited += POLL_MS) {
+			await pause(POLL_MS)
+			const kept = await read<Login>(provider)
+			if (kept && kept.refresh !== old.refresh) {
+				known.set(provider, kept)
+				return kept
+			}
+		}
+		throw new Error('another server held the refresh claim and saved nothing')
+	}
+	const swap = async (provider: string, old: Login) => {
+		// A pair the database never got cannot be compared with what other servers see.
+		if (unsaved.has(provider))
+			return refresh(old.refresh)
+		// Without the database there is no taking turns: better one try than none.
+		if (!await claim(provider).catch(() => true))
+			return awaitOther(provider, old)
+		try {
+			// Looked at again under the claim: another server may have swapped it already.
+			const kept = await read<Login>(provider)
+			if (kept && kept.refresh !== old.refresh && lasts(kept))
+				return kept
+			return await refresh((kept ?? old).refresh)
+		}
+		finally {
+			await release(provider)
+		}
+	}
 	/** The database is asked again once the remembered token is old: another process may have swapped it. */
 	const load = async (provider: string) => {
 		const remembered = known.get(provider)
@@ -98,7 +176,7 @@ export function createSubscriptionStore(client: Client, refresh: (refreshToken: 
 	const renew = (provider: string, old: Login) => {
 		let running = refreshing.get(provider)
 		if (!running) {
-			running = refresh(old.refresh)
+			running = swap(provider, old)
 				.then(async (login) => {
 					// Someone signed in while this was under way: their sign-in stays.
 					if (known.get(provider)?.refresh !== old.refresh)
@@ -142,12 +220,12 @@ export function createSubscriptionStore(client: Client, refresh: (refreshToken: 
 			await prepare()
 			// One statement, so two completions cannot both get the secret.
 			const { rows } = await client.execute({
-				sql: 'DELETE FROM subscription_logins WHERE provider = ? RETURNING value',
+				sql: 'DELETE FROM subscription_logins WHERE provider = ? RETURNING value, updated_at',
 				args: [`${provider}:pending`],
 			})
-			return rows.length > 0
-				? (JSON.parse(String(rows[0].value)) as { verifier: string }).verifier
-				: undefined
+			if (rows.length === 0 || Number(rows[0].updated_at) < now() - PENDING_MS)
+				return undefined
+			return (await open<{ verifier: string }>(`${provider}:pending`, String(rows[0].value)))?.verifier
 		},
 	}
 }

@@ -1,9 +1,19 @@
+import type { Client } from '@libsql/client'
 import type { Login } from '../subscription'
+import { Buffer } from 'node:buffer'
 import { createClient } from '@libsql/client'
 import { describe, expect, it } from 'vitest'
+import { createSecrets } from '../secrets'
 import { createSubscriptionStore } from '../subscription'
 
 const HOUR = 60 * 60 * 1000
+const secrets = createSecrets(Buffer.alloc(32, 7).toString('base64'))
+async function row(client: Client, key: string) {
+	return (await client.execute({
+		sql: 'SELECT value FROM subscription_logins WHERE provider = ?',
+		args: [key],
+	})).rows[0]?.value
+}
 
 function setup(refresh: (token: string) => Promise<Login> = async () => {
 	throw new Error('no refresh expected')
@@ -15,11 +25,16 @@ function setup(refresh: (token: string) => Promise<Login> = async () => {
 		pass: (ms: number) => {
 			time += ms
 		},
+		/** Waiting passes the time at once, and lets what else is under way go on. */
+		pause: async (ms: number) => {
+			time += ms
+			await new Promise(resolve => setTimeout(resolve, 1))
+		},
 	}
 	return {
 		client,
 		clock,
-		store: createSubscriptionStore(client, refresh, clock.now),
+		store: createSubscriptionStore(client, refresh, secrets, clock.now, clock.pause),
 	}
 }
 
@@ -51,7 +66,7 @@ describe('subscription store', () => {
 
 		const afterRestart = createSubscriptionStore(client, async () => {
 			throw new Error('no refresh expected')
-		}, clock.now)
+		}, secrets, clock.now, clock.pause)
 
 		expect(await afterRestart.getApiKey('anthropic')).toBe('a1')
 	})
@@ -74,7 +89,7 @@ describe('subscription store', () => {
 		expect(used).toEqual(['r1'])
 		const afterRestart = createSubscriptionStore(client, async () => {
 			throw new Error('no refresh expected')
-		}, clock.now)
+		}, secrets, clock.now, clock.pause)
 		expect(await afterRestart.getApiKey('anthropic')).toBe('a2')
 	})
 
@@ -103,7 +118,7 @@ describe('subscription store, when things go wrong', () => {
 	it('uses a pair another process swapped in instead of spending the old refresh token again', async () => {
 		const { client, store, clock } = setup()
 		await store.save('anthropic', { access: 'a1', refresh: 'r1', expires: clock.now() + HOUR })
-		const other = createSubscriptionStore(client, async () => ({ access: 'a2', refresh: 'r2', expires: clock.now() + 2 * HOUR }), clock.now)
+		const other = createSubscriptionStore(client, async () => ({ access: 'a2', refresh: 'r2', expires: clock.now() + 2 * HOUR }), secrets, clock.now, clock.pause)
 		clock.pass(HOUR)
 		await other.getApiKey('anthropic')
 
@@ -147,7 +162,7 @@ describe('subscription store, when things go wrong', () => {
 		expect(used).toEqual(['r1', 'r2'])
 		const afterRestart = createSubscriptionStore(client, async () => {
 			throw new Error('no refresh expected')
-		}, clock.now)
+		}, secrets, clock.now, clock.pause)
 		expect(await afterRestart.getApiKey('anthropic')).toBe('a3')
 	})
 
@@ -166,7 +181,7 @@ describe('subscription store, when things go wrong', () => {
 		expect(await waiting).toBe('b1')
 		const afterRestart = createSubscriptionStore(client, async () => {
 			throw new Error('no refresh expected')
-		}, clock.now)
+		}, secrets, clock.now, clock.pause)
 		expect(await afterRestart.getApiKey('anthropic')).toBe('b1')
 	})
 
@@ -180,5 +195,105 @@ describe('subscription store, when things go wrong', () => {
 		])
 
 		expect(taken.filter(Boolean)).toEqual(['verifier-1'])
+	})
+
+	it('keeps the sign-in encrypted', async () => {
+		const { client, store, clock } = setup()
+		await store.save('anthropic', { access: 'access-token-1', refresh: 'refresh-token-1', expires: clock.now() + HOUR })
+		await store.savePending('anthropic', 'verifier-1')
+
+		for (const key of ['anthropic', 'anthropic:pending']) {
+			const kept = String(await row(client, key))
+			expect(kept).toMatch(/^travel:secret:v1:/)
+			expect(kept).not.toMatch(/token-1|verifier-1/)
+		}
+	})
+
+	it('gives no token with another key, and leaves the row for the right one', async () => {
+		const { client, store, clock } = setup()
+		await store.save('anthropic', { access: 'a1', refresh: 'r1', expires: clock.now() + HOUR })
+		const noRefresh = async () => {
+			throw new Error('no refresh expected')
+		}
+
+		const otherKey = createSubscriptionStore(client, noRefresh, createSecrets(Buffer.alloc(32, 8).toString('base64')), clock.now)
+		expect(await otherKey.getApiKey('anthropic')).toBeUndefined()
+		const noKey = createSubscriptionStore(client, noRefresh, createSecrets(undefined), clock.now)
+		expect(await noKey.getApiKey('anthropic')).toBeUndefined()
+		await expect(noKey.save('anthropic', { access: 'a', refresh: 'r', expires: 1 })).rejects.toThrow(/SUBSCRIPTION_SECRET_KEY/)
+
+		const rightKey = createSubscriptionStore(client, noRefresh, secrets, clock.now)
+		expect(await rightKey.getApiKey('anthropic')).toBe('a1')
+	})
+
+	it('refuses a key that is not 32 bytes', () => {
+		expect(() => createSecrets('c2hvcnQ=')).toThrow(/32 bytes/)
+	})
+
+	it('removes a sign-in kept readable and counts nobody as signed in', async () => {
+		const { client, store, clock } = setup()
+		await store.expiresAt('anthropic')
+		await client.execute({
+			sql: 'INSERT INTO subscription_logins (provider, value, updated_at) VALUES (?, ?, ?)',
+			args: [
+				'anthropic',
+				JSON.stringify({ access: 'a1', refresh: 'r1', expires: clock.now() + HOUR }),
+				clock.now(),
+			],
+		})
+
+		expect(await store.getApiKey('anthropic')).toBeUndefined()
+		expect(await row(client, 'anthropic')).toBeUndefined()
+	})
+
+	it('refuses a sign-in completed more than ten minutes after it was started', async () => {
+		const { store, clock } = setup()
+		await store.savePending('anthropic', 'verifier-1')
+		clock.pass(10 * 60 * 1000 + 1)
+
+		expect(await store.takePending('anthropic')).toBeUndefined()
+	})
+
+	it('lets only one of two servers swap an old token, and gives the other the saved pair', async () => {
+		let finish: (login: Login) => void = () => {}
+		const swaps: string[] = []
+		const { client, store: first, clock } = setup((token) => {
+			swaps.push(token)
+			return new Promise<Login>((resolve) => {
+				finish = resolve
+			})
+		})
+		const second = createSubscriptionStore(client, async (token) => {
+			swaps.push(`second:${token}`)
+			throw new Error('the second server must not swap')
+		}, secrets, clock.now, clock.pause)
+		await first.save('anthropic', { access: 'a1', refresh: 'r1', expires: clock.now() + HOUR })
+		clock.pass(HOUR)
+
+		const fromFirst = first.getApiKey('anthropic')
+		await new Promise(resolve => setTimeout(resolve, 5))
+		const fromSecond = second.getApiKey('anthropic')
+		await new Promise(resolve => setTimeout(resolve, 5))
+		finish({ access: 'a2', refresh: 'r2', expires: clock.now() + 2 * HOUR })
+
+		expect(await fromFirst).toBe('a2')
+		expect(await fromSecond).toBe('a2')
+		expect(swaps).toEqual(['r1'])
+		expect(await row(client, 'anthropic:refreshing')).toBeUndefined()
+	})
+
+	it('takes over a claim left by a server that died', async () => {
+		const { client, store, clock } = setup(async () => ({ access: 'a2', refresh: 'r2', expires: clock.now() + HOUR }))
+		await store.save('anthropic', { access: 'a1', refresh: 'r1', expires: clock.now() + HOUR })
+		await client.execute({
+			sql: 'INSERT INTO subscription_logins (provider, value, updated_at) VALUES (?, \'\', ?)',
+			args: [
+				'anthropic:refreshing',
+				clock.now(),
+			],
+		})
+		clock.pass(HOUR)
+
+		expect(await store.getApiKey('anthropic')).toBe('a2')
 	})
 })
