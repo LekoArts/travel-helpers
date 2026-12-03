@@ -38,6 +38,15 @@ function setup(refresh: (token: string) => Promise<Login> = async () => {
 	}
 }
 
+/** A write of the sign-in itself, not of the refresh claim or a pending sign-in. */
+function savesSignIn(statement: unknown) {
+	if (typeof statement !== 'object' || statement === null || !('sql' in statement) || !('args' in statement))
+		return false
+	const sql = String(statement.sql)
+	const args = statement.args as unknown[]
+	return (sql.startsWith('INSERT') && args[0] === 'anthropic') || (sql.startsWith('UPDATE') && args[2] === 'anthropic')
+}
+
 describe('subscription store', () => {
 	it('has no token before anyone signed in', async () => {
 		const { store } = setup()
@@ -129,15 +138,20 @@ describe('subscription store, when things go wrong', () => {
 		const { client, store, clock } = setup(async () => ({ access: 'a2', refresh: 'r2', expires: clock.now() + HOUR }))
 		await store.save('anthropic', { access: 'a1', refresh: 'r1', expires: clock.now() + HOUR })
 		clock.pass(HOUR)
+		let failed = 0
 		const execute = client.execute.bind(client)
 		client.execute = (async (statement: unknown) => {
-			if (typeof statement === 'object' && statement !== null && 'sql' in statement && String(statement.sql).startsWith('INSERT') && 'args' in statement && (statement.args as unknown[])[0] === 'anthropic')
+			if (savesSignIn(statement)) {
+				failed++
 				throw new Error('database is away')
+			}
 			return execute(statement as Parameters<typeof execute>[0])
 		}) as typeof client.execute
 
 		expect(await store.getApiKey('anthropic')).toBe('a2')
 		expect(await store.getApiKey('anthropic')).toBe('a2')
+		expect(failed).toBe(3)
+		expect(secrets.open<Login>(String(await row(client, 'anthropic'))).refresh).toBe('r1')
 	})
 
 	it('refreshes with the unsaved pair, not the spent one still in the database, and saves the next', async () => {
@@ -148,15 +162,19 @@ describe('subscription store, when things go wrong', () => {
 		})
 		await store.save('anthropic', { access: 'a1', refresh: 'r1', expires: clock.now() + HOUR })
 		clock.pass(HOUR)
+		let failed = 0
 		const execute = client.execute.bind(client)
 		client.execute = (async (statement: unknown) => {
-			if (typeof statement === 'object' && statement !== null && 'sql' in statement && String(statement.sql).startsWith('INSERT') && 'args' in statement && (statement.args as unknown[])[0] === 'anthropic')
+			if (savesSignIn(statement)) {
+				failed++
 				throw new Error('database is away')
+			}
 			return execute(statement as Parameters<typeof execute>[0])
 		}) as typeof client.execute
 		await store.getApiKey('anthropic')
 		client.execute = execute
 		clock.pass(HOUR)
+		expect(failed).toBe(3)
 
 		expect(await store.getApiKey('anthropic')).toBe('a3')
 		expect(used).toEqual(['r1', 'r2'])
@@ -303,14 +321,17 @@ describe('subscription store, when things go wrong', () => {
 			saved = resolve
 		})
 		let slow = false
+		let held = 0
 		const { client, clock } = setup()
 		const slowClient = new Proxy(client, {
 			get(target, key) {
 				if (key !== 'execute')
 					return Reflect.get(target, key, target)
 				return async (statement: Extract<InStatement, object>) => {
-					if (slow && statement.sql.startsWith('INSERT') && (statement.args as unknown[])[0] === 'anthropic')
+					if (slow && savesSignIn(statement)) {
+						held++
 						await saving
+					}
 					return target.execute(statement)
 				}
 			},
@@ -331,6 +352,7 @@ describe('subscription store, when things go wrong', () => {
 		const fromSecond = second.getApiKey('anthropic')
 		await new Promise(resolve => setTimeout(resolve, 5))
 		expect(swaps).toEqual(['first:r1'])
+		expect(held).toBe(1)
 		saved()
 
 		expect(await fromFirst).toBe('a2')
@@ -388,5 +410,66 @@ describe('subscription store, when things go wrong', () => {
 		expect(await waiting).toBe('b1')
 		expect(await second.getApiKey('anthropic')).toBe('b1')
 		expect(secrets.open<Login>(String(await row(client, 'anthropic'))).refresh).toBe('rb1')
+	})
+
+	it('keeps a sign-in made on another server over a refreshed pair it could not save before', async () => {
+		const { client, store: first, clock } = setup(async token => ({ access: `after-${token}`, refresh: `after-${token}`, expires: clock.now() + HOUR }))
+		const second = createSubscriptionStore(client, async () => {
+			throw new Error('no refresh expected')
+		}, secrets, clock.now, clock.pause)
+		await first.save('anthropic', { access: 'a1', refresh: 'r1', expires: clock.now() + HOUR })
+		clock.pass(HOUR)
+		const execute = client.execute.bind(client)
+		client.execute = (async (statement: unknown) => {
+			if (savesSignIn(statement))
+				throw new Error('database is away')
+			return execute(statement as Parameters<typeof execute>[0])
+		}) as typeof client.execute
+		expect(await first.getApiKey('anthropic')).toBe('after-r1')
+		client.execute = execute
+		await second.save('anthropic', { access: 'b1', refresh: 'rb1', expires: clock.now() + 3 * HOUR })
+		clock.pass(HOUR)
+
+		expect(await first.getApiKey('anthropic')).toBe('b1')
+		expect(secrets.open<Login>(String(await row(client, 'anthropic'))).refresh).toBe('rb1')
+	})
+
+	it('knows its own pair again when the save went through and only the answer got lost', async () => {
+		const used: string[] = []
+		const { client, store, clock } = setup(async (token) => {
+			used.push(token)
+			return { access: `a${used.length + 1}`, refresh: `r${used.length + 1}`, expires: clock.now() + HOUR }
+		})
+		await store.save('anthropic', { access: 'a1', refresh: 'r1', expires: clock.now() + HOUR })
+		clock.pass(HOUR)
+		const execute = client.execute.bind(client)
+		let lost = 0
+		client.execute = (async (statement: unknown) => {
+			const result = await execute(statement as Parameters<typeof execute>[0])
+			if (savesSignIn(statement) && lost++ === 0)
+				throw new Error('connection dropped')
+			return result
+		}) as typeof client.execute
+
+		expect(await store.getApiKey('anthropic')).toBe('a2')
+		expect(lost).toBe(2)
+		expect(secrets.open<Login>(String(await row(client, 'anthropic'))).refresh).toBe('r2')
+		clock.pass(HOUR)
+		expect(await store.getApiKey('anthropic')).toBe('a3')
+		expect(used).toEqual(['r1', 'r2'])
+		expect(secrets.open<Login>(String(await row(client, 'anthropic'))).refresh).toBe('r3')
+	})
+
+	it('puts a refreshed pair back when the row is gone', async () => {
+		const { client, store, clock } = setup(async () => ({ access: 'a2', refresh: 'r2', expires: clock.now() + HOUR }))
+		await store.save('anthropic', { access: 'a1', refresh: 'r1', expires: clock.now() + HOUR })
+		clock.pass(HOUR)
+		await client.execute({
+			sql: 'DELETE FROM subscription_logins WHERE provider = ?',
+			args: ['anthropic'],
+		})
+
+		expect(await store.getApiKey('anthropic')).toBe('a2')
+		expect(secrets.open<Login>(String(await row(client, 'anthropic'))).refresh).toBe('r2')
 	})
 })

@@ -60,8 +60,11 @@ export function createSubscriptionStore(
 		throw error
 	})
 	const known = new Map<string, Login>()
-	/** Providers whose remembered pair is not in the database. */
-	const unsaved = new Set<string>()
+	/**
+	 * Providers whose remembered pair is not in the database, with what the database held instead
+	 * when the save failed: null for no row, undefined when that is not known.
+	 */
+	const unsaved = new Map<string, string | null | undefined>()
 	const refreshing = new Map<string, Promise<Login | undefined>>()
 
 	const write = async (key: string, value: unknown) => {
@@ -108,8 +111,19 @@ export function createSubscriptionStore(
 			? undefined
 			: open<T>(key, sealed)
 	}
-	/** Writes only over the value it was given: false when the row holds something else by now. */
-	const writeOver = async (key: string, value: unknown, basis: string) => {
+	/** Writes only over the value it was given, or only into an empty place for null: false when the row holds something else by now. */
+	const writeOver = async (key: string, value: unknown, basis: string | null) => {
+		if (basis === null) {
+			const { rowsAffected } = await client.execute({
+				sql: 'INSERT INTO subscription_logins (provider, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (provider) DO NOTHING',
+				args: [
+					key,
+					secrets.seal(value),
+					now(),
+				],
+			})
+			return rowsAffected > 0
+		}
 		const { rowsAffected } = await client.execute({
 			sql: 'UPDATE subscription_logins SET value = ?, updated_at = ? WHERE provider = ? AND value = ?',
 			args: [
@@ -123,7 +137,9 @@ export function createSubscriptionStore(
 	}
 	const lasts = (login: Login) => login.expires - EARLY_MS > now()
 	/**
-	 * Only one server at a time holds the claim, from before it reads the pair until after it saved the new one.
+	 * Only one server at a time holds the claim, from before it reads the pair until after it saved the new one,
+	 * or gave up saving it: then the pair lives in this server's memory only, and another server that
+	 * refreshes meanwhile spends a token that is already spent and has to be signed in again.
 	 * One that died with it loses it after CLAIM_MS. One that is merely slower than that can still
 	 * collide with its successor: the refresh call gives up after 15 seconds, a stuck database does not.
 	 */
@@ -162,7 +178,7 @@ export function createSubscriptionStore(
 	const save = async (provider: string, login: Login) => {
 		const kept = { access: login.access, refresh: login.refresh, expires: login.expires }
 		known.set(provider, kept)
-		unsaved.add(provider)
+		unsaved.set(provider, undefined)
 		await write(provider, kept)
 		if (known.get(provider) === kept)
 			unsaved.delete(provider)
@@ -170,53 +186,68 @@ export function createSubscriptionStore(
 	/** Someone signed in while a swap was under way: their sign-in stays, whatever the swap brought. */
 	const overtaken = (provider: string, old: Login) => known.get(provider)?.refresh !== old.refresh
 	/**
-	 * Keeps a swapped-in pair. `basis` is what the database held when the swap began: the pair is
-	 * written only over that, so a sign-in completed meanwhile, here or on another server, stays.
+	 * Keeps a swapped-in pair. `basis` is what the database held when the swap began (null: no row,
+	 * undefined: not known, so nothing is written). The pair is written only over that, so a sign-in
+	 * completed meanwhile, here or on another server, stays. `spent` is the refresh token the swap used up.
 	 */
-	const keep = async (provider: string, old: Login, login: Login, basis?: string) => {
+	const keep = async (provider: string, old: Login, spent: string, login: Login, basis: string | null | undefined) => {
 		const kept = { access: login.access, refresh: login.refresh, expires: login.expires }
-		for (let tries = 1; ; tries++) {
-			try {
-				if (basis !== undefined && !await writeOver(provider, kept, basis)) {
-					const theirs = await read<Login>(provider)
-					if (theirs && !overtaken(provider, old))
-						known.set(provider, theirs)
-					return known.get(provider)
-				}
-				if (basis === undefined)
-					await write(provider, kept)
-				if (!overtaken(provider, old)) {
-					known.set(provider, kept)
-					unsaved.delete(provider)
-				}
+		const remember = (pair: Login, missing?: { over: string | null | undefined }) => {
+			// A sign-in made here meanwhile stays, and so does what it noted about being saved.
+			if (overtaken(provider, old))
 				return known.get(provider)
+			known.set(provider, pair)
+			if (missing)
+				unsaved.set(provider, missing.over)
+			else
+				unsaved.delete(provider)
+			return pair
+		}
+		let over = basis
+		let failure: unknown = new Error('what the database holds could not be read')
+		for (let tries = 1; over !== undefined && tries <= 3; tries++) {
+			try {
+				if (await writeOver(provider, kept, over))
+					return remember(kept)
+				const sealed = await readSealed(provider)
+				const theirs = sealed === undefined
+					? undefined
+					: await open<Login>(provider, sealed)
+				// Someone else's pair, or this one from a write whose answer got lost.
+				if (theirs && theirs.refresh !== spent)
+					return remember(theirs)
+				// Gone, unreadable, or the spent pair itself: nothing there to protect.
+				over = theirs
+					? sealed as string
+					: await readSealed(provider) ?? null
+				failure = new Error('what the database holds kept changing')
 			}
 			catch (error) {
-				if (tries < 3) {
+				failure = error
+				if (tries < 3)
 					await pause(POLL_MS)
-					continue
-				}
-				// The old refresh token is spent, so the new pair is used even though it could not be kept.
-				console.error(`[subscription] ${provider}: the refreshed sign-in could not be saved. It is tried again at the next refresh, and lost if the server restarts first. Another server would have to be signed in again.`, reason(error))
-				if (!overtaken(provider, old)) {
-					known.set(provider, kept)
-					unsaved.add(provider)
-				}
-				return known.get(provider)
 			}
 		}
+		// The old refresh token is spent, so the new pair is used even though it could not be kept.
+		console.error(`[subscription] ${provider}: the refreshed sign-in could not be saved. It is tried again at the next refresh, and lost if the server restarts first. Another server would have to be signed in again.`, reason(failure))
+		return remember(kept, { over })
 	}
 	const swap = async (provider: string, old: Login) => {
 		// A pair the database never got cannot be compared with what other servers see.
-		if (unsaved.has(provider))
-			return keep(provider, old, await refresh(old.refresh))
+		if (unsaved.has(provider)) {
+			const noted = unsaved.get(provider)
+			const basis = noted !== undefined
+				? noted
+				: await readSealed(provider).then(sealed => sealed ?? null, () => undefined)
+			return keep(provider, old, old.refresh, await refresh(old.refresh), basis)
+		}
 		const owner = randomUUID()
 		for (let waited = 0; ; waited += POLL_MS) {
 			// A claim that cannot be asked for is a claim not held: no swap.
 			if (await claim(provider, owner)) {
 				try {
 					// Looked at under the claim: another server may have swapped and saved already.
-					const basis = await readSealed(provider)
+					let basis = await readSealed(provider)
 					const kept = basis === undefined
 						? undefined
 						: await open<Login>(provider, basis)
@@ -225,7 +256,11 @@ export function createSubscriptionStore(
 							known.set(provider, kept)
 						return known.get(provider)
 					}
-					return await keep(provider, old, await refresh((kept ?? old).refresh), kept && basis)
+					// A row that could not be opened may have been removed by the look at it.
+					if (basis !== undefined && !kept)
+						basis = await readSealed(provider)
+					const spent = (kept ?? old).refresh
+					return await keep(provider, old, spent, await refresh(spent), basis ?? null)
 				}
 				finally {
 					await release(provider, owner)
