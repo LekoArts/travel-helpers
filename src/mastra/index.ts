@@ -8,6 +8,7 @@ import { MastraPlatformExporter, MastraStorageExporter, Observability, Sensitive
 import { databaseConfig } from '../lib/db'
 import { concierge } from './agents/concierge'
 import { forumChannelIds, handlers, resolveResourceId, rosterSize } from './channels'
+import { knowledge } from './knowledge'
 
 // Discord runs through the project's Connect connection on Mastra platform, which
 // holds the bot token. The platform sets both variables on a deploy; without them
@@ -64,4 +65,7 @@ export const mastra = new Mastra({
 	}),
 })
 
-mastra.getLogger().info('Travel roster loaded', rosterSize)
+mastra.getLogger().info('Travel fleet started', {
+	...rosterSize,
+	knowledge: Boolean(knowledge),
+})
