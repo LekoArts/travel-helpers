@@ -28,7 +28,12 @@ export const mastra = new Mastra({
 		...databaseConfig,
 	}),
 	...(connected && { channels: await channels({
-		providers: ['discord'],
+		// Travelers see the answer, not the tool calls behind it.
+		providers: {
+			discord: {
+				providerOptions: { toolDisplay: 'hidden' },
+			},
+		},
 	}) }),
 	logger: new PinoLogger({ name: 'travel-helpers', level: 'info' }),
 	observability: new Observability({
