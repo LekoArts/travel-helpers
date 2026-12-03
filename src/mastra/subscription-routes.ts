@@ -82,10 +82,11 @@ export const subscriptionRoutes = [
 				})
 			}
 			catch (error) {
+				// Not a 502: the platform's proxy swaps the body of one for its own error page.
 				return c.json({
 					status: 'error',
 					errorMessage: failed(error),
-				}, 502)
+				})
 			}
 		},
 	}),
