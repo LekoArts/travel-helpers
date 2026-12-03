@@ -1,4 +1,5 @@
 import process from 'node:process'
+import { MastraAuthStudio } from '@mastra/auth-studio'
 import { channels } from '@mastra/connect'
 import { Mastra } from '@mastra/core/mastra'
 import { LibSQLStore } from '@mastra/libsql'
@@ -14,6 +15,14 @@ const connected = Boolean(process.env.MASTRA_PROJECT_ID && process.env.MASTRA_PL
 
 export const mastra = new Mastra({
 	agents: { concierge },
+	// Studio and every API route need a member of this Mastra organization: a Studio
+	// sign-in or `Authorization: Bearer <token>` from `mastra auth tokens create`.
+	// Discord verifies its own requests and does not go through this.
+	server: {
+		auth: new MastraAuthStudio({
+			organizationId: process.env.MASTRA_ORGANIZATION_ID ?? 'org_01KN4T0WDXV3S5F3BCFD37Z41E',
+		}),
+	},
 	storage: new LibSQLStore({
 		id: 'mastra-storage',
 		...databaseConfig,

@@ -11,6 +11,9 @@ importers:
       '@libsql/client':
         specifier: ^0.18.0
         version: 0.18.0
+      '@mastra/auth-studio':
+        specifier: ^1.5.0
+        version: 1.5.0
       '@mastra/connect':
         specifier: ^1.6.0
         version: 1.6.0(@mastra/core@1.87.0(@opentelemetry/api@1.10.0)(express@5.3.0)(zod@4.6.7))(zod@4.6.7)
@@ -796,6 +799,10 @@ packages:
   '@lukeed/uuid@2.0.1':
     resolution: {integrity: sha512-qC72D4+CDdjGqJvkFMMEAtancHUQ7/d/tAiHf64z8MopFDmcrtbcJuerDtFceuAfQJ2pDSfCKCtbqoGBNnwg0w==}
     engines: {node: '>=8'}
+
+  '@mastra/auth-studio@1.5.0':
+    resolution: {integrity: sha512-2RsatI+J7OVkmrTbwUIuHWhgUCSAb0VzK1mc8Fo0ABu7KvfslRSQ0nrFgrRAdckvYK//i0NM4VrHRkkBoH+uyw==}
+    engines: {node: '>=22.13.0'}
 
   '@mastra/connect@1.6.0':
     resolution: {integrity: sha512-WlolphGUuy4lqprej0I1LWMH3OfJVmmUjh5XqADLKuRatQrCYIfwDFDRp9MLMYLfnz7JkaUfpPHGWOnfqdqejg==}
@@ -4878,6 +4885,8 @@ snapshots:
   '@lukeed/uuid@2.0.1':
     dependencies:
       '@lukeed/csprng': 1.1.0
+
+  '@mastra/auth-studio@1.5.0': {}
 
   '@mastra/connect@1.6.0(@mastra/core@1.87.0(@opentelemetry/api@1.10.0)(express@5.3.0)(zod@4.6.7))(zod@4.6.7)':
     dependencies:
