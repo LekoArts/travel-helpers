@@ -15,7 +15,7 @@ export const subscriptions = createSubscriptionStore(database, refreshAnthropicT
 const GATEWAY_MODEL = 'mastra/openai/gpt-6.1-sol'
 const DEFAULT_MODEL = 'claude-subscription/claude-opus-5-5'
 const SUBSCRIPTION = 'claude-subscription/'
-/** How hard Claude thinks before it answers. Without a level the model picks its own, which is slower. */
+/** How hard Claude thinks before it answers. Without a level the model picks its own. The Gateway model is not told one. */
 const THINKING = 'medium'
 
 /** A Claude model paid for by the Claude Pro/Max subscription that signed in to this deployment. */

@@ -58,7 +58,7 @@ export const mastra = new Mastra({
 				providerOptions: {
 					toolDisplay: 'hidden',
 					// Text shows up while it is written, not only once a step is done.
-					streaming: true,
+					streaming: { updateIntervalMs: 1000 },
 					handlers,
 					resolveResourceId,
 					// Do not read earlier messages of a thread into a run: they were
