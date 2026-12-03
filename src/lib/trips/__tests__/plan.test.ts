@@ -1,7 +1,7 @@
 import type { TravelTimes } from '../../travel/routes'
 import type { Leg, Plan, PlanLimits, Stop } from '../plan'
 import { describe, expect, it, vi } from 'vitest'
-import { checkPlan, measureAndCheck, measurePlan, planSchema, planText, repairRequest } from '../plan'
+import { checkPlan, measureAndCheck, measurePlan, planRequest, planSchema, planText, repairRequest } from '../plan'
 
 function stop(name: string, start: string, end: string, extra: Partial<Stop> = {}): Stop {
 	return {
@@ -403,7 +403,7 @@ describe('sending a plan back', () => {
 			'2027-05-01',
 			stop('A', '09:00', '10:00'),
 		])
-		const text = repairRequest(day, [
+		const text = repairRequest('Two days in Lisbon.', day, [
 			{ severity: 'error', date: '2027-05-01', message: 'Too far.' },
 			{ severity: 'warning', message: 'No position.' },
 		])
@@ -411,5 +411,26 @@ describe('sending a plan back', () => {
 		expect(text).toContain('- 2027-05-01: Too far.')
 		expect(text).not.toContain('No position.')
 		expect(text).toContain(JSON.stringify(day))
+		expect(text).toContain('Two days in Lisbon.')
+	})
+
+	it('tells the planner the dates, the walking limit and what is booked', () => {
+		const booked = {
+			date: '2027-05-01',
+			name: 'Dinner',
+			start: '19:00',
+			end: '21:00',
+		}
+		const text = planRequest('Two days in Lisbon.', {
+			startDate: '2027-05-01',
+			endDate: '2027-05-02',
+			maxWalkKmPerDay: 8,
+			fixed: [booked],
+		})
+
+		expect(text).toContain('from 2027-05-01 to 2027-05-02')
+		expect(text).toContain('At most 8 km')
+		expect(text).toContain(JSON.stringify(booked))
+		expect(planRequest('A day.', { startDate: '2027-05-01', endDate: '2027-05-01', fixed: [] })).toContain('nothing')
 	})
 })

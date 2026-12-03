@@ -89,10 +89,19 @@ export async function measureAndCheck(plan: Plan, limits: PlanLimits, measure: P
 	return checkPlan(plan, limits, await measurePlan(plan, measure))
 }
 
-/** What to tell the planner so it mends a plan: the plan as it stands and each thing wrong with it. */
-export function repairRequest(plan: Plan, issues: Issue[]): string {
+/** What the planner is asked: the request and what the plan has to hold to. */
+export function planRequest(request: string, limits: PlanLimits): string {
+	return `${request}\n\nThe trip runs from ${limits.startDate} to ${limits.endDate}.${limits.maxWalkKmPerDay
+		? ` At most ${limits.maxWalkKmPerDay} km of walking between stops in one day.`
+		: ''}\nAlready booked, to keep exactly and mark as fixed: ${limits.fixed.length > 0
+		? JSON.stringify(limits.fixed)
+		: 'nothing'}.`
+}
+
+/** What to tell the planner so it mends a plan: what was asked, the plan as it stands and each thing wrong with it. */
+export function repairRequest(asked: string, plan: Plan, issues: Issue[]): string {
 	const errors = issues.filter(issue => issue.severity === 'error')
-	return `Your plan cannot work as written. Code measured the ways between the stops and checked the times. Give the whole plan again with these fixed, and change nothing else:\n${errors.map(issue => `- ${issue.date
+	return `${asked}\n\nYou wrote the plan below for this. It cannot work as written. Code measured the ways between the stops and checked the times. Give the whole plan again with these fixed, and change nothing else:\n${errors.map(issue => `- ${issue.date
 		? `${issue.date}: `
 		: ''}${issue.message}`).join('\n')}\n\nThe plan as it stands:\n${JSON.stringify(plan)}`
 }

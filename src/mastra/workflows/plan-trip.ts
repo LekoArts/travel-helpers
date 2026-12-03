@@ -5,7 +5,7 @@ import { createStep, createWorkflow } from '@mastra/core/workflows'
 import { z } from 'zod'
 import { travelTimes } from '../../lib/travel/routes'
 import { memoryOwner } from '../../lib/trips/access'
-import { issueSchema, limitsSchema, measureAndCheck, planSchema, repairRequest } from '../../lib/trips/plan'
+import { issueSchema, limitsSchema, measureAndCheck, planRequest, planSchema, repairRequest } from '../../lib/trips/plan'
 import { currentTraveler } from '../traveler'
 
 export const PLAN_WORKFLOW = 'plan-trip'
@@ -24,15 +24,22 @@ export const plannedSchema = checkedSchema.extend({
 	repaired: z.boolean(),
 })
 
+/** What a step hands the planner: who the run is for, and when it has been called off. */
+interface Run { mastra: Mastra, requestContext: RequestContext, runId: string, abortSignal: AbortSignal }
+
 /** The itinerary agent writes a plan, for the traveler the run was started for. */
-async function write(mastra: Mastra, requestContext: RequestContext, ask: string): Promise<Plan> {
+async function write({ mastra, requestContext, runId, abortSignal }: Run, ask: string): Promise<Plan> {
 	const traveler = currentTraveler(requestContext)
 	if (!traveler)
 		throw new Error('A plan is written for a traveler')
-	const owner = memoryOwner(traveler)
 	const run = await mastra.getAgent('itinerary').generate(ask, {
 		requestContext,
-		memory: { resource: owner, thread: `itinerary:${owner}` },
+		// One thread per run: two plans written at once do not read each other's drafts.
+		memory: {
+			resource: memoryOwner(traveler),
+			thread: `itinerary:${runId}`,
+		},
+		abortSignal,
 		maxSteps: 30,
 		structuredOutput: { schema: planSchema },
 	})
@@ -45,12 +52,13 @@ const draft = createStep({
 	id: 'draft',
 	inputSchema,
 	outputSchema: draftSchema,
-	execute: async ({ inputData: { request, limits }, mastra, requestContext }) => ({
-		plan: await write(mastra, requestContext, `${request}\n\nThe trip runs from ${limits.startDate} to ${limits.endDate}.${limits.maxWalkKmPerDay
-			? ` At most ${limits.maxWalkKmPerDay} km of walking between stops in one day.`
-			: ''}\nAlready booked, to keep exactly and mark as fixed: ${limits.fixed.length > 0
-			? JSON.stringify(limits.fixed)
-			: 'nothing'}.`),
+	execute: async ({ inputData: { request, limits }, mastra, requestContext, runId, abortSignal }) => ({
+		plan: await write({
+			mastra,
+			requestContext,
+			runId,
+			abortSignal,
+		}, planRequest(request, limits)),
 	}),
 })
 
@@ -69,18 +77,28 @@ const repair = createStep({
 	id: 'repair',
 	inputSchema: checkedSchema,
 	outputSchema: plannedSchema,
-	execute: async ({ inputData: { plan, issues }, getInitData, mastra, requestContext }) => {
+	execute: async ({ inputData: { plan, issues }, getInitData, mastra, requestContext, runId, abortSignal }) => {
 		if (!issues.some(issue => issue.severity === 'error'))
 			return { plan, issues, repaired: false }
+		const { request, limits } = getInitData<z.infer<typeof inputSchema>>()
 		try {
-			const mended = await write(mastra, requestContext, repairRequest(plan, issues))
+			// The request is given again: the mending does not lean on what the thread remembers.
+			const mended = await write({
+				mastra,
+				requestContext,
+				runId,
+				abortSignal,
+			}, repairRequest(planRequest(request, limits), plan, issues))
 			return {
 				plan: mended,
-				issues: await measureAndCheck(mended, getInitData<z.infer<typeof inputSchema>>().limits, travelTimes),
+				issues: await measureAndCheck(mended, limits, travelTimes),
 				repaired: true,
 			}
 		}
 		catch (error) {
+			// A run that was called off is not a plan to keep.
+			if (abortSignal.aborted)
+				throw error
 			mastra.getLogger().warn('A plan could not be mended and is kept with its problems', { error })
 			return { plan, issues, repaired: false }
 		}

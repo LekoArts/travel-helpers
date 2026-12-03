@@ -112,6 +112,17 @@ function datesBetween(startDate: string, endDate: string): string[] {
 	return dates
 }
 
+/** Whether every day of an answer can be read. One that cannot must not replace a stored answer. */
+function usable(daily: OpenMeteoDaily): boolean {
+	try {
+		const days = toForecastDays(daily, '0000-01-01', '9999-12-31')
+		return days.length > 0 && days.every(day => Number.isFinite(day.highC) && Number.isFinite(day.lowC) && typeof day.sunrise === 'string' && typeof day.sunset === 'string')
+	}
+	catch {
+		return false
+	}
+}
+
 /**
  * The weather forecast for the asked days. A forecast only reaches
  * {@link FORECAST_DAYS} days ahead: for dates past that it says so, and
@@ -144,8 +155,8 @@ export async function getForecast(point: Point, startDate: string, endDate: stri
 			throw new Error(`Open-Meteo request failed (${res.status})`)
 		const body = await res.json() as { daily?: OpenMeteoDaily }
 		// Checked before it replaces a stored answer.
-		if (!Array.isArray(body.daily?.time) || !Array.isArray(body.daily.sunrise) || !Array.isArray(body.daily.weather_code))
-			throw new TypeError('Open-Meteo gave no forecast')
+		if (!body.daily || !usable(body.daily))
+			throw new Error('Open-Meteo gave no usable forecast')
 		return {
 			daily: body.daily,
 			retrievedAt: new Date().toISOString(),

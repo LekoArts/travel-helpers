@@ -82,7 +82,10 @@ export function createLookupCache(client: Client, limits: Record<string, number>
 					new Date(now() - 7 * DAY_MS).toISOString().slice(0, 10),
 				],
 			},
-		], 'write').catch(() => {})
+		], 'write').catch(() => {
+			// Tried again on the next lookup.
+			tidiedAt = 0
+		})
 	}
 
 	return {
@@ -104,10 +107,10 @@ export function createLookupCache(client: Client, limits: Record<string, number>
 			}
 			let fresh: T
 			try {
-				// `fetch` throws a TypeError when the connection fails, which often works
-				// the second time. The second try is a request too, and is counted.
+				// `fetch` throws this when the connection fails, which often works the
+				// second time. The second try is a request too, and is counted.
 				fresh = await load().catch(async (error: unknown) => {
-					if (error instanceof TypeError && await spend(provider))
+					if (error instanceof TypeError && error.message === 'fetch failed' && await spend(provider))
 						return load()
 					throw error
 				})

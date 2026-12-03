@@ -1,6 +1,6 @@
 import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
-import { getExchangeRateToEuro } from '../../lib/travel/apis'
+import { getEuroRates } from '../../lib/travel/apis'
 import { addUp, costSchema } from '../../lib/trips/costs'
 
 export const addUpCostsTool = createTool({
@@ -20,7 +20,16 @@ export const addUpCostsTool = createTool({
 					...costs.map(cost => cost.currency),
 				].map(code => code.toUpperCase())),
 			].filter(code => code !== 'EUR')
-			const unitsPerEuro = Object.fromEntries(await Promise.all(codes.map(async code => [code, await getExchangeRateToEuro(code)] as const)))
+			// One set of rates for the whole sum. A currency without a rate is left out, and the sum says so.
+			const { date, eur } = await getEuroRates()
+			const unitsPerEuro = Object.fromEntries(codes.flatMap((code) => {
+				const rate = eur[code.toLowerCase()]
+				return rate
+					? [
+							[code, rate] as const,
+						]
+					: []
+			}))
 			return {
 				status: 'success' as const,
 				result: {
@@ -31,7 +40,8 @@ export const addUpCostsTool = createTool({
 						unitsPerEuro,
 					}),
 					unitsPerEuro,
-					ratesFrom: new Date().toISOString().slice(0, 10),
+					ratesFrom: date,
+					rounding: 'Each sum is rounded to cents by itself, so the parts can differ from the total by a cent.',
 				},
 			}
 		}

@@ -18,7 +18,7 @@ export const planTripTool = createTool({
 		limits: limitsSchema,
 	}),
 	background: { enabled: true, timeoutMs: 900_000 },
-	execute: async ({ request, limits }, { mastra, requestContext }) => {
+	execute: async ({ request, limits }, { mastra, requestContext, abortSignal }) => {
 		const asker = requestContext && currentTraveler(requestContext)
 		if (!asker || !mastra)
 			return { status: 'error' as const, errorMessage: 'Planning only works in a conversation with a traveler.' }
@@ -33,6 +33,11 @@ export const planTripTool = createTool({
 			const plannerContext = new RequestContext()
 			setTraveler(plannerContext, traveler)
 			const run = await mastra.getWorkflow(PLAN_WORKFLOW).createRun()
+			// A job that timed out or was called off stops its planner too.
+			const callOff = (): void => void run.cancel().catch(() => {})
+			if (abortSignal?.aborted)
+				callOff()
+			abortSignal?.addEventListener('abort', callOff, { once: true })
 			const done = await run.start({
 				inputData: { request, limits },
 				requestContext: plannerContext,

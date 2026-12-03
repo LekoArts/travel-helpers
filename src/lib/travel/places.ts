@@ -128,7 +128,7 @@ export function toPlace(properties: GeoapifyProperties, retrievedAt: string): Pl
 	}
 }
 
-async function geoapify<T>(path: string, params: Record<string, string>): Promise<T> {
+async function geoapify<T>(path: string, params: Record<string, string>, usable: (body: unknown) => boolean): Promise<T> {
 	const apiKey = process.env.GEOAPIFY_API_KEY
 	if (!apiKey)
 		throw new Error('GEOAPIFY_API_KEY is not set')
@@ -144,10 +144,10 @@ async function geoapify<T>(path: string, params: Record<string, string>): Promis
 		})
 		if (!res.ok)
 			throw new Error(`Geoapify request failed (${res.status})`)
-		const body = await res.json() as { results?: unknown, features?: unknown }
+		const body = await res.json() as object
 		// Checked before it replaces a stored answer.
-		if (!Array.isArray(body.results) && !Array.isArray(body.features))
-			throw new TypeError('Geoapify gave no results')
+		if (!usable(body))
+			throw new Error('Geoapify gave an answer that cannot be read')
 		return {
 			...body,
 			retrievedAt: new Date().toISOString(),
@@ -162,7 +162,7 @@ export async function findLocation(text: string): Promise<FoundLocation | undefi
 		limit: '1',
 		format: 'json',
 		lang: 'en',
-	})
+	}, body => Array.isArray((body as { results?: unknown }).results))
 	const found = results?.[0]
 	if (!found || typeof found.lat !== 'number' || typeof found.lon !== 'number')
 		return undefined
@@ -196,6 +196,9 @@ export async function findPlaces({ around, kinds, radiusM, limit }: PlaceSearch)
 		bias: `proximity:${point}`,
 		limit: String(Math.min(Math.max(Math.round(limit), 1), 40)),
 		lang: 'en',
+	}, (body) => {
+		const { features } = body as { features?: unknown }
+		return Array.isArray(features) && features.every(feature => typeof feature?.properties === 'object' && feature.properties !== null)
 	})
 	return (features ?? []).flatMap(feature => toPlace(feature.properties, retrievedAt) ?? [])
 }
