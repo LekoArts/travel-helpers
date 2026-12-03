@@ -4,6 +4,7 @@ import { Mastra } from '@mastra/core/mastra'
 import { LibSQLStore } from '@mastra/libsql'
 import { PinoLogger } from '@mastra/loggers'
 import { MastraPlatformExporter, MastraStorageExporter, Observability, SensitiveDataFilter } from '@mastra/observability'
+import { databaseConfig } from '../lib/db'
 import { concierge } from './agents/concierge'
 
 // Discord runs through the project's Connect connection on Mastra platform, which
@@ -15,8 +16,7 @@ export const mastra = new Mastra({
 	agents: { concierge },
 	storage: new LibSQLStore({
 		id: 'mastra-storage',
-		url: process.env.TURSO_DATABASE_URL || 'file:./mastra.db',
-		authToken: process.env.TURSO_AUTH_TOKEN || undefined,
+		...databaseConfig,
 	}),
 	...(connected && { channels: await channels({
 		providers: ['discord'],

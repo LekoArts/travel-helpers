@@ -8,6 +8,7 @@ The full design is in [`docs/architecture/agent-fleet.html`](docs/architecture/a
 
 The project was restarted from scratch on the current Mastra packages. So far it has one agent, the concierge, with these tools:
 
+- country basics (capital, currency, languages, time zones), cached for 30 days
 - exchange rate to the euro
 - German Foreign Office travel advice
 - public holidays (worldwide, and per German state)
@@ -21,7 +22,7 @@ The other agents, the people and trip tables, schedules and Knowledge are design
 
 ```bash
 pnpm install
-cp .env.example .env   # set OPENAI_API_KEY
+cp .env.example .env   # set MASTRA_GATEWAY_API_KEY
 pnpm dev               # Studio on http://localhost:4111
 ```
 

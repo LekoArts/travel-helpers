@@ -19,6 +19,7 @@
 		"lint:fix": "eslint --fix"
 	},
 	"dependencies": {
+		"@libsql/client": "^0.18.0",
 		"@mastra/connect": "^1.6.0",
 		"@mastra/core": "^1.87.0",
 		"@mastra/libsql": "^1.33.0",
