@@ -1,4 +1,5 @@
 import process from 'node:process'
+import { z } from 'zod'
 import { DAY_MS, lookups } from '../cache'
 
 /** A point on the map. */
@@ -70,24 +71,40 @@ const SOURCE = 'OpenStreetMap via Geoapify'
 /** Streets and shops change slowly, and each search costs credits. */
 const MAX_AGE_MS = 30 * DAY_MS
 
-interface GeoapifyProperties {
-	place_id?: string
-	name?: string
-	name_international?: { en?: string }
-	formatted?: string
-	address_line2?: string
-	country_code?: string
-	lat?: number
-	lon?: number
-	distance?: number
-	categories?: string[]
-	website?: string
-	opening_hours?: string
-	disused?: boolean
-	timezone?: { name?: string }
-	facilities?: { wheelchair?: boolean }
-	catering?: { diet?: Record<string, boolean> }
-}
+/** What is read from a Geoapify answer. Checked before an answer is stored. */
+const propertiesSchema = z.object({
+	place_id: z.string().optional(),
+	name: z.string().optional(),
+	name_international: z.object({
+		en: z.string().optional(),
+	}).optional(),
+	formatted: z.string().optional(),
+	address_line2: z.string().optional(),
+	country_code: z.string().optional(),
+	lat: z.number().optional(),
+	lon: z.number().optional(),
+	distance: z.number().optional(),
+	categories: z.array(z.string()).optional(),
+	website: z.string().optional(),
+	opening_hours: z.string().optional(),
+	disused: z.boolean().optional(),
+	timezone: z.object({
+		name: z.string().optional(),
+	}).optional(),
+	facilities: z.object({
+		wheelchair: z.boolean().optional(),
+	}).optional(),
+	catering: z.object({
+		diet: z.record(z.string(), z.boolean()).optional(),
+	}).optional(),
+})
+type GeoapifyProperties = z.infer<typeof propertiesSchema>
+export const locationsSchema = z.object({
+	results: z.array(propertiesSchema),
+})
+export const placesSchema = z.object({
+	features: z.array(z.object({ properties: propertiesSchema })),
+})
 
 function wheelchairOf(properties: GeoapifyProperties): Place['wheelchair'] {
 	const categories = properties.categories ?? []
@@ -128,7 +145,7 @@ export function toPlace(properties: GeoapifyProperties, retrievedAt: string): Pl
 	}
 }
 
-async function geoapify<T>(path: string, params: Record<string, string>, usable: (body: unknown) => boolean): Promise<T> {
+async function geoapify<T>(path: string, params: Record<string, string>, schema: z.ZodType<T>): Promise<T & { retrievedAt: string }> {
 	const apiKey = process.env.GEOAPIFY_API_KEY
 	if (!apiKey)
 		throw new Error('GEOAPIFY_API_KEY is not set')
@@ -144,26 +161,26 @@ async function geoapify<T>(path: string, params: Record<string, string>, usable:
 		})
 		if (!res.ok)
 			throw new Error(`Geoapify request failed (${res.status})`)
-		const body = await res.json() as object
-		// Checked before it replaces a stored answer.
-		if (!usable(body))
+		// Checked before it replaces a stored answer. Only what is read is kept.
+		const body = schema.safeParse(await res.json())
+		if (!body.success)
 			throw new Error('Geoapify gave an answer that cannot be read')
 		return {
-			...body,
+			...body.data,
 			retrievedAt: new Date().toISOString(),
-		} as T
+		}
 	})
 }
 
 /** Find a place name or address on the map. Nothing when the map does not know it. */
 export async function findLocation(text: string): Promise<FoundLocation | undefined> {
-	const { results } = await geoapify<{ results?: GeoapifyProperties[] }>('/v1/geocode/search', {
+	const { results } = await geoapify('/v1/geocode/search', {
 		text,
 		limit: '1',
 		format: 'json',
 		lang: 'en',
-	}, body => Array.isArray((body as { results?: unknown }).results))
-	const found = results?.[0]
+	}, locationsSchema)
+	const found = results[0]
 	if (!found || typeof found.lat !== 'number' || typeof found.lon !== 'number')
 		return undefined
 	return {
@@ -188,7 +205,7 @@ export interface PlaceSearch {
 /** Places of the given kinds around a point, nearest first. */
 export async function findPlaces({ around, kinds, radiusM, limit }: PlaceSearch): Promise<Place[]> {
 	const point = `${around.lon.toFixed(4)},${around.lat.toFixed(4)}`
-	const { features, retrievedAt } = await geoapify<{ features?: { properties: GeoapifyProperties }[], retrievedAt: string }>('/v2/places', {
+	const { features, retrievedAt } = await geoapify('/v2/places', {
 		categories: [
 			...new Set(kinds.flatMap(kind => PLACE_KINDS[kind])),
 		].join(','),
@@ -196,9 +213,6 @@ export async function findPlaces({ around, kinds, radiusM, limit }: PlaceSearch)
 		bias: `proximity:${point}`,
 		limit: String(Math.min(Math.max(Math.round(limit), 1), 40)),
 		lang: 'en',
-	}, (body) => {
-		const { features } = body as { features?: unknown }
-		return Array.isArray(features) && features.every(feature => typeof feature?.properties === 'object' && feature.properties !== null)
-	})
-	return (features ?? []).flatMap(feature => toPlace(feature.properties, retrievedAt) ?? [])
+	}, placesSchema)
+	return features.flatMap(feature => toPlace(feature.properties, retrievedAt) ?? [])
 }

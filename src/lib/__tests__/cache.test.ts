@@ -75,6 +75,14 @@ describe('the lookup cache', () => {
 		expect(refused).toHaveBeenCalledTimes(1)
 	})
 
+	it('does not try again for an answer that could not be read', async () => {
+		const { lookups } = cache()
+		const unreadable = vi.fn().mockRejectedValue(new TypeError('Cannot read properties of undefined'))
+
+		await expect(lookups.cached('p', 'a', 1000, unreadable)).rejects.toThrow('Cannot read')
+		expect(unreadable).toHaveBeenCalledTimes(1)
+	})
+
 	it('counts the second try, and gives up when it would go over the limit', async () => {
 		const { lookups } = cache({ p: 1 })
 		const flaky = vi.fn().mockRejectedValueOnce(new TypeError('fetch failed')).mockResolvedValueOnce('ok')

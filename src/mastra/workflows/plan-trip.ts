@@ -27,6 +27,9 @@ export const plannedSchema = checkedSchema.extend({
 /** What a step hands the planner: who the run is for, and when it has been called off. */
 interface Run { mastra: Mastra, requestContext: RequestContext, runId: string, abortSignal: AbortSignal }
 
+/** The thread a run's planner writes in. Removed when the run is over. */
+export const planThread = (runId: string): string => `itinerary:${runId}`
+
 /** The itinerary agent writes a plan, for the traveler the run was started for. */
 async function write({ mastra, requestContext, runId, abortSignal }: Run, ask: string): Promise<Plan> {
 	const traveler = currentTraveler(requestContext)
@@ -37,7 +40,7 @@ async function write({ mastra, requestContext, runId, abortSignal }: Run, ask: s
 		// One thread per run: two plans written at once do not read each other's drafts.
 		memory: {
 			resource: memoryOwner(traveler),
-			thread: `itinerary:${runId}`,
+			thread: planThread(runId),
 		},
 		abortSignal,
 		maxSteps: 30,
@@ -66,9 +69,9 @@ const check = createStep({
 	id: 'check',
 	inputSchema: draftSchema,
 	outputSchema: checkedSchema,
-	execute: async ({ inputData: { plan }, getInitData }) => ({
+	execute: async ({ inputData: { plan }, getInitData, abortSignal }) => ({
 		plan,
-		issues: await measureAndCheck(plan, getInitData<z.infer<typeof inputSchema>>().limits, travelTimes),
+		issues: await measureAndCheck(plan, getInitData<z.infer<typeof inputSchema>>().limits, travelTimes, abortSignal),
 	}),
 })
 
@@ -91,7 +94,7 @@ const repair = createStep({
 			}, repairRequest(planRequest(request, limits), plan, issues))
 			return {
 				plan: mended,
-				issues: await measureAndCheck(mended, limits, travelTimes),
+				issues: await measureAndCheck(mended, limits, travelTimes, abortSignal),
 				repaired: true,
 			}
 		}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { conditionsOf, toForecastDays } from '../forecast'
-import { toSections } from '../guide'
-import { toPlace } from '../places'
+import { conditionsOf, dailySchema, toForecastDays } from '../forecast'
+import { answerSchema, toSections } from '../guide'
+import { locationsSchema, placesSchema, toPlace } from '../places'
 import { toTravelTimes } from '../routes'
 
 const at = '2026-12-03T22:00:00.000Z'
@@ -182,5 +182,127 @@ describe('toSections', () => {
 			{ heading: 'Get around', text: 'The MVV runs it.\n\nBy bike:\nFlat and easy.' },
 			{ heading: 'See', text: 'The Frauenkirche.' },
 		])
+	})
+})
+
+describe('what is checked before an answer is stored', () => {
+	const daily = {
+		time: ['2027-03-01', '2027-03-02'],
+		weather_code: [0, 3],
+		temperature_2m_max: [10, 11],
+		temperature_2m_min: [1, 2],
+		precipitation_sum: [0, 1],
+		precipitation_probability_max: [null, 40],
+		wind_speed_10m_max: [10, 12],
+		uv_index_max: [null, 3],
+		sunrise: ['2027-03-01T06:50', '2027-03-02T06:48'],
+		sunset: ['2027-03-01T18:00', '2027-03-02T18:02'],
+	}
+
+	it('takes a forecast with gaps and leaves out the day it cannot read', () => {
+		const gappy = dailySchema.parse({
+			...daily,
+			temperature_2m_max: [10, null],
+		})
+
+		expect(toForecastDays(gappy, '2027-03-01', '2027-03-02').map(day => day.date)).toEqual(['2027-03-01'])
+		expect(toForecastDays(dailySchema.parse({
+			...daily,
+			uv_index_max: [null, null],
+		}), '2027-03-01', '2027-03-02').map(day => day.date)).toEqual(['2027-03-01', '2027-03-02'])
+	})
+
+	it('gives no sunrise or sunset for a day without one', () => {
+		const polar = dailySchema.parse({
+			...daily,
+			sunrise: ['2027-03-01T00:00', null],
+			sunset: ['2027-03-01T00:00', '2027-03-02T18:02'],
+		})
+
+		expect(toForecastDays(polar, '2027-03-01', '2027-03-02').map(day => [day.sunrise, day.sunset])).toEqual([
+			[null, null],
+			[null, '18:02'],
+		])
+	})
+
+	it('refuses a forecast with a list missing, too short or of the wrong kind', () => {
+		const { sunset, ...without } = daily
+
+		expect(dailySchema.safeParse(without).success).toBe(false)
+		expect(dailySchema.safeParse({
+			...daily,
+			wind_speed_10m_max: [10],
+		}).success).toBe(false)
+		expect(dailySchema.safeParse({
+			...daily,
+			weather_code: ['0', '3'],
+		}).success).toBe(false)
+		expect(dailySchema.safeParse({ ...daily, time: [] }).success).toBe(false)
+		expect(sunset).toHaveLength(2)
+	})
+
+	it('refuses map answers whose fields are of the wrong kind, and keeps only what is read', () => {
+		expect(locationsSchema.safeParse({
+			results: [
+				{ lat: 1, lon: 2, country_code: 123 },
+			],
+		}).success).toBe(false)
+		expect(locationsSchema.safeParse({}).success).toBe(false)
+		expect(placesSchema.safeParse({
+			features: [
+				{
+					properties: {
+						name: 'A',
+						lat: 1,
+						lon: 2,
+						categories: {},
+					},
+				},
+			],
+		}).success).toBe(false)
+		expect(placesSchema.safeParse({
+			features: [{}],
+		}).success).toBe(false)
+		expect(placesSchema.parse({
+			features: [
+				{
+					properties: {
+						name: 'A',
+						lat: 1,
+						lon: 2,
+						datasource: { raw: {} },
+					},
+				},
+			],
+		})).toEqual({
+			features: [
+				{
+					properties: { name: 'A', lat: 1, lon: 2 },
+				},
+			],
+		})
+	})
+
+	it('refuses a guide answer that reports a failure or has a title that is not text', () => {
+		expect(answerSchema.safeParse({
+			error: { info: 'bad' },
+			query: { pages: {} },
+		}).success).toBe(false)
+		expect(answerSchema.safeParse({
+			query: {
+				pages: {
+					1: { title: 5, extract: 'x' },
+				},
+			},
+		}).success).toBe(false)
+		expect(answerSchema.safeParse({}).success).toBe(false)
+		expect(answerSchema.safeParse({
+			batchcomplete: '',
+			query: {
+				pages: {
+					'-1': { title: 'Nowhere', missing: '' },
+				},
+			},
+		}).success).toBe(true)
 	})
 })

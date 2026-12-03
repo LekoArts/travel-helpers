@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { DAY_MS, lookups } from '../cache'
 
 /** A travel guide from Wikivoyage, cut into its sections. */
@@ -13,6 +14,17 @@ export interface Guide {
 const SOURCE = 'Wikivoyage, CC BY-SA 4.0'
 /** Wikimedia asks every client to say who it is. */
 const USER_AGENT = 'travel-helpers/0.1 (https://github.com/LekoArts/travel-helpers)'
+
+/** What is read from a Wikivoyage answer. Checked before an answer is stored. */
+export const answerSchema = z.object({
+	error: z.never().optional(),
+	query: z.object({
+		pages: z.record(z.string(), z.object({
+			title: z.string().optional(),
+			extract: z.string().optional(),
+		})),
+	}),
+})
 
 /**
  * Cut a plain-text guide at its top-level headings (`== See ==`). Deeper
@@ -52,13 +64,12 @@ export async function getGuide(place: string): Promise<Guide | undefined> {
 		})
 		if (!res.ok)
 			throw new Error(`Wikivoyage request failed (${res.status})`)
-		const body = await res.json() as { error?: { info?: string }, query?: { pages?: Record<string, { title?: string, extract?: string }> } }
 		// Wikimedia reports its own failures with a 200.
-		const first = Object.values(body.query?.pages ?? {})[0]
-		if (body.error || !body.query?.pages || (first?.extract !== undefined && typeof first.extract !== 'string'))
+		const body = answerSchema.safeParse(await res.json())
+		if (!body.success)
 			throw new Error('Wikivoyage could not answer')
 		return {
-			page: Object.values(body.query.pages)[0],
+			page: Object.values(body.data.query.pages)[0],
 			retrievedAt: new Date().toISOString(),
 		}
 	})

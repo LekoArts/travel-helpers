@@ -41,7 +41,7 @@ export const addUpCostsTool = createTool({
 					}),
 					unitsPerEuro,
 					ratesFrom: date,
-					rounding: 'Each sum is rounded to cents by itself, so the parts can differ from the total by a cent.',
+					rounding: 'Each sum is rounded to cents by itself, so the parts need not add up to the total exactly.',
 				},
 			}
 		}

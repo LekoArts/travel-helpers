@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { narrowTraveler, setTraveler } from '../../lib/trips/access'
 import { limitsSchema, planText } from '../../lib/trips/plan'
 import { currentTraveler } from '../traveler'
-import { PLAN_WORKFLOW, plannedSchema } from '../workflows/plan-trip'
+import { PLAN_WORKFLOW, plannedSchema, planThread } from '../workflows/plan-trip'
 
 /**
  * Have the trip's day plan written and checked. The plan comes back with what
@@ -29,15 +29,16 @@ export const planTripTool = createTool({
 		if (!traveler)
 			return { status: 'error' as const, errorMessage: 'This conversation is not allowed to work on its trip.' }
 
+		if (abortSignal?.aborted)
+			return { status: 'error' as const, errorMessage: 'The plan was called off before it was started.' }
+		const logger = mastra.getLogger()
+		const run = await mastra.getWorkflow(PLAN_WORKFLOW).createRun()
+		// A job that timed out or was called off stops its planner too.
+		const callOff = (): void => void run.cancel().catch(error => logger.warn('A plan that was called off could not be stopped', { error }))
+		abortSignal?.addEventListener('abort', callOff, { once: true })
 		try {
 			const plannerContext = new RequestContext()
 			setTraveler(plannerContext, traveler)
-			const run = await mastra.getWorkflow(PLAN_WORKFLOW).createRun()
-			// A job that timed out or was called off stops its planner too.
-			const callOff = (): void => void run.cancel().catch(() => {})
-			if (abortSignal?.aborted)
-				callOff()
-			abortSignal?.addEventListener('abort', callOff, { once: true })
 			const done = await run.start({
 				inputData: { request, limits },
 				requestContext: plannerContext,
@@ -69,6 +70,12 @@ export const planTripTool = createTool({
 					? error.message
 					: 'unknown error'}`,
 			}
+		}
+		finally {
+			abortSignal?.removeEventListener('abort', callOff)
+			// The drafts are working notes: the plan that counts goes to the concierge, and into Knowledge from there.
+			const memory = await mastra.getAgent('itinerary').getMemory()
+			await memory?.deleteThread(planThread(run.runId)).catch(error => logger.warn('The notes of a finished plan could not be removed', { error }))
 		}
 	},
 })

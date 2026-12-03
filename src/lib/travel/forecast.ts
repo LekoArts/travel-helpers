@@ -1,4 +1,5 @@
 import type { Point } from './places'
+import { z } from 'zod'
 import { HOUR_MS, lookups } from '../cache'
 
 /** One day of the weather forecast, in the place's own time. */
@@ -12,8 +13,9 @@ export interface ForecastDay {
 	rainChance: number | null
 	windKmh: number
 	uvIndex: number | null
-	sunrise: string
-	sunset: string
+	/** Nothing for a day on which the sun does not rise or does not set. */
+	sunrise: string | null
+	sunset: string | null
 }
 
 export type Forecast
@@ -72,37 +74,56 @@ export function conditionsOf(code: number): string {
 	return CONDITIONS.find(([codes]) => codes.includes(code))?.[1] ?? 'unknown'
 }
 
-interface OpenMeteoDaily {
-	time: string[]
-	weather_code: number[]
-	temperature_2m_max: number[]
-	temperature_2m_min: number[]
-	precipitation_sum: number[]
-	precipitation_probability_max: (number | null)[]
-	wind_speed_10m_max: number[]
-	uv_index_max: (number | null)[]
-	sunrise: string[]
-	sunset: string[]
-}
+const numbers = z.array(z.number().nullable())
+/** Checked before an answer is stored: every list is there and as long as the list of days. */
+export const dailySchema = z.object({
+	time: z.array(z.string()).min(1),
+	weather_code: numbers,
+	temperature_2m_max: numbers,
+	temperature_2m_min: numbers,
+	precipitation_sum: numbers,
+	precipitation_probability_max: numbers,
+	wind_speed_10m_max: numbers,
+	uv_index_max: numbers,
+	sunrise: z.array(z.string().nullable()),
+	sunset: z.array(z.string().nullable()),
+}).refine(daily => Object.values(daily).every(list => list.length === daily.time.length), 'The lists differ in length')
+type OpenMeteoDaily = z.infer<typeof dailySchema>
 
-/** The days of a forecast that fall inside the asked dates. */
+/** The days of a forecast that fall inside the asked dates. A day the forecast has gaps for is left out. */
 export function toForecastDays(daily: OpenMeteoDaily, startDate: string, endDate: string): ForecastDay[] {
-	return daily.time.flatMap((date, i) => date < startDate || date > endDate
-		? []
-		: [
-				{
-					date,
-					conditions: conditionsOf(daily.weather_code[i]),
-					highC: daily.temperature_2m_max[i],
-					lowC: daily.temperature_2m_min[i],
-					rainMm: daily.precipitation_sum[i],
-					rainChance: daily.precipitation_probability_max[i] ?? null,
-					windKmh: daily.wind_speed_10m_max[i],
-					uvIndex: daily.uv_index_max[i] ?? null,
-					sunrise: daily.sunrise[i].slice(11),
-					sunset: daily.sunset[i].slice(11),
-				},
-			])
+	return daily.time.flatMap((date, i) => {
+		const [code, highC, lowC, rainMm, windKmh, sunrise, sunset] = [
+			daily.weather_code[i],
+			daily.temperature_2m_max[i],
+			daily.temperature_2m_min[i],
+			daily.precipitation_sum[i],
+			daily.wind_speed_10m_max[i],
+			daily.sunrise[i],
+			daily.sunset[i],
+		]
+		if (date < startDate || date > endDate || code === null || highC === null || lowC === null || rainMm === null || windKmh === null)
+			return []
+		return [
+			{
+				date,
+				conditions: conditionsOf(code),
+				highC,
+				lowC,
+				rainMm,
+				rainChance: daily.precipitation_probability_max[i],
+				windKmh,
+				uvIndex: daily.uv_index_max[i],
+				// Polar night and midnight sun come back as the same instant twice.
+				sunrise: sunrise && sunrise !== sunset
+					? sunrise.slice(11)
+					: null,
+				sunset: sunset && sunrise !== sunset
+					? sunset.slice(11)
+					: null,
+			},
+		]
+	})
 }
 
 function datesBetween(startDate: string, endDate: string): string[] {
@@ -110,17 +131,6 @@ function datesBetween(startDate: string, endDate: string): string[] {
 	for (let day = Date.parse(`${startDate}T00:00:00Z`); day <= Date.parse(`${endDate}T00:00:00Z`) && dates.length < 60; day += 24 * HOUR_MS)
 		dates.push(new Date(day).toISOString().slice(0, 10))
 	return dates
-}
-
-/** Whether every day of an answer can be read. One that cannot must not replace a stored answer. */
-function usable(daily: OpenMeteoDaily): boolean {
-	try {
-		const days = toForecastDays(daily, '0000-01-01', '9999-12-31')
-		return days.length > 0 && days.every(day => Number.isFinite(day.highC) && Number.isFinite(day.lowC) && typeof day.sunrise === 'string' && typeof day.sunset === 'string')
-	}
-	catch {
-		return false
-	}
 }
 
 /**
@@ -153,12 +163,12 @@ export async function getForecast(point: Point, startDate: string, endDate: stri
 		})
 		if (!res.ok)
 			throw new Error(`Open-Meteo request failed (${res.status})`)
-		const body = await res.json() as { daily?: OpenMeteoDaily }
 		// Checked before it replaces a stored answer.
-		if (!body.daily || !usable(body.daily))
+		const daily = dailySchema.safeParse((await res.json() as { daily?: unknown }).daily)
+		if (!daily.success)
 			throw new Error('Open-Meteo gave no usable forecast')
 		return {
-			daily: body.daily,
+			daily: daily.data,
 			retrievedAt: new Date().toISOString(),
 		}
 	})

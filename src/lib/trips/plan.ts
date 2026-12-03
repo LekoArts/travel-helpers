@@ -85,8 +85,8 @@ export const issueSchema = z.object({
 export type Issue = z.infer<typeof issueSchema>
 
 /** A plan with everything code found wrong with it, on measured ways. */
-export async function measureAndCheck(plan: Plan, limits: PlanLimits, measure: Parameters<typeof measurePlan>[1]): Promise<Issue[]> {
-	return checkPlan(plan, limits, await measurePlan(plan, measure))
+export async function measureAndCheck(plan: Plan, limits: PlanLimits, measure: Parameters<typeof measurePlan>[1], signal?: AbortSignal): Promise<Issue[]> {
+	return checkPlan(plan, limits, await measurePlan(plan, measure, signal))
 }
 
 /** What the planner is asked: the request and what the plan has to hold to. */
@@ -119,9 +119,10 @@ function measuredAs(mode: NonNullable<Stop['arriveBy']>): TravelMode {
 /**
  * Measure every way between two stops of a day that follow each other and
  * both have a position. One request per day and way of moving. A day whose
- * measurement fails keeps its legs, unmeasured.
+ * measurement fails keeps its legs, unmeasured. Once called off, no further
+ * request is made and the measuring fails.
  */
-export async function measurePlan(plan: Plan, measure: (points: Point[], mode: TravelMode) => Promise<TravelTimes>): Promise<Leg[]> {
+export async function measurePlan(plan: Plan, measure: (points: Point[], mode: TravelMode) => Promise<TravelTimes>, signal?: AbortSignal): Promise<Leg[]> {
 	const legs: Leg[] = []
 	for (const day of plan.days) {
 		const stops = day.stops.filter(located)
@@ -135,8 +136,10 @@ export async function measurePlan(plan: Plan, measure: (points: Point[], mode: T
 				: []
 		})
 		const matrices = new Map<TravelMode, TravelTimes | undefined>()
-		for (const mode of new Set(pairs.map(pair => measuredAs(pair.mode))))
+		for (const mode of new Set(pairs.map(pair => measuredAs(pair.mode)))) {
+			signal?.throwIfAborted()
 			matrices.set(mode, await measure(stops.map(({ lat, lon }) => ({ lat, lon })), mode).catch(() => undefined))
+		}
 		for (const { from, to, mode, stop } of pairs) {
 			const matrix = matrices.get(measuredAs(mode))
 			legs.push({

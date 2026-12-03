@@ -266,6 +266,29 @@ describe('measurePlan', () => {
 		retrievedAt: '',
 	})
 
+	it('makes no further request once it is called off', async () => {
+		const stopper = new AbortController()
+		const measure = vi.fn(async (points: unknown[], mode: TravelTimes['mode']) => {
+			stopper.abort()
+			return matrix(mode, points.length)
+		})
+		const days = planSchema.parse({
+			days: ['2027-05-01', '2027-05-02'].map(date => ({
+				date,
+				theme: '',
+				stops: [
+					stop('A', '09:00', '10:00'),
+					stop('B', '11:00', '12:00'),
+				],
+			})),
+			assumptions: [],
+			unknowns: [],
+		})
+
+		await expect(measurePlan(days, measure, stopper.signal)).rejects.toThrow()
+		expect(measure).toHaveBeenCalledTimes(1)
+	})
+
 	it('measures each day once per way of moving, transit as driving', async () => {
 		const measure = vi.fn(async (points: unknown[], mode: TravelTimes['mode']) => matrix(mode, points.length))
 		const day = plan([
