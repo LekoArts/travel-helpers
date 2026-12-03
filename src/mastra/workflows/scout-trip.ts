@@ -1,12 +1,12 @@
 import type { Mastra } from '@mastra/core/mastra'
-import type { Delivered } from '../../lib/trips/delivery'
+import type { HandedOver } from '../../lib/trips/delivery'
 import type { FleetAgentId } from '../fleet'
 import { RequestContext } from '@mastra/core/request-context'
 import { createStep, createWorkflow } from '@mastra/core/workflows'
 import { z } from 'zod'
 import { database } from '../../lib/db'
 import { FLEET_PERSON, setTraveler } from '../../lib/trips/access'
-import { deliver } from '../../lib/trips/delivery'
+import { handOver } from '../../lib/trips/delivery'
 import { createDatabaseFindingLedger, findingsMessage, usableFindings } from '../../lib/trips/findings'
 import { fleet } from '../fleet'
 
@@ -26,14 +26,10 @@ const reportSchema = z.object({
 	agent: z.string(),
 	found: z.number(),
 	told: z.number(),
-	/** How the concierge's run on the new findings ended, when there were any. */
-	outcome: z.enum([
-		'ran',
-		'failed',
-		'elsewhere',
-		'busy',
-		'no-conversation',
-	]).optional(),
+	/** The new findings the concierge decided against. */
+	skipped: z.number().optional(),
+	/** Whether the trip has a Discord conversation the new findings could go to. */
+	outcome: z.enum(['handed-over', 'no-conversation']).optional(),
 	error: z.string().optional(),
 })
 
@@ -50,69 +46,62 @@ function tripContext(tripId: string): RequestContext {
 	return requestContext
 }
 
+const decisionsSchema = z.object({
+	decisions: z.array(z.object({
+		key: z.string().describe('The key of the finding, exactly as given'),
+		message: z.string().describe('The short message to post in the trip\'s Discord post, with the finding\'s link. Empty when the travelers need not hear about it.'),
+	})),
+})
+
 /**
- * Hand findings to the concierge on the trip's Discord conversation, who
- * decides what to pass on, and report which of them Discord shows afterwards.
+ * Let the concierge decide which findings the trip hears about, post each
+ * message in the trip's Discord post and put it into the conversation there.
  * Nothing when the trip has no Discord conversation yet.
  */
-async function tellConcierge(mastra: Mastra, tripId: string, agentId: FleetAgentId, findings: Finding[]): Promise<Delivered<Finding> | undefined> {
+async function tellTrip(mastra: Mastra, tripId: string, agentId: FleetAgentId, findings: Finding[]): Promise<HandedOver | undefined> {
 	const concierge = mastra.getAgent('concierge')
 	const resourceId = `trip:${tripId}`
 	const memory = await concierge.getMemory()
 	const { threads } = await memory!.listThreads({
 		filter: { resourceId },
 	})
-	const thread = threads.find(t => typeof t.metadata?.channel_externalThreadId === 'string')
+	const conversation = threads.find(t => typeof t.metadata?.channel_externalThreadId === 'string')
 	const chat = concierge.getChannels()?.sdk
-	if (!thread || !chat)
+	if (!conversation || !chat)
 		return undefined
-	const discordThreadId = thread.metadata!.channel_externalThreadId as string
-	const { adapter } = chat.thread(discordThreadId)
+	const discordPost = chat.thread(conversation.metadata!.channel_externalThreadId as string)
 
-	return deliver(findings, {
-		ownMessages: async () => {
-			const { messages } = await adapter.fetchMessages(discordThreadId, { limit: 50 })
-			return messages.filter(message => message.author.isMe).map(message => ({ id: message.id, text: message.text }))
+	return handOver(findings, {
+		// The concierge decides on a thread of its own, so nothing it writes there is posted by itself.
+		decide: async (open) => {
+			const run = await concierge.generate(`The ${agentId} agent found the following for this trip. Decide for each finding whether the travelers should hear about it now. Give back every key. For a finding worth telling, write the short message to post in the trip's Discord post, with its link. For one that is not, leave the message empty.\n\n${findingsMessage(open)}`, {
+				requestContext: tripContext(tripId),
+				memory: { resource: resourceId, thread: `scout-findings:${resourceId}` },
+				maxSteps: 10,
+				structuredOutput: { schema: decisionsSchema },
+			})
+			if (!run.object)
+				throw new Error('The concierge ended without deciding')
+			return run.object.decisions
 		},
-		wake: async (open) => {
+		post: message => discordPost.post(message),
+		remember: async (message) => {
 			const sent = concierge.sendSignal(
 				{
 					type: 'notification',
 					tagName: 'scout-finding',
 					attributes: { agent: agentId },
-					contents: findingsMessage(open),
+					contents: `You posted this in the trip's post after a scout found it:\n${message}`,
 				},
 				{
 					resourceId,
-					threadId: thread.id,
-					ifActive: { behavior: 'discard' },
-					ifIdle: {
-						behavior: 'wake',
-						streamOptions: {
-							requestContext: tripContext(tripId),
-							// The concierge may hand work to another agent first. Its answer comes after that.
-							untilIdle: true,
-						},
-					},
+					threadId: conversation.id,
+					ifActive: { behavior: 'persist' },
+					ifIdle: { behavior: 'persist' },
 				},
 			)
-			const accepted = await sent.accepted
-			// Another server may own the conversation and take the findings into a run of its own.
-			if (accepted.action === 'deliver')
-				return { end: 'elsewhere' }
-			if (accepted.action !== 'wake')
-				return { end: 'busy' }
-			try {
-				await accepted.output.consumeStream()
-				const failed = accepted.output.error || await accepted.output.finishReason === 'error'
-				return {
-					end: failed ? 'failed' : 'ran',
-					text: await accepted.output.text,
-				}
-			}
-			catch {
-				return { end: 'failed', text: '' }
-			}
+			await sent.accepted
+			await sent.persisted
 		},
 	})
 }
@@ -150,39 +139,29 @@ const runScouts = createStep({
 					continue
 				}
 				const fresh = findings.filter(f => hold.keys.includes(f.key))
-				let delivered: Delivered<Finding> | undefined
+				let handed: HandedOver | undefined
 				let givenUp: string[] = []
 				try {
-					delivered = await tellConcierge(mastra as Mastra, tripId, agentId, fresh)
+					handed = await tellTrip(mastra as Mastra, tripId, agentId, fresh)
 				}
 				finally {
-					// Told only when the finding's link is in Discord. The rest is offered
-					// again next run, which counts as an offer once the concierge had it.
-					const told = delivered?.told.map(f => f.key) ?? []
-					await ledger.told(tripId, agentId, hold, told)
-					givenUp = await ledger.release(tripId, agentId, hold, { offered: delivered !== undefined && delivered.end !== 'busy' })
+					// Told only when Discord took the finding's own message. What is left
+					// over is offered again next run, at most three times.
+					await ledger.settle(tripId, agentId, hold, handed?.told ?? [], 'told')
+					await ledger.settle(tripId, agentId, hold, handed?.skipped ?? [], 'skipped')
+					givenUp = await ledger.release(tripId, agentId, hold, { offered: handed !== undefined })
 				}
-				const told = delivered?.told.length ?? 0
-				const outcome = delivered
-					? delivered.end ?? 'ran'
-					: 'no-conversation'
 				const log = mastra.getLogger()
-				if (delivered && told < fresh.length && outcome !== 'busy') {
-					log.warn('Scout findings are not in Discord after the concierge had them', {
-						agentId,
-						tripId,
-						outcome,
-						offered: fresh.length,
-						told,
-					})
-				}
+				if (handed?.failed.length)
+					log.warn('Scout findings did not reach Discord and will be offered again', { agentId, tripId, keys: handed.failed })
 				if (givenUp.length > 0)
 					log.warn('Gave up on scout findings that never reached Discord', { agentId, tripId, keys: givenUp })
 				reports.push({
 					agent: agentId,
 					found: findings.length,
-					told,
-					outcome,
+					told: handed?.told.length ?? 0,
+					skipped: handed?.skipped.length ?? 0,
+					outcome: handed ? 'handed-over' : 'no-conversation',
 				})
 			}
 			catch (error) {

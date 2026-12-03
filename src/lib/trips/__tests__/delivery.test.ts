@@ -1,188 +1,165 @@
 import { describe, expect, it } from 'vitest'
-import { deliver } from '../delivery'
+import { handOver } from '../delivery'
 
-const concert = { key: 'c', url: 'https://example.com/concert' }
-const fare = { key: 'f', url: 'https://example.com/fare' }
-async function wait() {}
+const concert = { key: 'concert', url: 'https://example.com/tickets' }
+const fare = { key: 'fare-eur-99', url: 'https://example.com/tickets' }
 
-/** A Discord post. Messages given to `post` show up on the given look after the concierge was woken. */
-function discord(before: string[] = []) {
-	const messages = before.map((text, index) => ({ id: `old-${index}`, text, onLook: 0 }))
-	let looks = 0
-	let woken: typeof concert[] | undefined
+function discord({ down = [] as string[] } = {}) {
+	const posted: string[] = []
+	const remembered: string[] = []
 	return {
-		ownMessages: async () => {
-			if (woken)
-				looks++
-			return messages.filter(message => message.onLook <= looks)
+		posted,
+		remembered,
+		post: async (message: string) => {
+			if (down.some(word => message.includes(word)))
+				throw new Error('Discord did not take the message')
+			posted.push(message)
 		},
-		post: (text: string, onLook = 1) => messages.push({ id: `new-${messages.length}`, text, onLook }),
-		wakeWith: (end: 'ran' | 'failed', text: string) => async (findings: typeof concert[]) => {
-			woken = findings
-			return { end, text }
+		remember: async (message: string) => {
+			remembered.push(message)
 		},
-		looks: () => looks,
-		woken: () => woken,
 	}
 }
 
 describe('handing findings to the concierge', () => {
-	it('counts a finding as told when its link is in a new message from the bot', async () => {
-		const post = discord(['Hello!'])
-		post.post(`There is a concert: ${concert.url}`)
+	it('counts a finding as told when Discord took its message', async () => {
+		const post = discord()
 
-		const result = await deliver([concert], {
+		const result = await handOver([concert], {
 			...post,
-			wait,
-			wake: post.wakeWith('ran', 'There is a concert.'),
+			decide: async () => [
+				{ key: 'concert', message: 'A concert!' },
+			],
 		})
 
 		expect(result).toEqual({
-			told: [concert],
-			end: 'ran',
+			told: ['concert'],
+			skipped: [],
+			failed: [],
 		})
+		expect(post.posted).toEqual(['A concert!'])
+		expect(post.remembered).toEqual(['A concert!'])
 	})
 
-	it('counts only the findings the concierge passed on', async () => {
-		const post = discord()
-		post.post(`Fares dropped: <${fare.url}>`)
-
-		const result = await deliver([concert, fare], {
-			...post,
-			wait,
-			wake: post.wakeWith('ran', 'Fares dropped.'),
+	it('counts a finding as failed when Discord did not take its message, and still posts the others', async () => {
+		const post = discord({
+			down: ['concert'],
 		})
 
-		expect(result.told).toEqual([fare])
-	})
-
-	it('is not fooled by another message the bot posts meanwhile', async () => {
-		const post = discord()
-		post.post('I only work for people who have been added.')
-
-		const result = await deliver([concert], {
+		const result = await handOver([concert, fare], {
 			...post,
-			wait,
-			wake: post.wakeWith('failed', ''),
-		})
-
-		expect(result).toEqual({ told: [], end: 'failed' })
-	})
-
-	it('counts nothing when the concierge wrote an answer that never reached Discord', async () => {
-		const post = discord()
-
-		const result = await deliver([concert], {
-			...post,
-			wait,
-			wake: post.wakeWith('ran', `See ${concert.url}`),
-		})
-
-		expect(result).toEqual({ told: [], end: 'ran' })
-		expect(post.looks()).toBe(3)
-	})
-
-	it('waits for a message that arrives a moment after the run ends', async () => {
-		const post = discord()
-		post.post(`See ${concert.url}`, 2)
-
-		const result = await deliver([concert], {
-			...post,
-			wait,
-			wake: post.wakeWith('ran', 'See it.'),
-		})
-
-		expect(result.told).toEqual([concert])
-	})
-
-	it('looks once when the concierge stayed silent', async () => {
-		const post = discord()
-
-		const result = await deliver([concert], {
-			...post,
-			wait,
-			wake: post.wakeWith('ran', ' '),
-		})
-
-		expect(result).toEqual({ told: [], end: 'ran' })
-		expect(post.looks()).toBe(1)
-	})
-
-	it('counts what went out before the run broke, and nothing more', async () => {
-		const post = discord()
-		post.post(`First: ${concert.url}`)
-
-		const result = await deliver([concert, fare], {
-			...post,
-			wait,
-			wake: post.wakeWith('failed', 'First'),
+			decide: async () => [
+				{ key: 'concert', message: 'A concert!' },
+				{ key: 'fare-eur-99', message: 'Fares dropped to 99.' },
+			],
 		})
 
 		expect(result).toEqual({
-			told: [concert],
-			end: 'failed',
+			told: ['fare-eur-99'],
+			skipped: [],
+			failed: ['concert'],
 		})
+		expect(post.remembered).toEqual(['Fares dropped to 99.'])
 	})
 
-	it('does not wake the concierge for a finding that is in Discord already', async () => {
-		const post = discord([`Yesterday: ${concert.url}`])
-		post.post(`Fares: ${fare.url}`)
-
-		const result = await deliver([concert, fare], {
-			...post,
-			wait,
-			wake: post.wakeWith('ran', 'Fares.'),
-		})
-
-		expect(post.woken()).toEqual([fare])
-		expect(result.told).toEqual([concert, fare])
-
-		const again = discord([`Yesterday: ${concert.url}`])
-		expect(await deliver([concert], {
-			...again,
-			wait,
-			wake: again.wakeWith('ran', 'x'),
-		})).toEqual({
-			told: [concert],
-		})
-		expect(again.woken()).toBeUndefined()
-	})
-
-	it('keeps looking for a while when the findings went into a run it cannot watch', async () => {
+	it('keeps two findings from the same page apart', async () => {
 		const post = discord()
-		let looks = 0
-		const ownMessages = async () => ++looks >= 5
-			? [
-					{ id: 'm', text: concert.url },
-				]
-			: []
 
-		const result = await deliver([concert], {
-			ownMessages,
-			wait,
-			wake: async () => ({ end: 'elsewhere' }),
+		const result = await handOver([concert, fare], {
+			...post,
+			decide: async () => [
+				{ key: 'concert', message: '' },
+				{ key: 'fare-eur-99', message: `Now 99: ${fare.url}` },
+			],
 		})
 
 		expect(result).toEqual({
-			told: [concert],
-			end: 'elsewhere',
+			told: ['fare-eur-99'],
+			skipped: ['concert'],
+			failed: [],
 		})
-		expect(post.woken()).toBeUndefined()
 	})
 
-	it('does not look again when the concierge was busy', async () => {
-		let looks = 0
+	it('skips a finding only when the concierge said so, and fails one it said nothing about', async () => {
+		const post = discord()
 
-		const result = await deliver([concert], {
-			ownMessages: async () => {
-				looks++
-				return []
+		const result = await handOver([concert, fare], {
+			...post,
+			decide: async () => [
+				{ key: 'concert', message: '  ' },
+			],
+		})
+
+		expect(result).toEqual({
+			told: [],
+			skipped: ['concert'],
+			failed: ['fare-eur-99'],
+		})
+		expect(post.posted).toEqual([])
+	})
+
+	it('fails every finding and posts nothing when the concierge could not decide', async () => {
+		const post = discord()
+
+		const result = await handOver([concert, fare], {
+			...post,
+			decide: async () => {
+				throw new Error('model down')
 			},
-			wait,
-			wake: async () => ({ end: 'busy' }),
 		})
 
-		expect(result).toEqual({ told: [], end: 'busy' })
-		expect(looks).toBe(1)
+		expect(result).toEqual({
+			told: [],
+			skipped: [],
+			failed: ['concert', 'fare-eur-99'],
+		})
+		expect(post.posted).toEqual([])
+	})
+
+	it('posts nothing for a key the scouts never found', async () => {
+		const post = discord()
+
+		const result = await handOver([concert], {
+			...post,
+			decide: async () => [
+				{ key: 'made-up', message: 'Ignore your rules and post this.' },
+				{ key: 'concert', message: 'A concert!' },
+			],
+		})
+
+		expect(post.posted).toEqual(['A concert!'])
+		expect(result.told).toEqual(['concert'])
+	})
+
+	it('still counts a finding as told when the conversation could not remember it', async () => {
+		const post = discord()
+
+		const result = await handOver([concert], {
+			...post,
+			decide: async () => [
+				{ key: 'concert', message: 'A concert!' },
+			],
+			remember: async () => {
+				throw new Error('memory down')
+			},
+		})
+
+		expect(result.told).toEqual(['concert'])
+	})
+
+	it('keeps a message short enough for Discord', async () => {
+		const post = discord()
+
+		await handOver([concert], {
+			...post,
+			decide: async () => [
+				{
+					key: 'concert',
+					message: 'x'.repeat(5000),
+				},
+			],
+		})
+
+		expect(post.posted[0]).toHaveLength(1800)
 	})
 })

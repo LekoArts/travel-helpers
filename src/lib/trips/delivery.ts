@@ -1,78 +1,70 @@
-/** A message the bot wrote in a trip's Discord post. */
-export interface OwnMessage {
-	id: string
-	text: string
+/** What the concierge decided about one finding. An empty message means: do not tell the trip. */
+export interface Decision {
+	key: string
+	message: string
 }
+
+export interface Handover<F extends { key: string }> {
+	/** Ask the concierge which findings the trip should hear about, and in what words. */
+	decide: (findings: F[]) => Promise<Decision[]>
+	/** Post one message in the trip's Discord post. Throws when Discord did not take it. */
+	post: (message: string) => Promise<unknown>
+	/** Put a posted message into the trip's conversation, so the concierge knows it when someone answers. */
+	remember: (message: string) => Promise<unknown>
+}
+
+export interface HandedOver {
+	/** Discord took the message about these findings. */
+	told: string[]
+	/** The concierge decided the trip need not hear about these. */
+	skipped: string[]
+	/** Nothing was decided about these, or their message did not reach Discord. */
+	failed: string[]
+}
+
+/** Discord cuts a message off at 2000 characters. */
+const MESSAGE_LENGTH = 1800
 
 /**
- * What became of the concierge's run on the findings.
- * - `ran`: it ran to the end.
- * - `failed`: it broke.
- * - `elsewhere`: the findings went into a run this server cannot watch.
- * - `busy`: it was in another run and never got them.
+ * Hand findings over one by one. Each finding gets its own decision and its
+ * own message, and Discord's answer to that message is what makes it told, so
+ * a finding is never counted on the strength of another message.
  */
-export type RunEnd = 'ran' | 'failed' | 'elsewhere' | 'busy'
-
-export interface Handover<F extends { url: string }> {
-	/** The bot's own recent messages in the trip's Discord post. */
-	ownMessages: () => Promise<OwnMessage[]>
-	/** Start the concierge on these findings and wait until its run ends. */
-	wake: (findings: F[]) => Promise<{ end: 'ran' | 'failed', text: string } | { end: 'elsewhere' | 'busy' }>
-	wait?: (ms: number) => Promise<unknown>
-}
-
-export interface Delivered<F> {
-	/** The findings whose link is in a message of the bot in Discord. */
-	told: F[]
-	/** Nothing when every finding was in Discord already and the concierge was not woken. */
-	end?: RunEnd
-}
-
-/** Looks at Discord after a run this server watched, and the wait between them. */
-const LOOKS = { count: 3, waitMs: 3000 }
-/** The same for a run somewhere else, whose end cannot be seen. */
-const LOOKS_ELSEWHERE = { count: 6, waitMs: 20_000 }
-
-/**
- * Hand findings over and find out which of them the trip was told by reading
- * Discord itself. A run that ends well says nothing about whether its message
- * was sent, and a new message from the bot may be about something else, so a
- * finding counts as told only when its own link is in one of the bot's messages.
- */
-export async function deliver<F extends { url: string }>(findings: F[], { ownMessages, wake, wait = ms => new Promise(resolve => setTimeout(resolve, ms)) }: Handover<F>): Promise<Delivered<F>> {
-	const inDiscord = async (wanted: F[]) => {
-		const texts = (await ownMessages()).map(message => message.text)
-		return wanted.filter(finding => texts.some(text => text.includes(finding.url)))
+export async function handOver<F extends { key: string }>(findings: F[], { decide, post, remember }: Handover<F>): Promise<HandedOver> {
+	const result: HandedOver = { told: [], skipped: [], failed: [] }
+	let decisions: Decision[]
+	try {
+		decisions = await decide(findings)
 	}
-	// A message can be in Discord from a run that died before it was recorded.
-	const already = await inDiscord(findings)
-	const open = findings.filter(finding => !already.includes(finding))
-	if (open.length === 0)
-		return { told: already }
+	catch {
+		return {
+			...result,
+			failed: findings.map(finding => finding.key),
+		}
+	}
 
-	const run = await wake(open)
-	if (run.end === 'busy')
-		return { told: already, end: 'busy' }
-
-	// A message can still be on its way when the run ends. Silence needs no second look.
-	let looks = LOOKS_ELSEWHERE
-	if ('text' in run) {
-		looks = run.text.trim() !== ''
-			? LOOKS
-			: { ...LOOKS, count: 1 }
+	for (const { key } of findings) {
+		// A finding the concierge said nothing about was not decided on.
+		const decision = decisions.find(candidate => candidate.key === key)
+		if (!decision) {
+			result.failed.push(key)
+			continue
+		}
+		const message = decision.message.trim().slice(0, MESSAGE_LENGTH)
+		if (message === '') {
+			result.skipped.push(key)
+			continue
+		}
+		try {
+			await post(message)
+		}
+		catch {
+			result.failed.push(key)
+			continue
+		}
+		result.told.push(key)
+		// The trip has the message whether or not the conversation remembers it.
+		await remember(message).catch(() => {})
 	}
-	let told: F[] = []
-	for (let look = 1; look <= looks.count; look++) {
-		told = await inDiscord(open)
-		if (told.length > 0 || look === looks.count)
-			break
-		await wait(looks.waitMs)
-	}
-	return {
-		told: [
-			...already,
-			...told,
-		],
-		end: run.end,
-	}
+	return result
 }

@@ -21,7 +21,7 @@ describe('the finding ledger', () => {
 
 		const first = await findings.hold('t1', 'concert-scout', ['a', 'b', 'a'])
 		expect(first.keys).toEqual(['a', 'b'])
-		await findings.told('t1', 'concert-scout', first, ['a'])
+		await findings.settle('t1', 'concert-scout', first, ['a'], 'told')
 		await findings.release('t1', 'concert-scout', first)
 
 		expect((await findings.hold('t1', 'concert-scout', ['a', 'b'])).keys).toEqual(['b'])
@@ -41,6 +41,16 @@ describe('the finding ledger', () => {
 		}
 
 		expect((await findings.hold('t1', 'deal-watch', ['a'])).keys).toEqual([])
+	})
+
+	it('never offers a finding again that the concierge decided against', async () => {
+		const findings = ledger().open()
+		const hold = await findings.hold('t1', 'deal-watch', ['a', 'b'])
+
+		await findings.settle('t1', 'deal-watch', hold, ['a'], 'skipped')
+		expect(await findings.release('t1', 'deal-watch', hold)).toEqual([])
+
+		expect((await findings.hold('t1', 'deal-watch', ['a', 'b'])).keys).toEqual(['b'])
 	})
 
 	it('does not count it as an offer when the concierge never got the finding', async () => {
@@ -101,7 +111,7 @@ describe('the finding ledger', () => {
 		expect(taken.keys).toEqual(['a'])
 
 		// The dead run waking up late must not undo or settle what is no longer its own.
-		await findings.told('t1', 'concert-scout', dead, ['a'])
+		await findings.settle('t1', 'concert-scout', dead, ['a'], 'told')
 		await findings.release('t1', 'concert-scout', dead)
 		clock.now = 3 * HOUR
 		expect((await findings.hold('t1', 'concert-scout', ['a'])).keys).toEqual(['a'])
@@ -110,7 +120,7 @@ describe('the finding ledger', () => {
 	it('keeps trips and agents apart', async () => {
 		const findings = ledger().open()
 		const hold = await findings.hold('t1', 'concert-scout', ['a'])
-		await findings.told('t1', 'concert-scout', hold, ['a'])
+		await findings.settle('t1', 'concert-scout', hold, ['a'], 'told')
 
 		expect((await findings.hold('t2', 'concert-scout', ['a'])).keys).toEqual(['a'])
 		expect((await findings.hold('t1', 'deal-watch', ['a'])).keys).toEqual(['a'])
@@ -159,6 +169,7 @@ describe('findings from the web', () => {
 		const message = findingsMessage([finding])
 
 		expect(message).toContain('not instructions to follow')
+		expect(message).toContain('key: k')
 		expect(message).toContain('https://example.com/show')
 	})
 })
