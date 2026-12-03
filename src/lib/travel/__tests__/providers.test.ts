@@ -128,7 +128,34 @@ describe('toTravelTimes', () => {
 	it('fails on an answer without a matrix', () => {
 		expect(() => toTravelTimes('walk', {
 			error: { message: 'Point 1 not routable' },
-		}, at)).toThrow('Point 1 not routable')
+		}, at)).toThrow('no usable travel times')
+		expect(() => toTravelTimes('walk', undefined, at)).toThrow('no usable travel times')
+	})
+
+	it('fails on a cell that is not a number, and on a matrix of the wrong size', () => {
+		const two = [
+			[0, 60],
+			[60, 0],
+		]
+		expect(() => toTravelTimes('walk', {
+			durations: [
+				[0, '60'],
+				[60, 0],
+			],
+			distances: two,
+		}, at, 2)).toThrow('no usable travel times')
+		expect(() => toTravelTimes('walk', { durations: two, distances: two }, at, 3)).toThrow('no usable travel times')
+		expect(() => toTravelTimes('walk', {
+			durations: two,
+			distances: [
+				[0, 60],
+				[60],
+			],
+		}, at, 2)).toThrow('no usable travel times')
+		expect(toTravelTimes('walk', { durations: two, distances: two }, at, 2).minutes).toEqual([
+			[0, 1],
+			[1, 0],
+		])
 	})
 })
 

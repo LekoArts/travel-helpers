@@ -7,6 +7,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 // node scripts/knowledge-mcp.mjs call <tool> '<json args>'
 // node scripts/knowledge-mcp.mjs preview <instanceId>              -> previews docs/architecture/knowledge/scopes.json, stores nothing
 // node scripts/knowledge-mcp.mjs apply <instanceId> <previewId>    -> applies that same file; only after the preview was approved
+// node scripts/knowledge-mcp.mjs pages <instanceId> [write]        -> shows the pages in docs/architecture/knowledge/pending-pages.json; writes them only with `write`
 // node scripts/knowledge-mcp.mjs check <instanceId>                -> explain_access for a scout and the concierge across all areas
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -232,6 +233,40 @@ else {
 					arguments: { instanceId: name, principals, scope },
 				}))
 			}
+		}
+	}
+	else if (cmd === 'pages') {
+		const { organizationId: org } = JSON.parse((await rpc('tools/call', { name: 'whoami', arguments: {} })).content[0].text)
+		const pages = JSON.parse(readFileSync(new URL('../docs/architecture/knowledge/pending-pages.json', import.meta.url), 'utf8'))
+		for (const { pageId, ...page } of pages) {
+			const ref = page.ref.replace('$org', org)
+			// A page that exists is updated at the version it has now. One without an id is created.
+			let expectedVersion
+			if (pageId) {
+				const read = await rpc('tools/call', {
+					name: 'knowledge_read',
+					arguments: { instanceId: name, pageId },
+				})
+				expectedVersion = JSON.parse(read.content[0].text).page?.version
+				if (read.isError || !Number.isInteger(expectedVersion))
+					throw new Error(`${ref}: page ${pageId} could not be read`)
+			}
+			console.log(`\n## ${ref} (${expectedVersion === undefined
+				? 'new'
+				: `now at version ${expectedVersion}`}, ${page.body.length} characters)`)
+			if (args !== 'write') {
+				console.log(page.body)
+				continue
+			}
+			print(await rpc('tools/call', {
+				name: 'write_knowledge_page',
+				arguments: {
+					instanceId: name,
+					...page,
+					ref,
+					...(expectedVersion !== undefined && { expectedVersion }),
+				},
+			}))
 		}
 	}
 	else if (cmd === 'call') {

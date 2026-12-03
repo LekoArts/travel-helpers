@@ -1,5 +1,6 @@
 import type { Point } from './places'
 import process from 'node:process'
+import { z } from 'zod'
 import { DAY_MS, lookups } from '../cache'
 
 /** How someone moves. There is no public transport here: OpenRouteService does not know timetables. */
@@ -27,25 +28,25 @@ export interface TravelTimes {
 export const MAX_POINTS = 25
 const SOURCE = 'OpenRouteService on OpenStreetMap data'
 
-interface OrsMatrix {
-	durations?: (number | null)[][]
-	distances?: (number | null)[][]
-	error?: { message?: string }
-}
+const cells = z.array(z.array(z.number().nullable()))
+/** What is read from an OpenRouteService answer. Checked before an answer is stored. */
+export const matrixSchema = z.object({ durations: cells, distances: cells })
 
-/** Turn an OpenRouteService matrix, in seconds and metres, into minutes and kilometres. */
-export function toTravelTimes(mode: TravelMode, matrix: OrsMatrix, retrievedAt: string): TravelTimes {
-	if (!matrix.durations || !matrix.distances) {
-		throw new Error(`OpenRouteService gave no travel times${matrix.error?.message
-			? `: ${matrix.error.message}`
-			: ''}`)
-	}
+/**
+ * Turn an OpenRouteService matrix, in seconds and metres, into minutes and
+ * kilometres. With `points`, the matrix has to be that many rows and columns.
+ */
+export function toTravelTimes(mode: TravelMode, answer: unknown, retrievedAt: string, points?: number): TravelTimes {
+	const matrix = matrixSchema.safeParse(answer)
+	const square = (rows: (number | null)[][]): boolean => points === undefined || (rows.length === points && rows.every(row => row.length === points))
+	if (!matrix.success || !square(matrix.data.durations) || !square(matrix.data.distances))
+		throw new Error('OpenRouteService gave no usable travel times')
 	return {
 		mode,
-		minutes: matrix.durations.map(row => row.map(seconds => seconds == null
+		minutes: matrix.data.durations.map(row => row.map(seconds => seconds == null
 			? null
 			: Math.round(seconds / 60))),
-		km: matrix.distances.map(row => row.map(metres => metres == null
+		km: matrix.data.distances.map(row => row.map(metres => metres == null
 			? null
 			: Math.round(metres / 100) / 10)),
 		source: SOURCE,
@@ -78,12 +79,18 @@ export async function travelTimes(points: Point[], mode: TravelMode): Promise<Tr
 			}),
 			signal: AbortSignal.timeout(20_000),
 		})
-		const matrix = await res.json().catch(() => ({})) as OrsMatrix
+		const answer: unknown = await res.json().catch(() => undefined)
 		if (!res.ok) {
-			throw new Error(`OpenRouteService request failed (${res.status})${matrix.error?.message
-				? `: ${matrix.error.message}`
+			const said = z.object({
+				error: z.object({
+					message: z.string(),
+				}),
+			}).safeParse(answer)
+			throw new Error(`OpenRouteService request failed (${res.status})${said.success
+				? `: ${said.data.error.message}`
 				: ''}`)
 		}
-		return toTravelTimes(mode, matrix, new Date().toISOString())
+		// Checked before it replaces a stored answer.
+		return toTravelTimes(mode, answer, new Date().toISOString(), locations.length)
 	})
 }

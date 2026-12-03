@@ -369,7 +369,7 @@
 </ul>
 
 <h2 id="lookups">Lookups</h2>
-<p>Facts that a free service knows are looked up by code, not searched for. Each answer names its source and when it was read. Places, travel times, the forecast and the travel guide go through one cache in the project database (<code>src/lib/cache.ts</code>): a stored answer is used while fresh, each provider has a daily cap, and an old answer is better than none when the provider fails or the cap is reached. Places, forecast and guide answers are checked field by field before they are stored; travel times are checked when read. Country data keeps its own older store (<code>src/lib/travel/countries.ts</code>), refreshed monthly.</p>
+<p>Facts that a free service knows are looked up by code, not searched for. Each answer names its source and when it was read. Places, travel times, the forecast and the travel guide go through one cache in the project database (<code>src/lib/cache.ts</code>): a stored answer is used while fresh, each provider has a daily cap, and an old answer is better than none when the provider fails or the cap is reached. Each answer is checked field by field before it is stored. Country data keeps its own older store (<code>src/lib/travel/countries.ts</code>), refreshed monthly.</p>
 <div class="scroll">
 <table>
 	<thead><tr><th>Tool</th><th>Source</th><th>Key</th><th>Kept for</th></tr></thead>

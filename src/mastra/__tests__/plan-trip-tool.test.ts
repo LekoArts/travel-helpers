@@ -1,0 +1,122 @@
+import type { Traveler } from '../../lib/trips/access'
+import { RequestContext } from '@mastra/core/request-context'
+import { describe, expect, it, vi } from 'vitest'
+import { setTraveler } from '../../lib/trips/access'
+import { planTripTool } from '../tools/plan-trip-tool'
+import { planThread } from '../workflows/plan-trip'
+
+const inPost: Traveler = {
+	personId: 'alice',
+	name: 'Alice',
+	place: 'trip',
+	tripId: 't1',
+	tripIds: ['t1'],
+}
+const input = {
+	request: 'Two easy days in Lisbon.',
+	limits: { startDate: '2027-03-13', endDate: '2027-03-14', fixed: [] },
+}
+
+/** A fleet whose plan run is set up when `ready` is called, and ends as `start` says. */
+function fleetWith(start: () => Promise<unknown>) {
+	let ready!: () => void
+	const setUp = new Promise<void>(resolve => (ready = resolve))
+	const run = {
+		runId: 'run-1',
+		start: vi.fn(start),
+		cancel: vi.fn(async () => {}),
+	}
+	const deleteThread = vi.fn(async (_thread: string) => {})
+	const warn = vi.fn()
+	const createRun = vi.fn(async () => {
+		await setUp
+		return run
+	})
+	const mastra = {
+		getLogger: () => ({ warn }),
+		getWorkflow: () => ({ createRun }),
+		getAgent: () => ({
+			getMemory: async () => ({ deleteThread }),
+		}),
+	}
+	return {
+		mastra,
+		run,
+		createRun,
+		deleteThread,
+		warn,
+		ready,
+	}
+}
+
+function plan(mastra: unknown, abortSignal?: AbortSignal) {
+	const requestContext = new RequestContext()
+	setTraveler(requestContext, inPost)
+	return planTripTool.execute!(input, { mastra, requestContext, abortSignal } as never) as Promise<{ status: string, errorMessage?: string }>
+}
+
+describe('plan_trip', () => {
+	it('starts no plan that was called off while its run was being set up', async () => {
+		const fleet = fleetWith(async () => ({ status: 'success' }))
+		const caller = new AbortController()
+		const answer = plan(fleet.mastra, caller.signal)
+		await vi.waitFor(() => expect(fleet.createRun).toHaveBeenCalled())
+		caller.abort()
+		fleet.ready()
+
+		expect(await answer).toMatchObject({
+			status: 'error',
+			errorMessage: expect.stringContaining('called off'),
+		})
+		expect(fleet.run.start).not.toHaveBeenCalled()
+		expect(fleet.deleteThread).toHaveBeenCalledWith(planThread('run-1'))
+	})
+
+	it('does not ask for a run when it was called off before', async () => {
+		const fleet = fleetWith(async () => ({ status: 'success' }))
+		expect(await plan(fleet.mastra, AbortSignal.abort())).toMatchObject({ status: 'error' })
+		expect(fleet.createRun).not.toHaveBeenCalled()
+	})
+
+	it('stops the run when it is called off under way, and listens no longer once it ended', async () => {
+		let end!: (done: unknown) => void
+		const fleet = fleetWith(() => new Promise(resolve => (end = resolve)))
+		const caller = new AbortController()
+		const answer = plan(fleet.mastra, caller.signal)
+		fleet.ready()
+		await vi.waitFor(() => expect(fleet.run.start).toHaveBeenCalled())
+		caller.abort()
+		expect(fleet.run.cancel).toHaveBeenCalledTimes(1)
+		end({ status: 'canceled' })
+
+		expect(await answer).toMatchObject({
+			status: 'error',
+			errorMessage: expect.stringContaining('canceled'),
+		})
+		expect(fleet.deleteThread).toHaveBeenCalledWith(planThread('run-1'))
+	})
+
+	it('answers with an error, not a throw, when the run cannot be set up', async () => {
+		const fleet = fleetWith(async () => ({ status: 'success' }))
+		fleet.createRun.mockRejectedValueOnce(new Error('no storage'))
+		expect(await plan(fleet.mastra)).toMatchObject({
+			status: 'error',
+			errorMessage: expect.stringContaining('no storage'),
+		})
+		expect(fleet.deleteThread).not.toHaveBeenCalled()
+	})
+
+	it('keeps its answer when the working notes cannot be removed', async () => {
+		const fleet = fleetWith(async () => ({
+			status: 'failed',
+			error: new Error('planner broke'),
+		}))
+		fleet.deleteThread.mockRejectedValueOnce(new Error('memory down'))
+		fleet.ready()
+		expect(await plan(fleet.mastra)).toMatchObject({
+			status: 'error',
+			errorMessage: expect.stringContaining('planner broke'),
+		})
+		expect(fleet.warn).toHaveBeenCalled()
+	})
+})
