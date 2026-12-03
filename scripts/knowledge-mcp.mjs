@@ -205,7 +205,7 @@ else {
 			'scout working on the Lisbon trip': [
 				`org:${org}`,
 				trip('lisbon'),
-				'agent:concert-scout',
+				'agent:event-scout',
 			],
 			'concierge working for alice (on the Lisbon trip)': [
 				`org:${org}`,

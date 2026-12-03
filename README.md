@@ -7,8 +7,10 @@ How it works is in [`docs/architecture/agent-fleet.html`](docs/architecture/agen
 ## What it does
 
 - **Concierge**: the agent you talk to. Answers quick questions with its tools: country basics, exchange rates, German Foreign Office advice, public holidays, typical weather, web search.
-- **Flights** and **destination research**: the concierge hands them bigger jobs and passes on the answer a few minutes later.
-- **Concert scout** and **deal watch**: watch a trip when a traveler asks for it, and what is new is posted into the trip's forum post.
+- **Specialists**: flights, destination research, transport, accommodation, food and budget. The concierge asks only the ones a question needs and passes on the answer a few minutes later.
+- **Day plans**: an itinerary agent writes the plan, and code measures the ways between stops and checks times, walking and bookings before you see it.
+- **Event scout** and **deal watch**: watch a trip when a traveler asks for it, and what is new is posted into the trip's forum post.
+- **Lookups**: places and travel times from the map, the forecast, travel guides, country facts and exchange rates come from free services, not from the model.
 - **Knowledge**: what the fleet remembers. Trip facts are visible only to runs for that trip, and each person has a private area.
 
 Each forum post in Discord is one trip. Only people listed in `TRAVEL_ROSTER` are answered.
@@ -24,7 +26,8 @@ Nothing is watched until a traveler asks the concierge in a trip's post. Each wa
 
 ```bash
 pnpm install
-cp .env.example .env   # set MASTRA_GATEWAY_API_KEY, TRAVELER_SIGNING_KEY, SUBSCRIPTION_SECRET_KEY and TRAVEL_ROSTER
+cp .env.example .env   # set MASTRA_GATEWAY_API_KEY, TRAVELER_SIGNING_KEY, SUBSCRIPTION_SECRET_KEY and TRAVEL_ROSTER,
+                       # and the free keys for the map: GEOAPIFY_API_KEY and ORS_API_KEY
 pnpm dev               # Studio on http://localhost:4111
 ```
 
