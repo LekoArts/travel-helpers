@@ -27,6 +27,7 @@ interface DailyWeatherData {
 	precipitation_sum: number[]
 	weather_code: number[]
 	sunshine_duration: number[]
+	daylight_duration: number[]
 }
 
 export interface HistoricalWeatherResponse {
@@ -42,6 +43,7 @@ export interface HistoricalWeatherResponse {
 		precipitation_sum: string
 		weather_code: string
 		sunshine_duration: string
+		daylight_duration: string
 	}
 }
 
@@ -147,6 +149,7 @@ export async function fetchHistoricalWeather(
 		'precipitation_sum',
 		'weather_code',
 		'sunshine_duration',
+		'daylight_duration',
 	].join(','))
 	url.searchParams.set('timezone', 'auto')
 
@@ -243,11 +246,12 @@ export async function fetchSeasonalForecast(
 }
 
 /**
- * Weather codes from WMO (World Meteorological Organization)
+ * A day counts as sunny when the sun shone for at least half of its daylight.
+ * The archive's weather code cannot say so: it is "overcast" or wetter on
+ * almost every day, however much sun there was.
  */
-function isSunnyWeather(weatherCode: number): boolean {
-	// 0 = Clear sky, 1 = Mainly clear, 2 = Partly cloudy
-	return weatherCode >= 0 && weatherCode <= 2
+function isSunnyDay(sunshineSeconds: number, daylightSeconds: number): boolean {
+	return daylightSeconds > 0 && sunshineSeconds / daylightSeconds >= 0.5
 }
 
 function isRainyWeather(weatherCode: number): boolean {
@@ -280,7 +284,7 @@ export function aggregateHistoricalData(
 		totalMeanTemp += daily.temperature_2m_mean[i]
 		totalPrecipitation += daily.precipitation_sum[i]
 
-		if (isSunnyWeather(daily.weather_code[i])) {
+		if (isSunnyDay(daily.sunshine_duration[i], daily.daylight_duration[i])) {
 			sunnyDays++
 		}
 
@@ -395,6 +399,7 @@ export function keepTravelWindow(
 			precipitation_sum: pick(daily.precipitation_sum),
 			weather_code: pick(daily.weather_code),
 			sunshine_duration: pick(daily.sunshine_duration),
+			daylight_duration: pick(daily.daylight_duration),
 		},
 	}
 }

@@ -15,8 +15,9 @@ describe('weather utilities', () => {
 					temperature_2m_min: [10, 12],
 					temperature_2m_mean: [15, 17],
 					precipitation_sum: [0, 5],
-					weather_code: [0, 61], // 0 = clear, 61 = rain
+					weather_code: [3, 61], // the archive calls even a sunny day overcast
 					sunshine_duration: [28800, 14400],
+					daylight_duration: [43200, 43200],
 				},
 				daily_units: {
 					time: 'iso8601',
@@ -26,6 +27,7 @@ describe('weather utilities', () => {
 					precipitation_sum: 'mm',
 					weather_code: 'wmo code',
 					sunshine_duration: 's',
+					daylight_duration: 's',
 				},
 			}
 
@@ -57,8 +59,9 @@ describe('weather utilities', () => {
 					temperature_2m_min: [8, 9, 10, 11, 12],
 					temperature_2m_mean: [13, 14, 15, 16, 17],
 					precipitation_sum: [0, 2, 4, 6, 8],
-					weather_code: [0, 0, 1, 61, 61],
+					weather_code: [3, 3, 3, 61, 61],
 					sunshine_duration: [28800, 28800, 25200, 14400, 14400],
+					daylight_duration: [43200, 43200, 43200, 43200, 43200],
 				},
 				daily_units: {
 					time: 'iso8601',
@@ -68,6 +71,7 @@ describe('weather utilities', () => {
 					precipitation_sum: 'mm',
 					weather_code: 'wmo code',
 					sunshine_duration: 's',
+					daylight_duration: 's',
 				},
 			}
 
@@ -96,6 +100,7 @@ describe('weather utilities', () => {
 					precipitation_sum: values,
 					weather_code: values,
 					sunshine_duration: values,
+					daylight_duration: values,
 				},
 				daily_units: {
 					time: 'iso8601',
@@ -105,6 +110,7 @@ describe('weather utilities', () => {
 					precipitation_sum: 'mm',
 					weather_code: 'wmo code',
 					sunshine_duration: 's',
+					daylight_duration: 's',
 				},
 			}
 		}

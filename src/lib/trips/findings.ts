@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 /** How long one run may hold findings before another run may take them over. */
 const HOLD_MS = 60 * 60 * 1000
 /** How often a finding is offered to the concierge before it is given up on. */
-export const MAX_OFFERS = 3
+const MAX_OFFERS = 3
 
 /** Findings one run holds, and the proof that it is the run holding them. */
 export interface Hold {

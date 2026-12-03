@@ -51,7 +51,7 @@ export interface HandedOver {
 }
 
 /** Discord takes at most 2000 characters. */
-export const MESSAGE_LENGTH = 1800
+const MESSAGE_LENGTH = 1800
 
 /**
  * Hand findings over one by one. Each finding gets its own decision and its

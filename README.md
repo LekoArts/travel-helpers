@@ -4,25 +4,27 @@ A fleet of travel agents you talk to in Discord. A concierge answers, and specia
 
 The full design is in [`docs/architecture/agent-fleet.html`](docs/architecture/agent-fleet.html).
 
-## Status
+## What it does
 
-The project was restarted from scratch on the current Mastra packages. So far it has one agent, the concierge, with these tools:
+- **Concierge**: the agent you talk to. Answers quick questions with its tools: country basics, exchange rates, German Foreign Office advice, public holidays, typical weather, web search.
+- **Flights** and **destination research**: the concierge hands them bigger jobs and passes on the answer a few minutes later.
+- **Concert scout** and **deal watch**: check every trip each morning and post what is new into the trip's forum post.
+- **Knowledge**: what the fleet remembers. Trip facts are visible only to runs for that trip, and each person has a private area.
 
-- country basics (capital, currency, languages, time zones), cached for 30 days
-- exchange rate to the euro
-- German Foreign Office travel advice
-- public holidays (worldwide, and per German state)
-- typical weather for a place and date range
-- Wikipedia images
-- web search and fetch
+Each forum post in Discord is one trip. Only people listed in `TRAVEL_ROSTER` are answered.
 
-The other agents, the people and trip tables, schedules and Knowledge are designed but not built.
+## Scouts
+
+The first message in a trip's post gives the trip a schedule, `scout-trip-<trip>`, that runs daily at 07:00 Europe/Berlin. It ends 60 days after the last message in the post.
+
+- Each trip costs two web-searching agent runs a day. Pause or delete a schedule in Studio under Schedules.
+- A finding is posted once. In two rare cases that fails: Discord takes a message but reports an error (the finding is posted again the next day), or the server stops while a message is on its way (the finding is not posted again).
 
 ## Run it
 
 ```bash
 pnpm install
-cp .env.example .env   # set MASTRA_GATEWAY_API_KEY
+cp .env.example .env   # set MASTRA_GATEWAY_API_KEY and TRAVEL_ROSTER
 pnpm dev               # Studio on http://localhost:4111
 ```
 
@@ -34,7 +36,7 @@ Discord runs through [Mastra Connect](https://mastra.ai/docs/mastra-platform/con
 
 1. Create an application and bot in the Discord Developer Portal and enable the Message Content intent.
 2. Run `mastra connect add discord` and enter the bot token.
-3. Deploy with `mastra deploy`.
+3. Deploy with `mastra deploy --env-file .env.production`.
 4. In Studio, connect the Discord channel to the concierge and invite the bot to your server.
 
 ## Who can call it

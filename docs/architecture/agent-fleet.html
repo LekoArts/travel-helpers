@@ -141,6 +141,7 @@
 <nav class="toc" aria-label="Sections">
 	<div>
 		<a href="#tldr">Summary</a>
+		<a href="#built">What is built</a>
 		<a href="#diagram">Diagram</a>
 		<a href="#primitives">Mastra primitives</a>
 		<a href="#roster">Agent roster</a>
@@ -171,6 +172,46 @@
 			<li><b>Hosting:</b> deploy with <code>mastra deploy</code> plus the <b>Persistent Server add-on</b>. The Discord Gateway websocket, the in-process scheduler and the notification dispatcher all need a process that never sleeps.</li>
 			<li><b>Models:</b> run on your existing Claude and ChatGPT subscriptions through the OAuth providers in <code>@mastra/code-sdk</code>. The open point is practical: where a deployed server keeps and refreshes the credentials.</li>
 		</ol>
+	</div>
+</section>
+
+<section id="built">
+	<h2>What is built</h2>
+	<div class="card">
+		<p>The sections below this one are the design as it was worked out. This section is what runs today. Where the two differ, this section is right.</p>
+		<table>
+			<thead><tr><th>Part</th><th>As built</th><th>Differs from the design below</th></tr></thead>
+			<tbody>
+				<tr><td>Agents</td><td><code>concierge</code>, <code>flights</code>, <code>destination-research</code>, <code>concert-scout</code>, <code>deal-watch</code>. All top-level, registered in <code>src/mastra/index.ts</code>.</td><td>None.</td></tr>
+				<tr><td>Asking a peer</td><td><code>ask_agent</code> runs the peer as a background task and the concierge passes on the answer when it arrives.</td><td>There is no <code>report</code> tool and no notification inbox.</td></tr>
+				<tr><td>Discord</td><td><code>channels()</code> from <code>@mastra/connect</code>. One private forum per person and one shared forum; each forum post is a trip. Posts in the listed forums are answered without a mention.</td><td>No DM-plus-channel layout, no <code>/link-trip</code> command, no home thread.</td></tr>
+				<tr><td>Who gets in</td><td>The roster is the <code>TRAVEL_ROSTER</code> environment variable. Anyone not on it, and any place that is not a DM or a listed forum, is refused before a run starts.</td><td>Not kept in source or in a table.</td></tr>
+				<tr><td>Knowledge</td><td>Platform Knowledge with the four areas from <a href="#knowledge">Knowledge design</a>. Scopes are derived from the signed traveler of the run in <code>travelerScopes()</code>; scopes sent by a caller are dropped.</td><td>No per-agent notes area. The fleet page is <code>org#fleet</code>.</td></tr>
+				<tr><td>Scouts</td><td>A <code>scout-trip</code> workflow per trip, daily at 07:00 Europe/Berlin. See below.</td><td>A workflow schedule, not a schedule on the agent. No <code>SignalProvider</code> watchers.</td></tr>
+				<tr><td>Web</td><td>Gateway web search and fetch.</td><td>Firecrawl is not set up.</td></tr>
+				<tr><td>Models</td><td>Mastra Gateway with one Gateway key.</td><td>Subscription logins are not used.</td></tr>
+				<tr><td>Hosting</td><td>Mastra platform, persistent server, Turso database in the EU. Studio and the API need an organization member; <code>/health</code> is open.</td><td>None.</td></tr>
+			</tbody>
+		</table>
+		<h3>How a scout finding reaches a trip</h3>
+		<ol>
+			<li>The first message in a trip's post creates the trip's schedule. It ends 60 days after the last message there, and every new message extends it.</li>
+			<li>Each morning both scouts run for the trip and return findings as data: a key, a title, a detail and one link. Findings without a usable link, and repeats of a key, are dropped.</li>
+			<li>Findings the trip has not heard of are held in a ledger so a second run cannot take them.</li>
+			<li>The concierge decides per finding whether the trip should hear of it and writes the message. This run has no tools and no conversation: a finding is text from the web, and a run without tools cannot be talked into writing Knowledge or asking another agent.</li>
+			<li>The workflow posts each message itself. A message is refused when it is longer than Discord allows or links anywhere but the finding's own page.</li>
+			<li>A finding is marked as posting before its message goes out and as told once Discord took it. Told and declined findings are never offered again. Others are offered again the next morning, three times at most.</li>
+			<li>Each posted message is added to the trip's conversation, so the concierge knows it when someone replies.</li>
+		</ol>
+		<h3>Known limits</h3>
+		<ul>
+			<li><b>A finding can appear twice.</b> When Discord takes a message but the call still reports an error, the finding is offered again the next day.</li>
+			<li><b>A finding can be lost.</b> When the server stops between marking a finding as posting and Discord taking the message, it is not offered again. Posting twice was judged worse than missing one.</li>
+			<li><b>Posting has not been seen in a real forum post yet.</b> Everything up to the Discord call is tested; the call itself waits for a trip post to test against.</li>
+			<li><b>The decision run still sees pinned Knowledge.</b> It has no tools, but pinned pages of the trip's own areas are in its context, and it writes free text into the trip's post.</li>
+			<li><b>Each trip costs two web-searching agent runs a day</b> for as long as its schedule lives. Pause or delete a trip's schedule in Studio under Schedules (<code>scout-trip-&lt;trip&gt;</code>); a paused schedule stays paused.</li>
+			<li><b>A scout skips the search</b> when the trip's destination or dates are not in Knowledge, or the trip is over.</li>
+		</ul>
 	</div>
 </section>
 
