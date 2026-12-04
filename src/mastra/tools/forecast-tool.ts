@@ -1,5 +1,6 @@
 import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
+import { explain } from '../../lib/travel/errors'
 import { getForecast } from '../../lib/travel/forecast'
 import { findLocation } from '../../lib/travel/places'
 
@@ -30,9 +31,7 @@ export const forecastTool = createTool({
 		catch (error) {
 			return {
 				status: 'error' as const,
-				errorMessage: error instanceof Error
-					? error.message
-					: 'Unknown error',
+				errorMessage: explain(error),
 			}
 		}
 	},

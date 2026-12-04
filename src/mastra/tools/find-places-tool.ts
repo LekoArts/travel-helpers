@@ -1,6 +1,7 @@
 import type { PlaceKind } from '../../lib/travel/places'
 import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
+import { explain } from '../../lib/travel/errors'
 import { findLocation, findPlaces, PLACE_KINDS } from '../../lib/travel/places'
 
 const kinds = Object.keys(PLACE_KINDS) as [PlaceKind, ...PlaceKind[]]
@@ -35,9 +36,7 @@ export const findPlacesTool = createTool({
 		catch (error) {
 			return {
 				status: 'error' as const,
-				errorMessage: error instanceof Error
-					? error.message
-					: 'Unknown error',
+				errorMessage: explain(error),
 			}
 		}
 	},

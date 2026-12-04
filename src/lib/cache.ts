@@ -13,6 +13,9 @@ export const DAILY_LIMITS: Record<string, number> = {
 	// Fair use, no key.
 	'open-meteo': 5000,
 	'wikivoyage': 2000,
+	// Community servers without a key, asked only when the first source cannot answer.
+	'valhalla': 200,
+	'photon': 500,
 }
 
 export const HOUR_MS = 60 * 60 * 1000
@@ -20,20 +23,70 @@ export const DAY_MS = 24 * HOUR_MS
 /** How long an answer that ran out is kept, to fall back on when its provider fails. */
 const KEEP_STALE_MS = 30 * DAY_MS
 
-/** Thrown when a provider's requests for today are used up and nothing is stored to answer from. */
-export class QuotaReached extends Error {
-	constructor(provider: string) {
-		super(`Today's free requests to ${provider} are used up. Try again tomorrow.`)
+/**
+ * Why a lookup gave no answer:
+ * - `not-configured`: the provider's key is not set;
+ * - `unsupported-region`: the provider has no data for the place or date;
+ * - `quota`: this app's cap or the provider's own limit is used up;
+ * - `timeout`: no answer in time;
+ * - `upstream-invalid`: an answer that is not in the expected shape;
+ * - `transient`: the provider cannot be reached or is failing right now.
+ */
+export type LookupFailure = 'not-configured' | 'unsupported-region' | 'quota' | 'timeout' | 'upstream-invalid' | 'transient'
+
+/** A lookup that failed for a reason code can act on. `explain()` in `travel/errors.ts` words it for a traveler. */
+export class LookupError extends Error {
+	constructor(readonly kind: LookupFailure, readonly provider: string, message = `${provider}: ${kind}`, options?: ErrorOptions) {
+		super(message, options)
+		this.name = 'LookupError'
 	}
+}
+
+/** Thrown when a provider's requests for the day or the month are used up and nothing is stored to answer from. */
+export class QuotaReached extends LookupError {
+	constructor(provider: string, readonly period: 'day' | 'month' = 'day') {
+		super('quota', provider, period === 'day'
+			? `Today's free requests to ${provider} are used up. Try again tomorrow.`
+			: `This month's free requests to ${provider} are used up.`)
+		this.name = 'QuotaReached'
+	}
+}
+
+/** The failure behind a response that is not ok: a limit, a provider in trouble, or a request it refused. */
+export function httpFailure(provider: string, status: number, message: string): Error {
+	if (status === 429)
+		return new LookupError('quota', provider, message)
+	if (status === 408 || status >= 500)
+		return new LookupError('transient', provider, message)
+	return new Error(message)
+}
+
+/** Name a failed request: a timeout that ran out, or a connection that failed. Anything else stays as it is. */
+function named(error: unknown, provider: string): unknown {
+	if (error instanceof LookupError || !(error instanceof Error))
+		return error
+	if (error.name === 'TimeoutError')
+		return new LookupError('timeout', provider, error.message, { cause: error })
+	if (error instanceof TypeError && error.message === 'fetch failed')
+		return new LookupError('transient', provider, error.message, { cause: error })
+	return error
+}
+
+export interface LookupOptions {
+	/** The most requests in one UTC month, counted next to the provider's daily limit. */
+	monthlyCap?: number
+	/** False for an answer the provider forbids keeping: requests are counted, nothing is stored or read back. */
+	store?: boolean
 }
 
 export interface LookupCache {
 	/**
 	 * Answer from the stored copy while it is fresh, otherwise ask the provider
 	 * and store what it says. A stored copy that ran out is still used when
-	 * the provider fails or today's requests are used up.
+	 * the provider fails or its requests are used up. Callers that ask for the
+	 * same key at the same moment share one request.
 	 */
-	cached: <T>(provider: string, key: string, maxAgeMs: number, load: () => Promise<T>) => Promise<T>
+	cached: <T>(provider: string, key: string, maxAgeMs: number, load: () => Promise<T>, options?: LookupOptions) => Promise<T>
 }
 
 /** Keep provider answers in the project database, and count each provider's requests per day. */
@@ -47,25 +100,33 @@ export function createLookupCache(client: Client, limits: Record<string, number>
 		throw error
 	})
 
-	/** Count one request. False when today's are used up. */
-	async function spend(provider: string): Promise<boolean> {
-		const limit = limits[provider]
-		if (limit === undefined)
-			return true
+	/** Count one request in a period, a day as `2027-03-01` or a month as `2027-03`. False when the period is used up. */
+	async function count(provider: string, period: string, limit: number): Promise<boolean> {
 		if (limit <= 0)
 			return false
 		const { rows } = await client.execute({
 			sql: 'INSERT INTO provider_calls (provider, day, calls) VALUES (?, ?, 1) ON CONFLICT (provider, day) DO UPDATE SET calls = calls + 1 WHERE calls < ? RETURNING calls',
-			args: [
-				provider,
-				new Date(now()).toISOString().slice(0, 10),
-				limit,
-			],
+			args: [provider, period, limit],
 		})
 		return rows.length > 0
 	}
 
-	/** Once a day, drop answers that ran out a month ago and counts of past weeks. */
+	/**
+	 * Count one request. Says which period is used up when one is. The month
+	 * is counted first: a request refused for the day then still counts
+	 * against the month, which errs on the side of asking less.
+	 */
+	async function spend(provider: string, monthlyCap?: number): Promise<'day' | 'month' | undefined> {
+		const today = new Date(now()).toISOString().slice(0, 10)
+		if (monthlyCap !== undefined && !await count(provider, today.slice(0, 7), monthlyCap))
+			return 'month'
+		const limit = limits[provider]
+		if (limit !== undefined && !await count(provider, today, limit))
+			return 'day'
+		return undefined
+	}
+
+	/** Once a day, drop answers that ran out a month ago, and counts of past weeks and past months. */
 	let tidiedAt = 0
 	function tidy(): void {
 		if (now() - tidiedAt < DAY_MS)
@@ -77,9 +138,11 @@ export function createLookupCache(client: Client, limits: Record<string, number>
 				args: [now() - KEEP_STALE_MS],
 			},
 			{
-				sql: 'DELETE FROM provider_calls WHERE day < ?',
+				// A day's count is ten characters long, a month's seven.
+				sql: 'DELETE FROM provider_calls WHERE (length(day) = 10 AND day < ?) OR (length(day) = 7 AND day < ?)',
 				args: [
 					new Date(now() - 7 * DAY_MS).toISOString().slice(0, 10),
+					new Date(now() - 62 * DAY_MS).toISOString().slice(0, 7),
 				],
 			},
 		], 'write').catch(() => {
@@ -88,38 +151,40 @@ export function createLookupCache(client: Client, limits: Record<string, number>
 		})
 	}
 
-	return {
-		async cached<T>(provider: string, key: string, maxAgeMs: number, load: () => Promise<T>): Promise<T> {
-			await tables()
-			tidy()
-			const { rows } = await client.execute({
-				sql: 'SELECT data, expires_at FROM lookup_cache WHERE provider = ? AND key = ?',
-				args: [provider, key],
-			})
-			const stored = rows[0]
-			if (stored && Number(stored.expires_at) > now())
-				return JSON.parse(String(stored.data)) as T
+	async function lookUp<T>(provider: string, key: string, maxAgeMs: number, load: () => Promise<T>, { monthlyCap, store = true }: LookupOptions): Promise<T> {
+		await tables()
+		tidy()
+		const stored = store
+			? (await client.execute({
+					sql: 'SELECT data, expires_at FROM lookup_cache WHERE provider = ? AND key = ?',
+					args: [provider, key],
+				})).rows[0]
+			: undefined
+		if (stored && Number(stored.expires_at) > now())
+			return JSON.parse(String(stored.data)) as T
 
-			if (!await spend(provider)) {
-				if (stored)
-					return JSON.parse(String(stored.data)) as T
-				throw new QuotaReached(provider)
-			}
-			let fresh: T
-			try {
-				// `fetch` throws this when the connection fails, which often works the
-				// second time. The second try is a request too, and is counted.
-				fresh = await load().catch(async (error: unknown) => {
-					if (error instanceof TypeError && error.message === 'fetch failed' && await spend(provider))
-						return load()
-					throw error
-				})
-			}
-			catch (error) {
-				if (stored)
-					return JSON.parse(String(stored.data)) as T
+		const usedUp = await spend(provider, monthlyCap)
+		if (usedUp) {
+			if (stored)
+				return JSON.parse(String(stored.data)) as T
+			throw new QuotaReached(provider, usedUp)
+		}
+		let fresh: T
+		try {
+			// `fetch` throws this when the connection fails, which often works the
+			// second time. The second try is a request too, and is counted.
+			fresh = await load().catch(async (error: unknown) => {
+				if (error instanceof TypeError && error.message === 'fetch failed' && !await spend(provider, monthlyCap))
+					return load()
 				throw error
-			}
+			})
+		}
+		catch (error) {
+			if (stored)
+				return JSON.parse(String(stored.data)) as T
+			throw named(error, provider)
+		}
+		if (store) {
 			await client.execute({
 				sql: 'INSERT INTO lookup_cache (provider, key, data, expires_at) VALUES (?, ?, ?, ?) ON CONFLICT (provider, key) DO UPDATE SET data = excluded.data, expires_at = excluded.expires_at',
 				args: [
@@ -129,7 +194,22 @@ export function createLookupCache(client: Client, limits: Record<string, number>
 					now() + maxAgeMs,
 				],
 			})
-			return fresh
+		}
+		return fresh
+	}
+
+	/** Lookups on their way, by provider and key, so a second caller waits for the first one's answer. */
+	const underway = new Map<string, Promise<unknown>>()
+
+	return {
+		cached<T>(provider: string, key: string, maxAgeMs: number, load: () => Promise<T>, options: LookupOptions = {}): Promise<T> {
+			const id = JSON.stringify([provider, key])
+			const waiting = underway.get(id)
+			if (waiting)
+				return waiting as Promise<T>
+			const lookup = lookUp(provider, key, maxAgeMs, load, options).finally(() => underway.delete(id))
+			underway.set(id, lookup)
+			return lookup
 		},
 	}
 }

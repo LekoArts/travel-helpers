@@ -1,0 +1,312 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DAILY_LIMITS, LookupError } from '../../cache'
+import { findLocation } from '../places'
+import { fromValhalla, travelTimes } from '../routes'
+
+vi.mock('../../db', async () => {
+	const { createClient } = await import('@libsql/client')
+	return {
+		database: createClient({ url: ':memory:' }),
+	}
+})
+
+const limits = { ...DAILY_LIMITS }
+/** Every request the code under test sends, by host. */
+let asked: string[]
+/** What each host answers: a body, or a status to fail with. */
+let answers: Record<string, unknown>
+
+const lisbon = {
+	results: [
+		{
+			name: 'Rossio',
+			formatted: 'Rossio, Lisbon, Portugal',
+			lat: 38.7139,
+			lon: -9.1394,
+			country_code: 'pt',
+			timezone: { name: 'Europe/Lisbon' },
+		},
+	],
+}
+const photon = {
+	type: 'FeatureCollection',
+	features: [
+		{
+			type: 'Feature',
+			properties: {
+				name: 'Tower of Belém',
+				street: 'Avenida de Brasília',
+				city: 'Lisbon',
+				country: 'Portugal',
+				countrycode: 'PT',
+			},
+			geometry: {
+				type: 'Point',
+				coordinates: [-9.2159288, 38.691586],
+			},
+		},
+	],
+}
+const zones = {
+	results: [
+		{ country_code: 'US', timezone: 'America/Chicago' },
+		{ country_code: 'PT', timezone: 'Europe/Lisbon' },
+	],
+}
+const ors = {
+	durations: [
+		[0, 600],
+		[660, 0],
+	],
+	distances: [
+		[0, 800],
+		[850, 0],
+	],
+}
+const valhalla = {
+	sources_to_targets: [
+		[
+			{
+				from_index: 0,
+				to_index: 0,
+				time: 0,
+				distance: 0,
+			},
+			{
+				from_index: 0,
+				to_index: 1,
+				time: 5984,
+				distance: 8.155,
+			},
+		],
+		[
+			{
+				from_index: 1,
+				to_index: 0,
+				time: 5932,
+				distance: 7.951,
+			},
+			{
+				from_index: 1,
+				to_index: 1,
+				time: null,
+				distance: null,
+			},
+		],
+	],
+	units: 'kilometers',
+}
+
+beforeEach(() => {
+	asked = []
+	answers = {}
+	vi.stubEnv('GEOAPIFY_API_KEY', 'test-key')
+	vi.stubEnv('ORS_API_KEY', 'test-key')
+	vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+		const { host } = new URL(String(input))
+		asked.push(host)
+		if (host !== 'api.geoapify.com' && host !== 'api.heigit.org' && host !== 'geocoding-api.open-meteo.com')
+			expect(new Headers(init?.headers).get('User-Agent')).toContain('travel-helpers')
+		const answer = answers[host]
+		if (answer === 'down')
+			throw new TypeError('fetch failed')
+		if (typeof answer === 'number')
+			return new Response('{}', { status: answer })
+		return Response.json(answer)
+	}))
+})
+
+afterEach(() => {
+	Object.assign(DAILY_LIMITS, limits)
+	vi.unstubAllGlobals()
+	vi.unstubAllEnvs()
+})
+
+describe('finding a position', () => {
+	it('does not ask the second source after a good answer', async () => {
+		answers = { 'api.geoapify.com': lisbon }
+
+		const found = await findLocation('Rossio, Lisbon')
+
+		expect(found).toMatchObject({ lat: 38.7139, timezone: 'Europe/Lisbon', source: 'OpenStreetMap via Geoapify' })
+		expect(asked).toEqual(['api.geoapify.com'])
+	})
+
+	it('does not ask the second source when the first knows no such place', async () => {
+		answers = {
+			'api.geoapify.com': { results: [] },
+		}
+
+		expect(await findLocation('Nowhere at all')).toBeUndefined()
+		expect(asked).toEqual(['api.geoapify.com'])
+	})
+
+	it('asks Photon once the day\'s map requests are used up, and takes the time zone from the city', async () => {
+		DAILY_LIMITS.geoapify = 0
+		answers = { 'photon.komoot.io': photon, 'geocoding-api.open-meteo.com': zones }
+
+		const found = await findLocation('Torre de Belém')
+
+		expect(found).toEqual({
+			name: 'Tower of Belém',
+			address: 'Tower of Belém, Avenida de Brasília, Lisbon, Portugal',
+			lat: 38.691586,
+			lon: -9.2159288,
+			countryCode: 'PT',
+			timezone: 'Europe/Lisbon',
+			source: 'OpenStreetMap via Photon',
+		})
+		expect(asked).toEqual(['photon.komoot.io', 'geocoding-api.open-meteo.com'])
+	})
+
+	it('asks Photon when the first source is down or over its own limit', async () => {
+		const inPorto = {
+			features: [
+				{
+					...photon.features[0]!,
+					properties: { name: 'Torre dos Clérigos', city: 'Porto', countrycode: 'PT' },
+				},
+			],
+		}
+		answers = { 'api.geoapify.com': 503, 'photon.komoot.io': inPorto, 'geocoding-api.open-meteo.com': 500 }
+		const whenFailing = await findLocation('Belém tower, failing')
+		answers = { ...answers, 'api.geoapify.com': 429 }
+		const whenLimited = await findLocation('Belém tower, limited')
+
+		// The zone could not be told, and the place is still found.
+		expect(whenFailing).toMatchObject({ source: 'OpenStreetMap via Photon', timezone: '' })
+		expect(whenLimited).toMatchObject({ source: 'OpenStreetMap via Photon' })
+	})
+
+	it('does not ask Photon for a failure it cannot make up for', async () => {
+		answers = { 'api.geoapify.com': 401 }
+		await expect(findLocation('Refused')).rejects.toThrow('Geoapify request failed (401)')
+
+		answers = {
+			'api.geoapify.com': { nothing: true },
+		}
+		await expect(findLocation('Unreadable')).rejects.toMatchObject({ kind: 'upstream-invalid' })
+
+		vi.stubEnv('GEOAPIFY_API_KEY', '')
+		await expect(findLocation('No key')).rejects.toMatchObject({ kind: 'not-configured' })
+		expect(asked).not.toContain('photon.komoot.io')
+	})
+
+	it('reports the first failure when the second source fails too', async () => {
+		DAILY_LIMITS.geoapify = 0
+		answers = {
+			'photon.komoot.io': { features: 'none' },
+		}
+
+		await expect(findLocation('Both fail')).rejects.toMatchObject({ kind: 'quota', provider: 'geoapify' })
+	})
+
+	it('stops at Photon\'s own daily limit', async () => {
+		DAILY_LIMITS.geoapify = 0
+		DAILY_LIMITS.photon = 0
+
+		await expect(findLocation('Capped twice')).rejects.toMatchObject({ kind: 'quota', provider: 'geoapify' })
+		expect(asked).toEqual([])
+	})
+})
+
+describe('measuring travel times', () => {
+	const points = (shift: number) => [
+		{ lat: 38.7139 + shift, lon: -9.1394 },
+		{ lat: 38.6916 + shift, lon: -9.216 },
+	]
+
+	it('does not ask the second source after a good answer', async () => {
+		answers = { 'api.heigit.org': ors }
+
+		const times = await travelTimes(points(0.001), 'walk')
+
+		expect(times).toMatchObject({
+			minutes: [
+				[0, 10],
+				[11, 0],
+			],
+			source: 'OpenRouteService on OpenStreetMap data',
+		})
+		expect(asked).toEqual(['api.heigit.org'])
+	})
+
+	it('asks Valhalla once the day\'s requests are used up', async () => {
+		DAILY_LIMITS['ors-matrix'] = 0
+		answers = { 'valhalla1.openstreetmap.de': valhalla }
+
+		const times = await travelTimes(points(0.002), 'hike')
+
+		expect(times).toMatchObject({
+			mode: 'hike',
+			minutes: [
+				[0, 100],
+				[99, null],
+			],
+			km: [
+				[0, 8.2],
+				[8, null],
+			],
+			source: 'Valhalla (FOSSGIS) on OpenStreetMap data',
+		})
+		expect(asked).toEqual(['valhalla1.openstreetmap.de'])
+		const [, init] = vi.mocked(fetch).mock.calls[0]!
+		expect(JSON.parse(String(init!.body))).toMatchObject({
+			costing: 'pedestrian',
+			units: 'kilometers',
+			sources: [
+				{ lat: 38.7159, lon: -9.1394 },
+				{ lat: 38.6936, lon: -9.216 },
+			],
+		})
+	})
+
+	it('asks Valhalla when the first source cannot be reached', async () => {
+		answers = { 'api.heigit.org': 'down', 'valhalla1.openstreetmap.de': valhalla }
+
+		const times = await travelTimes(points(0.003), 'drive')
+
+		expect(times.source).toContain('Valhalla')
+		// The failed connection is tried once more before the second source is asked.
+		expect(asked).toEqual(['api.heigit.org', 'api.heigit.org', 'valhalla1.openstreetmap.de'])
+	})
+
+	it('does not ask Valhalla for a request the first source refused or answered unreadably', async () => {
+		answers = { 'api.heigit.org': 400 }
+		await expect(travelTimes(points(0.004), 'walk')).rejects.toThrow('OpenRouteService request failed (400)')
+
+		answers = {
+			'api.heigit.org': {
+				durations: [
+					[0],
+				],
+				distances: [
+					[0],
+				],
+			},
+		}
+		await expect(travelTimes(points(0.005), 'walk')).rejects.toMatchObject({ kind: 'upstream-invalid' })
+		expect(asked).not.toContain('valhalla1.openstreetmap.de')
+	})
+
+	it('reports the first failure when Valhalla fails too', async () => {
+		DAILY_LIMITS['ors-matrix'] = 0
+		answers = { 'valhalla1.openstreetmap.de': 400 }
+
+		await expect(travelTimes(points(0.006), 'walk')).rejects.toMatchObject({ kind: 'quota', provider: 'ors-matrix' })
+	})
+})
+
+describe('fromValhalla', () => {
+	it('refuses a matrix of the wrong size or with cells that are not numbers', () => {
+		expect(() => fromValhalla('walk', valhalla, 'now', 3)).toThrow(LookupError)
+		expect(() => fromValhalla('walk', {
+			sources_to_targets: [
+				[
+					{ time: '5', distance: 1 },
+				],
+			],
+		}, 'now', 1)).toThrow(LookupError)
+		expect(() => fromValhalla('walk', { error: 'Path distance exceeds the max distance limit' }, 'now', 2)).toThrow(LookupError)
+	})
+})

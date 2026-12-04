@@ -1,6 +1,7 @@
 import type { TravelMode } from '../../lib/travel/routes'
 import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
+import { explain } from '../../lib/travel/errors'
 import { findLocation } from '../../lib/travel/places'
 import { TRAVEL_MODES, travelTimes } from '../../lib/travel/routes'
 
@@ -41,9 +42,7 @@ export const travelTimesTool = createTool({
 		catch (error) {
 			return {
 				status: 'error' as const,
-				errorMessage: error instanceof Error
-					? error.message
-					: 'Unknown error',
+				errorMessage: explain(error),
 			}
 		}
 	},

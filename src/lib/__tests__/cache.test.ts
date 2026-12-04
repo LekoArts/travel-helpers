@@ -1,6 +1,6 @@
 import { createClient } from '@libsql/client'
 import { describe, expect, it, vi } from 'vitest'
-import { createLookupCache, QuotaReached } from '../cache'
+import { createLookupCache, httpFailure, LookupError, QuotaReached } from '../cache'
 
 function cache(limits: Record<string, number> = {}) {
 	const clock = {
@@ -137,5 +137,174 @@ describe('the lookup cache', () => {
 		await lookups.cached('p', 'a', 1000, load)
 
 		expect(load).toHaveBeenCalledTimes(1)
+	})
+
+	it('names a used-up day as a quota failure', async () => {
+		const { lookups } = cache({ p: 0 })
+
+		const failure = await lookups.cached('p', 'a', 1000, async () => 'x').catch((error: unknown) => error)
+
+		expect(failure).toBeInstanceOf(QuotaReached)
+		expect(failure).toBeInstanceOf(LookupError)
+		expect(failure).toMatchObject({ kind: 'quota', provider: 'p', period: 'day' })
+	})
+
+	it('names a request that ran out of time as a timeout', async () => {
+		const { lookups } = cache()
+
+		const failure = await lookups.cached('p', 'a', 1000, async () => {
+			// What `fetch` rejects with when its `AbortSignal.timeout()` runs out.
+			const signal = AbortSignal.timeout(0)
+			await new Promise(resolve => signal.addEventListener('abort', resolve))
+			throw signal.reason
+		}).catch((error: unknown) => error)
+
+		expect(failure).toBeInstanceOf(LookupError)
+		expect(failure).toMatchObject({ kind: 'timeout', provider: 'p' })
+	})
+
+	it('names a connection that failed twice as transient', async () => {
+		const { lookups } = cache()
+		const down = vi.fn().mockRejectedValue(new TypeError('fetch failed'))
+
+		const failure = await lookups.cached('p', 'a', 1000, down).catch((error: unknown) => error)
+
+		expect(failure).toMatchObject({ kind: 'transient', provider: 'p' })
+		expect(down).toHaveBeenCalledTimes(2)
+	})
+
+	it('passes on the kind a lookup names itself', async () => {
+		const { lookups } = cache()
+		const kinds = ['not-configured', 'unsupported-region', 'upstream-invalid'] as const
+
+		for (const kind of kinds) {
+			const failure = await lookups.cached('p', kind, 1000, async () => {
+				throw new LookupError(kind, 'p')
+			}).catch((error: unknown) => error)
+			expect(failure).toMatchObject({ kind, provider: 'p' })
+		}
+	})
+
+	it('does not store an answer its lookup refused as unreadable', async () => {
+		const { lookups, clock } = cache()
+		await lookups.cached('p', 'a', 1000, async () => 'good')
+		clock.now += 5000
+
+		const answer = await lookups.cached('p', 'a', 1000, async () => {
+			throw new LookupError('upstream-invalid', 'p')
+		})
+		clock.now += 5000
+
+		expect(answer).toBe('good')
+		expect(await lookups.cached('p', 'a', 1000, async () => {
+			throw new Error('down')
+		})).toBe('good')
+	})
+
+	it('reads a limit or a provider in trouble from the response status', () => {
+		expect(httpFailure('p', 429, 'm')).toMatchObject({ kind: 'quota' })
+		expect(httpFailure('p', 503, 'm')).toMatchObject({ kind: 'transient' })
+		expect(httpFailure('p', 408, 'm')).toMatchObject({ kind: 'transient' })
+		expect(httpFailure('p', 400, 'm')).not.toBeInstanceOf(LookupError)
+		expect(httpFailure('p', 400, 'm').message).toBe('m')
+	})
+
+	it('stops at the monthly cap and starts again in the next month', async () => {
+		const { lookups, clock } = cache()
+		clock.now = Date.parse('2027-03-30T10:00:00Z')
+		const load = vi.fn(async () => 'x')
+		const capped = { monthlyCap: 2 }
+
+		await lookups.cached('p', 'a', 1000, load, capped)
+		clock.now += 24 * 60 * 60 * 1000
+		await lookups.cached('p', 'b', 1000, load, capped)
+		const failure = await lookups.cached('p', 'c', 1000, load, capped).catch((error: unknown) => error)
+
+		expect(failure).toBeInstanceOf(QuotaReached)
+		expect(failure).toMatchObject({ kind: 'quota', period: 'month' })
+		expect(load).toHaveBeenCalledTimes(2)
+
+		// 1 April, UTC.
+		clock.now += 24 * 60 * 60 * 1000
+		expect(await lookups.cached('p', 'c', 1000, load, capped)).toBe('x')
+		expect(load).toHaveBeenCalledTimes(3)
+	})
+
+	it('holds the daily limit and the monthly cap together', async () => {
+		const { lookups, clock } = cache({ p: 1 })
+		const load = vi.fn(async () => 'x')
+		const capped = { monthlyCap: 2 }
+
+		await lookups.cached('p', 'a', 1000, load, capped)
+		await expect(lookups.cached('p', 'b', 1000, load, capped)).rejects.toMatchObject({ period: 'day' })
+		clock.now += 24 * 60 * 60 * 1000
+		// The refused request counted against the month, so the month is used up now.
+		await expect(lookups.cached('p', 'b', 1000, load, capped)).rejects.toMatchObject({ period: 'month' })
+		expect(load).toHaveBeenCalledTimes(1)
+	})
+
+	it('keeps the month\'s count while it tidies up past days', async () => {
+		const client = createClient({ url: ':memory:' })
+		const clock = {
+			now: Date.parse('2027-03-01T10:00:00Z'),
+		}
+		const lookups = createLookupCache(client, {}, () => clock.now)
+		const load = vi.fn(async () => 'x')
+		await lookups.cached('p', 'a', 1000, load, { monthlyCap: 1 })
+		// The tidying of this lookup runs in the background and drops what is old by then.
+		clock.now += 20 * 24 * 60 * 60 * 1000
+		await lookups.cached('q', 'other', 1000, load)
+		await vi.waitFor(async () => {
+			const { rows } = await client.execute('SELECT key FROM lookup_cache')
+			expect(rows).toHaveLength(2)
+		})
+		await new Promise(resolve => setTimeout(resolve, 20))
+
+		await expect(lookups.cached('p', 'b', 1000, load, { monthlyCap: 1 })).rejects.toMatchObject({ period: 'month' })
+	})
+
+	it('stores nothing and reads nothing back when told not to', async () => {
+		const client = createClient({ url: ':memory:' })
+		const lookups = createLookupCache(client, { p: 2 }, () => Date.parse('2027-03-01T10:00:00Z'))
+		const load = vi.fn(async () => 'x')
+
+		await lookups.cached('p', 'a', 1000, load, { store: false })
+		await lookups.cached('p', 'a', 1000, load, { store: false })
+
+		expect(load).toHaveBeenCalledTimes(2)
+		expect((await client.execute('SELECT key FROM lookup_cache')).rows).toEqual([])
+		// Still counted: the third request is over the limit, and there is no stored answer to fall back on.
+		await expect(lookups.cached('p', 'a', 1000, load, { store: false })).rejects.toBeInstanceOf(QuotaReached)
+	})
+
+	it('sends one request when two ask for the same thing at the same moment', async () => {
+		const { lookups } = cache({ p: 5 })
+		let answer!: (value: string) => void
+		const load = vi.fn(() => new Promise<string>((resolve) => {
+			answer = resolve
+		}))
+
+		const first = lookups.cached('p', 'a', 1000, load)
+		const second = lookups.cached('p', 'a', 1000, load)
+		const other = lookups.cached('p', 'b', 1000, async () => 'b')
+		await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1))
+		answer('a')
+
+		expect(await Promise.all([first, second, other])).toEqual(['a', 'a', 'b'])
+		expect(load).toHaveBeenCalledTimes(1)
+	})
+
+	it('asks again after a shared request failed', async () => {
+		const { lookups } = cache()
+		const load = vi.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValueOnce('ok')
+
+		const both = await Promise.allSettled([
+			lookups.cached('p', 'a', 1000, load),
+			lookups.cached('p', 'a', 1000, load),
+		])
+
+		expect(both.map(result => result.status)).toEqual(['rejected', 'rejected'])
+		expect(await lookups.cached('p', 'a', 1000, load)).toBe('ok')
+		expect(load).toHaveBeenCalledTimes(2)
 	})
 })

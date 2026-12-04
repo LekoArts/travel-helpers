@@ -1,5 +1,6 @@
 import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
+import { explain } from '../../lib/travel/errors'
 import { getGuide } from '../../lib/travel/guide'
 
 /** A guide to a big city runs to 60,000 characters. One section is enough to work with. */
@@ -48,9 +49,7 @@ export const travelGuideTool = createTool({
 		catch (error) {
 			return {
 				status: 'error' as const,
-				errorMessage: error instanceof Error
-					? error.message
-					: 'Unknown error',
+				errorMessage: explain(error),
 			}
 		}
 	},
