@@ -464,12 +464,41 @@ describe('hours from the map', () => {
 
 		const checked = await measureAndCheck(day, lisbon, noWays, undefined, findHours)
 
-		expect(findHours).toHaveBeenCalledWith({ name: 'Museu do Azulejo', lat: 25, lon: 121.5 })
+		expect(findHours).toHaveBeenCalledWith({ name: 'Museu do Azulejo', lat: 25, lon: 121.5 }, 'missing')
 		expect(checked.plan.days[0]!.stops[0]).toMatchObject({ openingHours: 'Tu-Su 10:00-18:00', hoursSource: 'map' })
 		expect(errors(checked)).toEqual([
 			expect.stringContaining('Its opening hours (from the map): Tu-Su 10:00-18:00.'),
 		])
 		expect(checked.provisional).toEqual([])
+	})
+
+	it('judges a stop by hours that may not be kept, and keeps them off the stop and out of every message', async () => {
+		const day = plan([
+			'2027-03-15',
+			stop('Open Cafe', '09:00', '10:00'),
+			stop('Museu do Azulejo', '10:30', '12:00'),
+			stop('Odd Place', '13:00', '14:00'),
+		])
+		const said: Record<string, string> = {
+			'Open Cafe': 'Mo-Su 08:00-20:00',
+			'Museu do Azulejo': 'Tu-Su 10:00-18:00',
+			'Odd Place': 'whenever',
+		}
+		const findHours = vi.fn(async ({ name }: { name: string }) => ({ text: said[name]!, by: 'Google Maps' }))
+
+		const checked = await measureAndCheck(day, lisbon, noWays, undefined, findHours)
+
+		// Closed is an issue that names who said so, without the hours.
+		expect(errors(checked)).toEqual([
+			'"Museu do Azulejo" is closed for some or all of 10:30 to 12:00 on Monday 2027-03-15, by Google Maps. place_details gives its hours.',
+		])
+		// Open is neither an issue nor unconfirmed; hours that cannot be read leave the stop unconfirmed.
+		expect(checked.provisional.map(p => p.name)).toEqual(['Odd Place'])
+		// Nothing of what was said is in what gets stored.
+		const kept = JSON.stringify(checked)
+		for (const text of Object.values(said))
+			expect(kept).not.toContain(text)
+		expect(checked.plan.days[0]!.stops.every(s => !s.openingHours)).toBe(true)
 	})
 
 	it('leaves a stop provisional when the map has nothing or the lookup fails', async () => {

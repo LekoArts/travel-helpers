@@ -184,6 +184,16 @@ const held = (stop: Stop): boolean => stop.fixed || stop.kind === 'work'
 /** What the map says about the hours of a stop that carries its own page's. */
 export type MapHours = Map<Stop, string>
 
+/** Hours a stop may be judged by but that may not be kept, as Google's: they never go on the stop. */
+export interface UnkeptHours { text: string, by: string }
+export type JudgedBy = Map<Stop, UnkeptHours>
+
+/**
+ * Looks up a stop's hours: `missing` for a stop that has none, `compare` to set the map beside a
+ * stop's own page. Text is the map's and goes on the stop; `UnkeptHours` only judges it.
+ */
+export type FindHours = (stop: Point & { name: string }, why: 'missing' | 'compare') => Promise<string | UnkeptHours | undefined>
+
 /**
  * The plan with the map's hours on stops that came without any. At most
  * `MAX_HOURS_LOOKUPS` stops are asked for. A lookup that fails or finds
@@ -193,7 +203,7 @@ export type MapHours = Map<Stop, string>
  * from their own page: the map's are put there, next to the stop and not on
  * it, so the check can show both where they disagree.
  */
-export async function addHours(plan: Plan, findHours: (stop: Point & { name: string }) => Promise<string | undefined>, signal?: AbortSignal, beside?: MapHours): Promise<Plan> {
+export async function addHours(plan: Plan, findHours: FindHours, signal?: AbortSignal, beside?: MapHours, judgedBy?: JudgedBy): Promise<Plan> {
 	let asked = 0
 	const days = []
 	for (const day of plan.days) {
@@ -205,8 +215,10 @@ export async function addHours(plan: Plan, findHours: (stop: Point & { name: str
 			}
 			signal?.throwIfAborted()
 			asked++
-			const found = await findHours({ name: stop.name, lat: stop.lat, lon: stop.lon }).catch(() => undefined)
-			stops.push(found
+			const found = await findHours({ name: stop.name, lat: stop.lat, lon: stop.lon }, 'missing').catch(() => undefined)
+			if (found && typeof found !== 'string')
+				judgedBy?.set(stop, found)
+			stops.push(typeof found === 'string' && found
 				? { ...stop, openingHours: found, hoursSource: 'map' as const }
 				: stop)
 		}
@@ -219,8 +231,8 @@ export async function addHours(plan: Plan, findHours: (stop: Point & { name: str
 			continue
 		signal?.throwIfAborted()
 		asked++
-		const found = await findHours({ name: stop.name, lat: stop.lat, lon: stop.lon }).catch(() => undefined)
-		if (found)
+		const found = await findHours({ name: stop.name, lat: stop.lat, lon: stop.lon }, 'compare').catch(() => undefined)
+		if (typeof found === 'string' && found)
 			beside.set(stop, found)
 	}
 	signal?.throwIfAborted()
@@ -235,12 +247,13 @@ export async function addHours(plan: Plan, findHours: (stop: Point & { name: str
  */
 export async function measureAndCheck(plan: Plan, limits: PlanLimits, measure: Parameters<typeof measurePlan>[1], signal?: AbortSignal, findHours?: Parameters<typeof addHours>[1], connect?: Connect): Promise<Checked & { plan: Plan }> {
 	const mapSays: MapHours = new Map()
+	const judgedBy: JudgedBy = new Map()
 	const timed = findHours
-		? await addHours(plan, findHours, signal, mapSays)
+		? await addHours(plan, findHours, signal, mapSays, judgedBy)
 		: plan
 	return {
 		plan: timed,
-		...checkPlan(timed, limits, await measurePlan(timed, measure, signal, connect), mapSays),
+		...checkPlan(timed, limits, await measurePlan(timed, measure, signal, connect), mapSays, judgedBy),
 	}
 }
 
@@ -366,7 +379,7 @@ export async function measurePlan(plan: Plan, measure: (points: Point[], mode: T
  * booking is never judged by hours: the travelers hold a ticket for that time.
  * Whether the plan is any good is not judged here.
  */
-export function checkPlan(plan: Plan, limits: PlanLimits, legs: Leg[], mapSays?: MapHours): Checked {
+export function checkPlan(plan: Plan, limits: PlanLimits, legs: Leg[], mapSays?: MapHours, judgedBy?: JudgedBy): Checked {
 	const issues: Issue[] = []
 	const provisional: Provisional[] = []
 	const error = (message: string, on?: string, kind?: Issue['kind']): void => void issues.push({
@@ -470,6 +483,31 @@ export function checkPlan(plan: Plan, limits: PlanLimits, legs: Leg[], mapSays?:
 				? null
 				: stop.openingHours
 			const span = { from: `${day.date}T${stop.start}`, until: `${day.date}T${stop.end}`, countryCode: limits.countryCode }
+			// A stop without hours of its own may be judged by hours that are not kept.
+			const unkept = text?.trim()
+				? undefined
+				: judgedBy?.get(stop)
+			if (unkept) {
+				const said = openAt(unkept.text, span)
+				if (said === 'closed') {
+					issues.push({
+						severity: 'error',
+						kind: 'closed',
+						date: day.date,
+						// Without the hours themselves: this message is kept with the plan, and these hours may not be.
+						message: `"${stop.name}" is closed for some or all of ${stop.start} to ${stop.end} on ${weekday(day.date)} ${day.date}, by ${unkept.by}. place_details gives its hours.`,
+					})
+				}
+				else if (said === 'unknown') {
+					provisional.push({
+						date: day.date,
+						name: stop.name,
+						start: stop.start,
+						end: stop.end,
+					})
+				}
+				continue
+			}
 			const state = openAt(text, span)
 			// Its own page outranks the map: the stop is judged by the page alone, and the map is only shown.
 			const map = stop.hoursSource === 'official'

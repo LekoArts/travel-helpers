@@ -41,7 +41,7 @@ vi.mock('../../lib/travel/routes', async original => ({
 }))
 vi.mock('../../lib/travel/hours', async original => ({
 	...await original<object>(),
-	hoursNear: vi.fn(async () => undefined),
+	stopHours: vi.fn(async () => undefined),
 }))
 vi.mock('../../lib/travel/transit', async original => ({
 	...await original<object>(),

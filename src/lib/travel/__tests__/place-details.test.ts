@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { placeDetailsTool } from '../../../mastra/tools/place-details-tool'
 import { DAILY_LIMITS, QuotaReached } from '../../cache'
 import { database } from '../../db'
-import { MONTHLY_CAP, placeDetails } from '../place-details'
+import { openAt } from '../hours'
+import { asOpeningHours, googleHours, MONTHLY_CAP, placeDetails } from '../place-details'
 
 vi.mock('../../db', async () => {
 	const { createClient } = await import('@libsql/client')
@@ -207,5 +208,155 @@ describe('placeDetails', () => {
 		}, 403)
 
 		await expect(placeDetails({ name: 'Refused, Lisbon' })).rejects.toThrow('Google Places request failed (403)')
+	})
+})
+
+describe('opening periods from Google as checkable hours', () => {
+	const at = (day: number, hour: number, minute = 0) => ({ day, hour, minute })
+	// 2027-03-15 is a Monday.
+	const on = (day: string, from: string, until: string) => ({ from: `${day}T${from}`, until: `${day}T${until}` })
+
+	it('writes one rule per day, Monday first, with a lunch break as two spans', () => {
+		const hours = asOpeningHours([
+			{
+				open: at(0, 10),
+				close: at(0, 14),
+			},
+			{
+				open: at(2, 14, 30),
+				close: at(2, 18),
+			},
+			{
+				open: at(2, 10),
+				close: at(2, 12, 30),
+			},
+		])
+
+		expect(hours).toBe('Tu 10:00-12:30,14:30-18:00; Su 10:00-14:00')
+		expect(openAt(hours!, on('2027-03-16', '10:30', '12:00'))).toBe('open')
+		expect(openAt(hours!, on('2027-03-16', '12:45', '14:00'))).toBe('closed')
+		expect(openAt(hours!, on('2027-03-16', '15:00', '17:00'))).toBe('open')
+		// A day Google lists no period for is a closed day.
+		expect(openAt(hours!, on('2027-03-15', '11:00', '12:00'))).toBe('closed')
+	})
+
+	it('keeps a night with the day it opens on, and midnight as the end of that day', () => {
+		const late = asOpeningHours([
+			{
+				open: at(5, 22),
+				close: at(6, 2),
+			},
+		])
+		expect(late).toBe('Fr 22:00-02:00')
+		expect(openAt(late!, on('2027-03-19', '22:30', '23:30'))).toBe('open')
+		expect(openAt(late!, on('2027-03-20', '00:30', '01:30'))).toBe('open')
+		expect(openAt(late!, on('2027-03-20', '22:30', '23:30'))).toBe('closed')
+
+		expect(asOpeningHours([
+			{
+				open: at(6, 8),
+				close: at(0, 0),
+			},
+		])).toBe('Sa 08:00-24:00')
+	})
+
+	it('reads one period without an end as always open', () => {
+		expect(asOpeningHours([
+			{
+				open: at(0, 0),
+			},
+		])).toBe('24/7')
+	})
+
+	it('says nothing rather than guess: no periods, an open end among others, more than a day', () => {
+		expect(asOpeningHours(undefined)).toBeUndefined()
+		expect(asOpeningHours([])).toBeUndefined()
+		expect(asOpeningHours([
+			{
+				open: at(1, 9),
+			},
+			{
+				open: at(2, 9),
+				close: at(2, 17),
+			},
+		])).toBeUndefined()
+		expect(asOpeningHours([
+			{
+				open: at(1, 9),
+				close: at(3, 9),
+			},
+		])).toBeUndefined()
+		expect(asOpeningHours([
+			{
+				open: at(1, 9),
+				close: at(2, 10),
+			},
+		])).toBeUndefined()
+		// Closing on the opening day before it opens would be a week less an hour.
+		expect(asOpeningHours([
+			{
+				open: at(1, 9),
+				close: at(1, 8),
+			},
+		])).toBeUndefined()
+		expect(asOpeningHours([
+			{
+				open: at(1, 9),
+				close: at(1, 9),
+			},
+		])).toBeUndefined()
+	})
+})
+
+describe('googleHours', () => {
+	const museum = {
+		places: [
+			{
+				id: 'ChIJmuseum',
+				displayName: { text: 'Museu' },
+				regularOpeningHours: {
+					periods: [
+						{
+							open: { day: 2, hour: 10, minute: 0 },
+							close: { day: 2, hour: 18, minute: 0 },
+						},
+					],
+				},
+			},
+		],
+	}
+
+	beforeEach(async () => {
+		await database.execute('DELETE FROM provider_calls WHERE provider = \'google-places\'').catch(() => {})
+		vi.stubEnv('GOOGLE_MAPS_API_KEY', 'test-key')
+	})
+	afterEach(() => {
+		vi.unstubAllGlobals()
+		vi.unstubAllEnvs()
+	})
+
+	it('asks once for a stop that a plan checks twice, asks again later, and stores nothing', async () => {
+		const fetched = vi.fn(async () => new Response(JSON.stringify(museum)))
+		vi.stubGlobal('fetch', fetched)
+		const stop = { name: 'Museu Twice', lat: 38.7001, lon: -9.1001 }
+		const start = Date.parse('2027-03-01T10:00:00Z')
+
+		expect(await googleHours(stop, start)).toBe('Tu 10:00-18:00')
+		expect(await googleHours(stop, start + 14 * 60 * 1000)).toBe('Tu 10:00-18:00')
+		expect(fetched).toHaveBeenCalledTimes(1)
+
+		expect(await googleHours(stop, start + 16 * 60 * 1000)).toBe('Tu 10:00-18:00')
+		expect(fetched).toHaveBeenCalledTimes(2)
+		expect(await stored()).toBe(0)
+	})
+
+	it('remembers that Google had no hours, too', async () => {
+		const fetched = vi.fn(async () => new Response(JSON.stringify({})))
+		vi.stubGlobal('fetch', fetched)
+		const stop = { name: 'Nowhere', lat: 38.7002, lon: -9.1002 }
+
+		expect(await googleHours(stop, 1)).toBeUndefined()
+		expect(await googleHours(stop, 2)).toBeUndefined()
+		expect(fetched).toHaveBeenCalledTimes(1)
 	})
 })

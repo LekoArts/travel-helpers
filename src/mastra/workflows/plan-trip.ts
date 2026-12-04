@@ -7,7 +7,7 @@ import { createStep, createWorkflow } from '@mastra/core/workflows'
 import { z } from 'zod'
 import { getEuroRates, getGlobalHolidays } from '../../lib/travel/apis'
 import { getForecast } from '../../lib/travel/forecast'
-import { hoursNear } from '../../lib/travel/hours'
+import { stopHours } from '../../lib/travel/hours'
 import { findLocation } from '../../lib/travel/places'
 import { travelTimes } from '../../lib/travel/routes'
 import { connectionFor } from '../../lib/travel/transit'
@@ -278,7 +278,7 @@ function asked(input: PlanInput, gathered: Gathered): string {
 
 /** A plan with everything code found wrong with it, places the travelers did not want again included. */
 async function checked(plan: Plan, input: PlanInput, signal: AbortSignal): Promise<Checked & { plan: Plan }> {
-	const found = await measureAndCheck(plan, input.limits, travelTimes, signal, hoursNear, connectionFor)
+	const found = await measureAndCheck(plan, input.limits, travelTimes, signal, stopHours, connectionFor)
 	return input.wantNew
 		? {
 				...found,

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LookupError } from '../../cache'
-import { fromOverpass, hoursNear, openAt } from '../hours'
+import { fromOverpass, hoursNear, openAt, stopHours } from '../hours'
 
 // The lookup store of a test file is its own, in memory: files run side by side, and one on disk gets locked.
 vi.mock('../../db', async () => {
@@ -182,5 +182,82 @@ describe('hoursNear', () => {
 			name: 'X',
 			...spot(),
 		})).rejects.toMatchObject({ kind: 'transient', provider: 'overpass' })
+	})
+})
+
+describe('stopHours', () => {
+	const google = {
+		places: [
+			{
+				id: 'ChIJcafe',
+				displayName: { text: 'Cafe Azul' },
+				regularOpeningHours: {
+					periods: [
+						{
+							open: { day: 1, hour: 8, minute: 0 },
+							close: { day: 1, hour: 20, minute: 0 },
+						},
+					],
+				},
+			},
+		],
+	}
+	const overpass = {
+		elements: [
+			{
+				type: 'node',
+				id: 1,
+				tags: { name: 'Cafe Azul', opening_hours: 'Mo-Fr 09:00-19:00' },
+			},
+		],
+	}
+	let n = 0
+	/** A spot no other test asked about, so nothing is remembered for it. */
+	const somewhere = () => ({ name: 'Cafe Azul', lat: 41 + (++n) / 1000, lon: -8.6 })
+	const asked = (fetched: ReturnType<typeof vi.fn>, host: string) => fetched.mock.calls.filter(([url]) => String(url).includes(host)).length
+	const web = (googleStatus = 200) => {
+		const fetched = vi.fn(async (url: string) => String(url).includes('googleapis')
+			? new Response(JSON.stringify(google), { status: googleStatus })
+			: new Response(JSON.stringify(overpass)))
+		vi.stubGlobal('fetch', fetched)
+		return fetched
+	}
+
+	afterEach(() => {
+		vi.unstubAllGlobals()
+		vi.unstubAllEnvs()
+	})
+
+	it('asks only the map when Google is not set up', async () => {
+		vi.stubEnv('GOOGLE_MAPS_API_KEY', '')
+		const fetched = web()
+
+		expect(await stopHours(somewhere(), 'missing')).toBe('Mo-Fr 09:00-19:00')
+		expect(asked(fetched, 'googleapis')).toBe(0)
+	})
+
+	it('asks Google first when it is set up, marks the answer as not to be kept, and leaves the map alone', async () => {
+		vi.stubEnv('GOOGLE_MAPS_API_KEY', 'test-key')
+		const fetched = web()
+
+		expect(await stopHours(somewhere(), 'missing')).toEqual({ text: 'Mo 08:00-20:00', by: 'Google Maps' })
+		expect(asked(fetched, 'googleapis')).toBe(1)
+		expect(asked(fetched, 'overpass')).toBe(0)
+	})
+
+	it('falls back to the map when Google cannot be asked', async () => {
+		vi.stubEnv('GOOGLE_MAPS_API_KEY', 'test-key')
+		const fetched = web(403)
+
+		expect(await stopHours(somewhere(), 'missing')).toBe('Mo-Fr 09:00-19:00')
+		expect(asked(fetched, 'googleapis')).toBe(1)
+	})
+
+	it('spends no Google request on setting the map beside a stop\'s own page', async () => {
+		vi.stubEnv('GOOGLE_MAPS_API_KEY', 'test-key')
+		const fetched = web()
+
+		expect(await stopHours(somewhere(), 'compare')).toBe('Mo-Fr 09:00-19:00')
+		expect(asked(fetched, 'googleapis')).toBe(0)
 	})
 })

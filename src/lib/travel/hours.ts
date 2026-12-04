@@ -1,7 +1,9 @@
 import type { Point } from './places'
+import process from 'node:process'
 import OpeningHours from 'opening_hours'
 import { z } from 'zod'
 import { DAY_MS, httpFailure, LookupError, lookups } from '../cache'
+import { googleHours } from './place-details'
 import { USER_AGENT } from './places'
 
 export type OpenState = 'open' | 'closed' | 'unknown'
@@ -150,4 +152,19 @@ export async function hoursNear({ name, lat, lon }: Point & { name: string }): P
 		return fromOverpass(await res.json().catch(() => undefined))
 	})
 	return mapped.find(place => place.names.some(known => sameName(known, name)))?.openingHours
+}
+
+/**
+ * The hours of a stop for the check of a day plan. With a Google key, a stop
+ * that has none is asked for at Google first: the answer judges the stop and
+ * is not kept. Without a key, or when Google has nothing or cannot be asked,
+ * the map is asked. Setting the map beside a stop's own page is the map's job alone.
+ */
+export async function stopHours(stop: Point & { name: string }, why: 'missing' | 'compare'): Promise<string | { text: string, by: string } | undefined> {
+	if (why === 'missing' && process.env.GOOGLE_MAPS_API_KEY) {
+		const text = await googleHours(stop).catch(() => undefined)
+		if (text)
+			return { text, by: 'Google Maps' }
+	}
+	return hoursNear(stop)
 }
