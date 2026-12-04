@@ -476,7 +476,7 @@ describe('googleHours', () => {
 
 	it('asks once for a stop that a plan checks twice, asks again later, and stores nothing', async () => {
 		const fetched = google(museum)
-		const stop = { name: 'Museu Twice', lat: 38.7001, lon: -9.1001 }
+		const stop = { name: 'Museu', lat: 38.7001, lon: -9.1001 }
 		const start = Date.parse('2027-03-01T10:00:00Z')
 
 		expect(await googleHours(stop, start)).toBe('Tu 10:00-18:00')
@@ -492,8 +492,34 @@ describe('googleHours', () => {
 	it('takes hours only from a place Google puts within reach of the stop', async () => {
 		google(museum)
 		// About 250 m north of Google's place, then about 400 m.
-		expect(await googleHours({ name: 'Museu Near', lat: 38.70225, lon: -9.1 }, 1)).toBe('Tu 10:00-18:00')
-		expect(await googleHours({ name: 'Museu Far', lat: 38.7036, lon: -9.1 }, 1)).toBeUndefined()
+		expect(await googleHours({ name: 'Museu', lat: 38.70225, lon: -9.1 }, 1)).toBe('Tu 10:00-18:00')
+		expect(await googleHours({ name: 'Museu', lat: 38.7036, lon: -9.1 }, 1)).toBeUndefined()
+	})
+
+	it('takes no hours from another place next door: the museum\'s café is not the museum', async () => {
+		google({
+			places: [
+				{
+					...museum.places[0]!,
+					displayName: { text: 'Café do Museu Nacional' },
+				},
+			],
+		})
+
+		expect(await googleHours({ name: 'Museu Nacional do Azulejo', lat: 38.7004, lon: -9.1 }, 1)).toBeUndefined()
+	})
+
+	it('knows a stop written with its local name in brackets, by either name', async () => {
+		google({
+			places: [
+				{
+					...museum.places[0]!,
+					displayName: { text: 'Praça Dom Pedro IV' },
+				},
+			],
+		})
+
+		expect(await googleHours({ name: 'Dom Pedro IV Square (Praça Dom Pedro IV)', lat: 38.7005, lon: -9.1 }, 1)).toBe('Tu 10:00-18:00')
 	})
 
 	it('takes no hours from a place Google gives no position for', async () => {
@@ -504,7 +530,7 @@ describe('googleHours', () => {
 			],
 		})
 
-		expect(await googleHours({ name: 'Museu Unplaced', lat: 38.7, lon: -9.1 }, 1)).toBeUndefined()
+		expect(await googleHours({ name: 'Museu', lat: 38.7003, lon: -9.1 }, 1)).toBeUndefined()
 	})
 
 	it('remembers that Google had no hours, too', async () => {

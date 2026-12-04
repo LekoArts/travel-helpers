@@ -315,6 +315,47 @@ describe('a checked plan as a page', () => {
 		])
 	})
 
+	it('does not call a stop open that a plan kept before closed findings named their stop found closed', () => {
+		const old = planPage({
+			plan: {
+				days: [
+					{
+						date: '2027-03-16',
+						theme: 'Kept earlier',
+						stops: [
+							{
+								...stop,
+								name: 'Googled, closed',
+								start: '15:30',
+								end: '16:00',
+								arriveBy: 'walk' as const,
+								hoursSource: 'google' as const,
+							},
+						],
+					},
+				],
+				assumptions: [],
+				unknowns: [],
+			},
+			// As the check wrote it then: no name and no start beside the message.
+			issues: [
+				{
+					severity: 'error',
+					kind: 'closed',
+					date: '2027-03-16',
+					message: '"Googled, closed" is closed for some or all of 15:30 to 16:00 on Tuesday 2027-03-16, by Google Maps. place_details gives its hours.',
+				},
+			],
+			provisional: [],
+			tripId: 't1',
+			madeAt: MADE,
+		})
+
+		expect(old).toContain('closed at this time by Google Maps')
+		expect(old).not.toContain('open by Google Maps')
+		expect(old).not.toContain('Open by Google Maps alone')
+	})
+
 	it('leaves out a heading with nothing under it', () => {
 		const bare = planPage({
 			plan: { ...checked.plan, assumptions: [], unknowns: [] },

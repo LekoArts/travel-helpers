@@ -89,7 +89,10 @@ type PlanStop = Plan['days'][number]['stops'][number]
 
 /** The check found this stop closed for its visit. */
 function foundClosed(issues: Issue[], date: string, stop: PlanStop): boolean {
-	return issues.some(issue => issue.kind === 'closed' && issue.date === date && issue.name === stop.name && issue.start === stop.start)
+	return issues.some(issue => issue.kind === 'closed' && issue.date === date && (issue.name === undefined
+		// A plan kept before a closed finding named its stop: its message starts with the stop's name in quotes.
+		? issue.message.startsWith(`"${stop.name}" `)
+		: issue.name === stop.name && issue.start === stop.start))
 }
 
 function hoursState(stop: PlanStop, date: string, provisional: Provisional[], issues: Issue[]): string {
