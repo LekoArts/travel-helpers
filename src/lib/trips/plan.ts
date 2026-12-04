@@ -1,6 +1,7 @@
 import type { Point } from '../travel/places'
 import type { TravelMode, TravelTimes } from '../travel/routes'
 import { z } from 'zod'
+import { openAt } from '../travel/hours'
 
 const time = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Use 24-hour HH:MM')
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').refine((day) => {
@@ -30,6 +31,8 @@ export const stopSchema = z.object({
 	arriveBy: z.enum(['walk', 'cycle', 'drive', 'transit']).nullable().describe('How the travelers get here from the stop before. Null for the first stop of a day'),
 	fixed: z.boolean().describe('True only for something the travelers already booked or must attend, taken from the request'),
 	note: z.string().describe('What to know: why it is here, what to book, what is unknown. Empty when nothing'),
+	openingHours: z.string().nullable().describe('The place\'s opening hours exactly as find_places or the place\'s own page gave them, such as "Tu-Su 10:00-18:00". Null when you have none; never write hours from memory'),
+	hoursSource: z.enum(['map', 'official', 'none']).describe('Where openingHours come from: map for find_places, official only for the place\'s own page, none when there are none'),
 })
 
 export const planSchema = z.object({
@@ -60,6 +63,7 @@ export const limitsSchema = z.object({
 	endDate: date,
 	fixed: z.array(fixedSchema).describe('What is already booked or must be attended. Empty when nothing'),
 	maxWalkKmPerDay: z.number().positive().optional().describe('The most walking between stops in one day, in kilometres, when the travelers named a limit'),
+	countryCode: z.string().regex(/^[A-Z]{2}$/i).optional().describe('The destination\'s two-letter country code, such as PT. Opening hours that name public holidays are read with it'),
 })
 export type PlanLimits = z.infer<typeof limitsSchema>
 
@@ -79,14 +83,77 @@ export interface Leg {
 export const issueSchema = z.object({
 	/** An `error` makes the plan impossible as written. A `warning` is for the travelers to know. */
 	severity: z.enum(['error', 'warning']),
+	/** Set on what the opening hours found, so a caller can tell it from the rest. */
+	kind: z.enum(['closed']).optional(),
 	date: z.string().optional(),
 	message: z.string(),
 })
 export type Issue = z.infer<typeof issueSchema>
 
-/** A plan with everything code found wrong with it, on measured ways. */
-export async function measureAndCheck(plan: Plan, limits: PlanLimits, measure: Parameters<typeof measurePlan>[1], signal?: AbortSignal): Promise<Issue[]> {
-	return checkPlan(plan, limits, await measurePlan(plan, measure, signal))
+/** A stop whose opening hours nobody could confirm. Not wrong, but for the travelers to check. */
+export const provisionalSchema = z.object({
+	date: z.string(),
+	name: z.string(),
+	start: z.string(),
+	end: z.string(),
+})
+export type Provisional = z.infer<typeof provisionalSchema>
+
+/** What code found: what is wrong with a plan, and which stops stand on hours nobody confirmed. */
+export interface Checked {
+	issues: Issue[]
+	provisional: Provisional[]
+}
+
+const located = (stop: Stop): stop is Stop & Point => stop.lat !== null && stop.lon !== null
+
+/** The most stops of one plan whose hours are looked up on the map. */
+export const MAX_HOURS_LOOKUPS = 10
+
+/** Stops that are somewhere with doors. A walk, a rest, the hotel and work are not judged by hours. */
+const hasHours = (stop: Stop): boolean => stop.kind === 'sight' || stop.kind === 'activity' || stop.kind === 'meal'
+
+/**
+ * The plan with the map's hours on stops that came without any. At most
+ * `MAX_HOURS_LOOKUPS` stops are asked for. A lookup that fails or finds
+ * nothing leaves the stop as it was.
+ */
+export async function addHours(plan: Plan, findHours: (stop: Point & { name: string }) => Promise<string | undefined>, signal?: AbortSignal): Promise<Plan> {
+	let asked = 0
+	const days = []
+	for (const day of plan.days) {
+		const stops = []
+		for (const stop of day.stops) {
+			if (stop.fixed || !hasHours(stop) || stop.openingHours?.trim() || !located(stop) || asked >= MAX_HOURS_LOOKUPS) {
+				stops.push(stop)
+				continue
+			}
+			signal?.throwIfAborted()
+			asked++
+			const found = await findHours({ name: stop.name, lat: stop.lat, lon: stop.lon }).catch(() => undefined)
+			stops.push(found
+				? { ...stop, openingHours: found, hoursSource: 'map' as const }
+				: stop)
+		}
+		days.push({ ...day, stops })
+	}
+	signal?.throwIfAborted()
+	return { ...plan, days }
+}
+
+/**
+ * A plan with everything code found wrong with it, on measured ways. With
+ * `findHours`, stops without opening hours get the map's first; the plan
+ * that comes back is the one that was checked.
+ */
+export async function measureAndCheck(plan: Plan, limits: PlanLimits, measure: Parameters<typeof measurePlan>[1], signal?: AbortSignal, findHours?: Parameters<typeof addHours>[1]): Promise<Checked & { plan: Plan }> {
+	const timed = findHours
+		? await addHours(plan, findHours, signal)
+		: plan
+	return {
+		plan: timed,
+		...checkPlan(timed, limits, await measurePlan(timed, measure, signal)),
+	}
 }
 
 /** What the planner is asked: the request and what the plan has to hold to. */
@@ -101,13 +168,13 @@ export function planRequest(request: string, limits: PlanLimits): string {
 /** What to tell the planner so it mends a plan: what was asked, the plan as it stands and each thing wrong with it. */
 export function repairRequest(asked: string, plan: Plan, issues: Issue[]): string {
 	const errors = issues.filter(issue => issue.severity === 'error')
-	return `${asked}\n\nYou wrote the plan below for this. It cannot work as written. Code measured the ways between the stops and checked the times. Give the whole plan again with these fixed, and change nothing else:\n${errors.map(issue => `- ${issue.date
+	return `${asked}\n\nYou wrote the plan below for this. It cannot work as written. Code measured the ways between the stops and checked the times and the opening hours. Give the whole plan again with these fixed, and change nothing else. A stop that is closed moves to a time or a day when its hours say it is open, or makes way for something else:\n${errors.map(issue => `- ${issue.date
 		? `${issue.date}: `
 		: ''}${issue.message}`).join('\n')}\n\nThe plan as it stands:\n${JSON.stringify(plan)}`
 }
 
 const minutesOf = (clock: string): number => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3))
-const located = (stop: Stop): stop is Stop & Point => stop.lat !== null && stop.lon !== null
+const weekday = (day: string): string => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' })
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase()
 /** Transit has no timetable here. The driving time is measured for comparison only: a fast train beats it. */
 function measuredAs(mode: NonNullable<Stop['arriveBy']>): TravelMode {
@@ -160,11 +227,15 @@ export async function measurePlan(plan: Plan, measure: (points: Point[], mode: T
 
 /**
  * Everything wrong with a plan that code can tell: dates, order, time to get
- * from one stop to the next, walking, and bookings that must stay as they are.
+ * from one stop to the next, walking, bookings that must stay as they are,
+ * and opening hours. A stop that is shut during its time is wrong. A stop
+ * whose hours are missing or do not settle it is provisional, not wrong. A
+ * booking is never judged by hours: the travelers hold a ticket for that time.
  * Whether the plan is any good is not judged here.
  */
-export function checkPlan(plan: Plan, limits: PlanLimits, legs: Leg[]): Issue[] {
+export function checkPlan(plan: Plan, limits: PlanLimits, legs: Leg[]): Checked {
 	const issues: Issue[] = []
+	const provisional: Provisional[] = []
 	const error = (message: string, on?: string): void => void issues.push({
 		severity: 'error',
 		...(on && { date: on }),
@@ -245,6 +316,35 @@ export function checkPlan(plan: Plan, limits: PlanLimits, legs: Leg[]): Issue[] 
 		}
 	}
 
+	for (const day of plan.days) {
+		for (const stop of day.stops) {
+			if (stop.fixed || !hasHours(stop) || minutesOf(stop.end) < minutesOf(stop.start))
+				continue
+			const text = stop.hoursSource === 'none'
+				? null
+				: stop.openingHours
+			const state = openAt(text, { from: `${day.date}T${stop.start}`, until: `${day.date}T${stop.end}`, countryCode: limits.countryCode })
+			if (state === 'closed') {
+				issues.push({
+					severity: 'error',
+					kind: 'closed',
+					date: day.date,
+					message: `"${stop.name}" is closed for some or all of ${stop.start} to ${stop.end} on ${weekday(day.date)} ${day.date}. Its opening hours (${stop.hoursSource === 'official'
+						? 'from its own page'
+						: 'from the map'}): ${text!.trim()}.`,
+				})
+			}
+			else if (state === 'unknown') {
+				provisional.push({
+					date: day.date,
+					name: stop.name,
+					start: stop.start,
+					end: stop.end,
+				})
+			}
+		}
+	}
+
 	const visited = new Map<string, string>()
 	for (const day of plan.days) {
 		for (const stop of day.stops) {
@@ -264,7 +364,7 @@ export function checkPlan(plan: Plan, limits: PlanLimits, legs: Leg[]): Issue[] 
 		if (!seenDates.has(missing))
 			warning(`${missing} has no plan.`, missing)
 	}
-	return issues
+	return { issues, provisional }
 }
 
 /** A plan as text for a chat message or a page: one block per day, times first. */
@@ -274,7 +374,12 @@ export function planText(plan: Plan): string {
 			const how = stop.arriveBy
 				? ` (${stop.arriveBy})`
 				: ''
-			const tags = `${stop.fixed ? ' [booked]' : ''}${stop.note
+			const hours = stop.openingHours?.trim() && stop.hoursSource !== 'none'
+				? ` [open ${stop.openingHours.trim()}, ${stop.hoursSource === 'official'
+					? 'its own page'
+					: 'map'}]`
+				: ''
+			const tags = `${stop.fixed ? ' [booked]' : ''}${hours}${stop.note
 				? ` — ${stop.note}`
 				: ''}`
 			return `- ${stop.start}–${stop.end} ${stop.name}${how}${tags}`

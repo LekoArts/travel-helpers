@@ -3,9 +3,10 @@ import type { RequestContext } from '@mastra/core/request-context'
 import type { Plan } from '../../lib/trips/plan'
 import { createStep, createWorkflow } from '@mastra/core/workflows'
 import { z } from 'zod'
+import { hoursNear } from '../../lib/travel/hours'
 import { travelTimes } from '../../lib/travel/routes'
 import { memoryOwner } from '../../lib/trips/access'
-import { issueSchema, limitsSchema, measureAndCheck, planRequest, planSchema, repairRequest } from '../../lib/trips/plan'
+import { issueSchema, limitsSchema, measureAndCheck, planRequest, planSchema, provisionalSchema, repairRequest } from '../../lib/trips/plan'
 import { currentTraveler } from '../traveler'
 
 export const PLAN_WORKFLOW = 'plan-trip'
@@ -18,6 +19,8 @@ const draftSchema = z.object({ plan: planSchema })
 const checkedSchema = z.object({
 	plan: planSchema,
 	issues: z.array(issueSchema),
+	/** Stops whose opening hours nobody could confirm. */
+	provisional: z.array(provisionalSchema),
 })
 export const plannedSchema = checkedSchema.extend({
 	/** Whether the planner was sent back once to mend what code found. */
@@ -69,10 +72,8 @@ const check = createStep({
 	id: 'check',
 	inputSchema: draftSchema,
 	outputSchema: checkedSchema,
-	execute: async ({ inputData: { plan }, getInitData, abortSignal }) => ({
-		plan,
-		issues: await measureAndCheck(plan, getInitData<z.infer<typeof inputSchema>>().limits, travelTimes, abortSignal),
-	}),
+	execute: async ({ inputData: { plan }, getInitData, abortSignal }) =>
+		measureAndCheck(plan, getInitData<z.infer<typeof inputSchema>>().limits, travelTimes, abortSignal, hoursNear),
 })
 
 /** One way back to the planner, and no more: what is still wrong after it goes to the travelers as it is. */
@@ -80,9 +81,15 @@ const repair = createStep({
 	id: 'repair',
 	inputSchema: checkedSchema,
 	outputSchema: plannedSchema,
-	execute: async ({ inputData: { plan, issues }, getInitData, mastra, requestContext, runId, abortSignal }) => {
-		if (!issues.some(issue => issue.severity === 'error'))
-			return { plan, issues, repaired: false }
+	execute: async ({ inputData: { plan, issues, provisional }, getInitData, mastra, requestContext, runId, abortSignal }) => {
+		if (!issues.some(issue => issue.severity === 'error')) {
+			return {
+				plan,
+				issues,
+				provisional,
+				repaired: false,
+			}
+		}
 		const { request, limits } = getInitData<z.infer<typeof inputSchema>>()
 		try {
 			// The request is given again: the mending does not lean on what the thread remembers.
@@ -93,8 +100,7 @@ const repair = createStep({
 				abortSignal,
 			}, repairRequest(planRequest(request, limits), plan, issues))
 			return {
-				plan: mended,
-				issues: await measureAndCheck(mended, limits, travelTimes, abortSignal),
+				...await measureAndCheck(mended, limits, travelTimes, abortSignal, hoursNear),
 				repaired: true,
 			}
 		}
@@ -103,7 +109,12 @@ const repair = createStep({
 			if (abortSignal.aborted)
 				throw error
 			mastra.getLogger().warn('A plan could not be mended and is kept with its problems', { error })
-			return { plan, issues, repaired: false }
+			return {
+				plan,
+				issues,
+				provisional,
+				repaired: false,
+			}
 		}
 	},
 })

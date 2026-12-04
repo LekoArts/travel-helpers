@@ -16,6 +16,8 @@ export const DAILY_LIMITS: Record<string, number> = {
 	// Community servers without a key, asked only when the first source cannot answer.
 	'valhalla': 200,
 	'photon': 500,
+	// Opening hours of one named stop. The public server is often busy, so a miss is expected.
+	'overpass': 200,
 }
 
 export const HOUR_MS = 60 * 60 * 1000

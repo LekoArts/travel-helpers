@@ -9,6 +9,7 @@ const LOOKS_UP: Record<string, string> = {
 	'open-meteo': 'weather',
 	'wikivoyage': 'travel guide',
 	'transitous': 'public transport',
+	'overpass': 'opening hours',
 }
 
 /** One plain sentence on why a lookup failed, for a tool's `errorMessage`. */

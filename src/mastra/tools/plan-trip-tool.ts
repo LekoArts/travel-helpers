@@ -12,7 +12,7 @@ import { PLAN_WORKFLOW, plannedSchema, planThread } from '../workflows/plan-trip
  */
 export const planTripTool = createTool({
 	id: 'plan-trip-tool',
-	description: 'Have a day-by-day plan written for a trip. The plan is measured and checked by code: dates, order, time to get between stops, walking, and bookings kept as they are. Takes several minutes. Use it for a whole plan or to redo one after the travelers changed something; answer small questions about a day yourself.',
+	description: 'Have a day-by-day plan written for a trip. The plan is measured and checked by code: dates, order, time to get between stops, walking, opening hours where they are known, and bookings kept as they are. Takes several minutes. Use it for a whole plan or to redo one after the travelers changed something; answer small questions about a day yourself.',
 	inputSchema: z.object({
 		request: z.string().min(1).describe('Everything the planner needs: the place, who travels, what they want and do not want, their pace, where they stay, what was already decided. To change an earlier plan, include that plan and what to change. The planner does not see this conversation.'),
 		limits: limitsSchema,
@@ -55,7 +55,7 @@ export const planTripTool = createTool({
 					? done.error.message
 					: done.status}` }
 			}
-			const { plan, issues, repaired } = plannedSchema.parse(done.result)
+			const { plan, issues, provisional, repaired } = plannedSchema.parse(done.result)
 			const said = (severity: 'error' | 'warning') => issues.filter(issue => issue.severity === severity).map(issue => issue.message)
 			return {
 				status: 'success' as const,
@@ -64,6 +64,8 @@ export const planTripTool = createTool({
 					// Still wrong after the planner's one chance to mend it. The travelers have to hear these.
 					cannotWork: said('error'),
 					toKnow: said('warning'),
+					// Opening hours missing or not settled for the planned time. Not wrong, but not confirmed either.
+					hoursNotConfirmed: provisional.map(stop => `${stop.name} (${stop.date}, ${stop.start} to ${stop.end})`),
 					assumptions: plan.assumptions,
 					unknowns: plan.unknowns,
 					repaired,

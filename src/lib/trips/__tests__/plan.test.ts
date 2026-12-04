@@ -14,6 +14,8 @@ function stop(name: string, start: string, end: string, extra: Partial<Stop> = {
 		arriveBy: 'walk',
 		fixed: false,
 		note: '',
+		openingHours: null,
+		hoursSource: 'none',
 		...extra,
 	}
 }
@@ -44,8 +46,8 @@ function leg(stopIndex: number, minutes: number | null, km: number | null, mode:
 		km,
 	}
 }
-const errors = (issues: ReturnType<typeof checkPlan>) => issues.filter(issue => issue.severity === 'error').map(issue => issue.message)
-const warnings = (issues: ReturnType<typeof checkPlan>) => issues.filter(issue => issue.severity === 'warning').map(issue => issue.message)
+const errors = ({ issues }: Pick<ReturnType<typeof checkPlan>, 'issues'>) => issues.filter(issue => issue.severity === 'error').map(issue => issue.message)
+const warnings = ({ issues }: Pick<ReturnType<typeof checkPlan>, 'issues'>) => issues.filter(issue => issue.severity === 'warning').map(issue => issue.message)
 
 describe('checkPlan', () => {
 	it('finds nothing wrong with a day that fits', () => {
@@ -57,7 +59,7 @@ describe('checkPlan', () => {
 
 		expect(checkPlan(day, trip, [
 			leg(1, 20, 1.5),
-		])).toEqual([])
+		]).issues).toEqual([])
 	})
 
 	it('says when the way to the next stop takes longer than the plan leaves', () => {
@@ -257,6 +259,251 @@ describe('checkPlan', () => {
 	})
 })
 
+// 2027-03-15 is a Monday, 2027-03-16 a Tuesday.
+describe('opening hours in the check', () => {
+	const lisbon: PlanLimits = {
+		startDate: '2027-03-15',
+		endDate: '2027-03-16',
+		fixed: [],
+		countryCode: 'PT',
+	}
+	const museumHours = { openingHours: 'Tu-Su 10:00-18:00', hoursSource: 'map' as const }
+
+	it('says a stop is closed when its hours shut it out, with the hours', () => {
+		const monday = plan([
+			'2027-03-15',
+			stop('Museu do Azulejo', '10:30', '12:00', museumHours),
+		])
+
+		const checked = checkPlan(monday, lisbon, [])
+
+		expect(checked.issues.filter(issue => issue.kind === 'closed')).toEqual([
+			{
+				severity: 'error',
+				kind: 'closed',
+				date: '2027-03-15',
+				message: '"Museu do Azulejo" is closed for some or all of 10:30 to 12:00 on Monday 2027-03-15. Its opening hours (from the map): Tu-Su 10:00-18:00.',
+			},
+		])
+		expect(checked.provisional).toEqual([])
+	})
+
+	it('finds nothing wrong on a day the stop is open, and says so when it stays past closing', () => {
+		const tuesday = plan([
+			'2027-03-16',
+			stop('Museu do Azulejo', '10:30', '12:00', museumHours),
+		])
+		const late = plan([
+			'2027-03-16',
+			stop('Museu do Azulejo', '17:00', '18:30', museumHours),
+		])
+
+		expect(checkPlan(tuesday, lisbon, [])).toEqual({
+			issues: [
+				{ severity: 'warning', date: '2027-03-15', message: '2027-03-15 has no plan.' },
+			],
+			provisional: [],
+		})
+		expect(errors(checkPlan(late, lisbon, []))).toEqual([
+			expect.stringContaining('is closed for some or all of 17:00 to 18:30 on Tuesday'),
+		])
+	})
+
+	it('lists a stop with missing or unreadable hours as provisional, not as wrong', () => {
+		const day = plan([
+			'2027-03-15',
+			stop('Miradouro', '09:00', '09:30'),
+			stop('Tasca', '12:00', '13:00', { kind: 'meal', openingHours: 'lunch and dinner', hoursSource: 'map' }),
+			stop('Castelo', '14:00', '15:00', { openingHours: 'Mo-Su 09:00-18:00', hoursSource: 'none' }),
+		])
+
+		const checked = checkPlan(day, lisbon, [])
+
+		expect(errors(checked)).toEqual([])
+		expect(checked.provisional).toEqual([
+			{
+				date: '2027-03-15',
+				name: 'Miradouro',
+				start: '09:00',
+				end: '09:30',
+			},
+			{
+				date: '2027-03-15',
+				name: 'Tasca',
+				start: '12:00',
+				end: '13:00',
+			},
+			{
+				date: '2027-03-15',
+				name: 'Castelo',
+				start: '14:00',
+				end: '15:00',
+			},
+		])
+	})
+
+	it('never judges a booking by hours, closed or unknown', () => {
+		const fixed = [
+			{
+				name: 'Museu do Azulejo',
+				date: '2027-03-15',
+				start: '10:30',
+				end: '12:00',
+			},
+			{
+				name: 'Fado night',
+				date: '2027-03-15',
+				start: '21:00',
+				end: '23:00',
+			},
+		]
+		const day = plan([
+			'2027-03-15',
+			stop('Museu do Azulejo', '10:30', '12:00', { ...museumHours, fixed: true }),
+			stop('Fado night', '21:00', '23:00', {
+				kind: 'activity',
+				fixed: true,
+				lat: null,
+				lon: null,
+			}),
+		])
+
+		const checked = checkPlan(day, { ...lisbon, fixed }, [])
+
+		expect(errors(checked)).toEqual([])
+		expect(checked.provisional).toEqual([])
+	})
+
+	it('does not ask a walk, a rest, the hotel or work for hours', () => {
+		const day = plan([
+			'2027-03-15',
+			stop('Hotel', '08:00', '08:30', { kind: 'stay' }),
+			stop('Along the river', '09:00', '10:00', { kind: 'travel' }),
+			stop('Park bench', '10:00', '10:30', { kind: 'rest' }),
+			stop('Call with Berlin', '11:00', '12:00', { kind: 'work' }),
+		])
+
+		expect(checkPlan(day, lisbon, []).provisional).toEqual([])
+	})
+
+	it('reads a public-holiday rule with the country, and leaves it unknown without one', () => {
+		// 1 May is a public holiday in Portugal, and in 2026 a Friday.
+		const holiday = plan([
+			'2026-05-01',
+			stop('Museu', '11:00', '12:00', { openingHours: 'Mo-Fr 10:00-18:00; PH off', hoursSource: 'official' }),
+		])
+		const may = { startDate: '2026-05-01', endDate: '2026-05-01', fixed: [] }
+
+		expect(errors(checkPlan(holiday, { ...may, countryCode: 'PT' }, []))).toEqual([
+			'"Museu" is closed for some or all of 11:00 to 12:00 on Friday 2026-05-01. Its opening hours (from its own page): Mo-Fr 10:00-18:00; PH off.',
+		])
+		expect(checkPlan(holiday, may, [])).toEqual({
+			issues: [],
+			provisional: [
+				{
+					date: '2026-05-01',
+					name: 'Museu',
+					start: '11:00',
+					end: '12:00',
+				},
+			],
+		})
+	})
+})
+
+describe('hours from the map', () => {
+	const noWays = async (): Promise<TravelTimes> => ({
+		mode: 'walk',
+		minutes: [],
+		km: [],
+		source: 'test',
+		retrievedAt: '',
+	})
+	const lisbon: PlanLimits = { startDate: '2027-03-15', endDate: '2027-03-15', fixed: [] }
+
+	it('looks up a located stop without hours, checks against what it found and hands back that plan', async () => {
+		const day = plan([
+			'2027-03-15',
+			stop('Museu do Azulejo', '10:30', '12:00'),
+		])
+		const findHours = vi.fn(async () => 'Tu-Su 10:00-18:00')
+
+		const checked = await measureAndCheck(day, lisbon, noWays, undefined, findHours)
+
+		expect(findHours).toHaveBeenCalledWith({ name: 'Museu do Azulejo', lat: 25, lon: 121.5 })
+		expect(checked.plan.days[0]!.stops[0]).toMatchObject({ openingHours: 'Tu-Su 10:00-18:00', hoursSource: 'map' })
+		expect(errors(checked)).toEqual([
+			expect.stringContaining('Its opening hours (from the map): Tu-Su 10:00-18:00.'),
+		])
+		expect(checked.provisional).toEqual([])
+	})
+
+	it('leaves a stop provisional when the map has nothing or the lookup fails', async () => {
+		const day = plan([
+			'2027-03-15',
+			stop('A', '10:00', '11:00'),
+			stop('B', '11:30', '12:00'),
+		])
+		const findHours = vi.fn<(stop: { name: string }) => Promise<string | undefined>>()
+			.mockResolvedValueOnce(undefined)
+			.mockRejectedValueOnce(new Error('busy'))
+
+		const checked = await measureAndCheck(day, lisbon, noWays, undefined, findHours)
+
+		expect(checked.plan).toEqual(day)
+		expect(checked.provisional.map(entry => entry.name)).toEqual(['A', 'B'])
+	})
+
+	it('does not ask for a stop that has hours, has no position, is booked or has no doors', async () => {
+		const fixed = [
+			{
+				name: 'Tour',
+				date: '2027-03-15',
+				start: '15:00',
+				end: '16:00',
+			},
+		]
+		const day = plan([
+			'2027-03-15',
+			stop('Has hours', '09:00', '10:00', { openingHours: '24/7', hoursSource: 'map' }),
+			stop('Nowhere', '10:00', '11:00', { lat: null, lon: null }),
+			stop('Hotel', '12:00', '13:00', { kind: 'stay' }),
+			stop('Tour', '15:00', '16:00', { fixed: true }),
+		])
+		const findHours = vi.fn(async () => 'Mo off')
+
+		await measureAndCheck(day, { ...lisbon, fixed }, noWays, undefined, findHours)
+
+		expect(findHours).not.toHaveBeenCalled()
+	})
+
+	it('asks for at most ten stops of a plan', async () => {
+		const stops = Array.from({ length: 14 }, (_, i) => stop(`Sight ${i}`, `${String(8 + i).padStart(2, '0')}:00`, `${String(8 + i).padStart(2, '0')}:30`))
+		const findHours = vi.fn(async () => undefined)
+
+		const checked = await measureAndCheck(plan(['2027-03-15', ...stops]), lisbon, noWays, undefined, findHours)
+
+		expect(findHours).toHaveBeenCalledTimes(10)
+		expect(checked.provisional).toHaveLength(14)
+	})
+
+	it('stops asking once the plan is called off', async () => {
+		const day = plan([
+			'2027-03-15',
+			stop('A', '10:00', '11:00'),
+			stop('B', '11:30', '12:00'),
+		])
+		const calledOff = new AbortController()
+		const findHours = vi.fn(async () => {
+			calledOff.abort()
+			return undefined
+		})
+
+		await expect(measureAndCheck(day, lisbon, noWays, calledOff.signal, findHours)).rejects.toThrow()
+		expect(findHours).toHaveBeenCalledTimes(1)
+	})
+})
+
 describe('measurePlan', () => {
 	const matrix = (mode: TravelTimes['mode'], n: number): TravelTimes => ({
 		mode,
@@ -435,6 +682,19 @@ describe('sending a plan back', () => {
 		expect(text).not.toContain('No position.')
 		expect(text).toContain(JSON.stringify(day))
 		expect(text).toContain('Two days in Lisbon.')
+	})
+
+	it('names a closed stop with its hours, so the planner can move it', () => {
+		const monday = plan([
+			'2027-03-15',
+			stop('Museu do Azulejo', '10:30', '12:00', { openingHours: 'Tu-Su 10:00-18:00', hoursSource: 'map' }),
+		])
+		const { issues } = checkPlan(monday, { startDate: '2027-03-15', endDate: '2027-03-15', fixed: [] }, [])
+
+		const text = repairRequest('A day in Lisbon.', monday, issues)
+
+		expect(text).toContain('- 2027-03-15: "Museu do Azulejo" is closed for some or all of 10:30 to 12:00 on Monday 2027-03-15. Its opening hours (from the map): Tu-Su 10:00-18:00.')
+		expect(text).toContain('A stop that is closed moves to a time or a day when its hours say it is open')
 	})
 
 	it('tells the planner the dates, the walking limit and what is booked', () => {

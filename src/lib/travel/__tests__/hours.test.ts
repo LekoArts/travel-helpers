@@ -1,0 +1,178 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { LookupError } from '../../cache'
+import { fromOverpass, hoursNear, openAt } from '../hours'
+
+// 2027-03-15 is a Monday.
+const on = (day: string, from: string, until: string, countryCode?: string) => ({ from: `${day}T${from}`, until: `${day}T${until}`, countryCode })
+
+describe('openAt', () => {
+	it('reads weekday ranges', () => {
+		const hours = 'Mo-Fr 09:00-17:00; Sa 10:00-14:00'
+
+		expect(openAt(hours, on('2027-03-15', '09:00', '17:00'))).toBe('open')
+		expect(openAt(hours, on('2027-03-20', '10:30', '13:00'))).toBe('open')
+		expect(openAt(hours, on('2027-03-20', '13:00', '15:00'))).toBe('closed')
+		expect(openAt(hours, on('2027-03-15', '08:30', '10:00'))).toBe('closed')
+	})
+
+	it('knows a closed day', () => {
+		expect(openAt('Tu-Su 10:00-18:00', on('2027-03-15', '11:00', '12:00'))).toBe('closed')
+		expect(openAt('Mo-Su 10:00-18:00; Mo off', on('2027-03-15', '11:00', '12:00'))).toBe('closed')
+		expect(openAt('Tu-Su 10:00-18:00', on('2027-03-16', '11:00', '12:00'))).toBe('open')
+	})
+
+	it('knows a lunch break: closed when the span reaches into it', () => {
+		const hours = 'Mo-Sa 10:00-13:00,15:00-19:00'
+
+		expect(openAt(hours, on('2027-03-15', '11:00', '13:00'))).toBe('open')
+		expect(openAt(hours, on('2027-03-15', '12:30', '15:30'))).toBe('closed')
+		expect(openAt(hours, on('2027-03-15', '13:30', '14:30'))).toBe('closed')
+		expect(openAt(hours, on('2027-03-15', '15:00', '16:00'))).toBe('open')
+	})
+
+	it('is open at any time for 24/7', () => {
+		expect(openAt('24/7', on('2027-03-15', '03:00', '04:00'))).toBe('open')
+		expect(openAt('24/7', { from: '2027-03-15T22:00', until: '2027-03-16T02:00' })).toBe('open')
+	})
+
+	it('follows a span over midnight', () => {
+		const bar = 'Fr-Sa 18:00-02:00'
+
+		// 2027-03-19 is a Friday.
+		expect(openAt(bar, { from: '2027-03-19T23:00', until: '2027-03-20T01:30' })).toBe('open')
+		expect(openAt(bar, { from: '2027-03-19T23:00', until: '2027-03-20T03:00' })).toBe('closed')
+		expect(openAt(bar, on('2027-03-20', '00:30', '01:30'))).toBe('open')
+		expect(openAt(bar, { from: '2027-03-18T23:00', until: '2027-03-19T01:00' })).toBe('closed')
+	})
+
+	it('says unknown for text it cannot read, for no text and for a span that is not one', () => {
+		expect(openAt('lunch and dinner', on('2027-03-15', '12:00', '13:00'))).toBe('unknown')
+		expect(openAt('', on('2027-03-15', '12:00', '13:00'))).toBe('unknown')
+		expect(openAt('  ', on('2027-03-15', '12:00', '13:00'))).toBe('unknown')
+		expect(openAt(null, on('2027-03-15', '12:00', '13:00'))).toBe('unknown')
+		expect(openAt('24/7', { from: 'Monday noon', until: '2027-03-15T13:00' })).toBe('unknown')
+		expect(openAt('24/7', on('2027-02-30', '12:00', '13:00'))).toBe('unknown')
+		expect(openAt('24/7', on('2027-03-15', '13:00', '12:00'))).toBe('unknown')
+	})
+
+	it('says unknown where the text itself does not settle it', () => {
+		expect(openAt('Mo-Fr 10:00-18:00 "by appointment"', on('2027-03-15', '11:00', '12:00'))).toBe('unknown')
+		expect(openAt('sunrise-sunset', on('2027-03-15', '11:00', '12:00'))).toBe('unknown')
+	})
+
+	it('closes on a public holiday of the country, and is unknown without the country or for one it has no holidays for', () => {
+		const hours = 'Mo-Fr 10:00-18:00; PH off'
+
+		// 1 May 2026 is a Friday and a public holiday in Portugal and Germany. 4 May is an ordinary Monday.
+		expect(openAt(hours, on('2026-05-01', '11:00', '12:00', 'PT'))).toBe('closed')
+		expect(openAt(hours, on('2026-05-01', '11:00', '12:00', 'de'))).toBe('closed')
+		expect(openAt(hours, on('2026-05-04', '11:00', '12:00', 'PT'))).toBe('open')
+		expect(openAt(hours, on('2026-05-01', '11:00', '12:00'))).toBe('unknown')
+		expect(openAt(hours, on('2026-05-01', '11:00', '12:00', 'TW'))).toBe('unknown')
+	})
+})
+
+// The shape Overpass documents for `out tags` in JSON. Not recorded live: the public server was at capacity on 2026-12-04.
+const answer = {
+	version: 0.6,
+	elements: [
+		{
+			type: 'node',
+			id: 1,
+			tags: { amenity: 'cafe', name: 'Café A Brasileira', opening_hours: 'Mo-Su 08:00-24:00' },
+		},
+		{
+			type: 'way',
+			id: 2,
+			tags: {
+				'tourism': 'museum',
+				'name': 'Museu Nacional do Azulejo',
+				'name:en': 'National Tile Museum',
+				'opening_hours': 'Tu-Su 10:00-18:00',
+			},
+		},
+		{
+			type: 'node',
+			id: 3,
+			tags: { amenity: 'atm', opening_hours: '24/7' },
+		},
+		{ type: 'node', id: 4 },
+	],
+}
+
+// Answers are stored by position, and the store outlives a test run: every run asks about its own spot.
+function spot() {
+	return {
+		lat: Number((Math.random() * 60).toFixed(4)),
+		lon: Number((Math.random() * 60).toFixed(4)),
+	}
+}
+
+describe('hoursNear', () => {
+	afterEach(() => vi.unstubAllGlobals())
+
+	const overpass = (body: unknown, status = 200) => {
+		const fetchMock = vi.fn(async () => new Response(JSON.stringify(body), { status }))
+		vi.stubGlobal('fetch', fetchMock)
+		return fetchMock
+	}
+
+	it('finds the hours of the place with that name, in any of its names', async () => {
+		const fetchMock = overpass(answer)
+
+		const at = spot()
+
+		expect(await hoursNear({ name: 'National Tile Museum', ...at })).toBe('Tu-Su 10:00-18:00')
+		expect(await hoursNear({ name: 'museu nacional do azulejo', ...at })).toBe('Tu-Su 10:00-18:00')
+		// The second question is answered from the stored answer.
+		expect(fetchMock).toHaveBeenCalledTimes(1)
+		const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+		expect(url).toBe('https://overpass-api.de/api/interpreter')
+		expect(new URLSearchParams(String(init.body)).get('data')).toContain(`nwr(around:80,${at.lat.toFixed(4)},${at.lon.toFixed(4)})[opening_hours]`)
+		expect(new Headers(init.headers).get('User-Agent')).toContain('travel-helpers')
+	})
+
+	it('never takes a neighbour\'s hours', async () => {
+		overpass(answer)
+
+		expect(await hoursNear({
+			name: 'Pastelaria Benard',
+			...spot(),
+		})).toBeUndefined()
+	})
+
+	it('keeps only named places with hours', () => {
+		expect(fromOverpass(answer).map(place => place.names)).toEqual([
+			['Café A Brasileira'],
+			['Museu Nacional do Azulejo', 'National Tile Museum'],
+		])
+	})
+
+	it('matches a name without its accents, and a short form of a longer name, but not a fragment', async () => {
+		overpass(answer)
+		const at = spot()
+
+		expect(await hoursNear({ name: 'Cafe a Brasileira', ...at })).toBe('Mo-Su 08:00-24:00')
+		expect(await hoursNear({ name: 'A Brasileira', ...at })).toBe('Mo-Su 08:00-24:00')
+		expect(await hoursNear({ name: 'Museu', ...at })).toBeUndefined()
+		expect(await hoursNear({ name: 'Cafe', ...at })).toBeUndefined()
+	})
+
+	it('refuses an answer that is not Overpass\'s shape, and stores nothing of it', async () => {
+		const fetchMock = overpass({ remark: 'runtime error' })
+		const at = spot()
+
+		await expect(hoursNear({ name: 'X', ...at })).rejects.toMatchObject({ kind: 'upstream-invalid' })
+		await expect(hoursNear({ name: 'X', ...at })).rejects.toBeInstanceOf(LookupError)
+		expect(fetchMock).toHaveBeenCalledTimes(2)
+	})
+
+	it('names a busy server as a passing failure', async () => {
+		overpass('at capacity', 502)
+
+		await expect(hoursNear({
+			name: 'X',
+			...spot(),
+		})).rejects.toMatchObject({ kind: 'transient', provider: 'overpass' })
+	})
+})

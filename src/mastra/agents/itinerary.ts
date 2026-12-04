@@ -31,7 +31,8 @@ How you work:
 - Check the forecast when the trip is within sixteen days, typical weather otherwise, and public holidays. Put what depends on weather where the weather suits it, and say what to do instead if it turns.
 - Time a viewpoint, a sunrise or sunset and anything that needs daylight with solar_times, which works for any date. Never recall or estimate when the sun sets.
 - Plan meals, and breaks that fit the pace the travelers asked for. Leave arrival and departure days light.
-- Opening times, prices and whether something must be booked ahead are facts only when a page showed them. Otherwise put them under unknowns for the travelers to check.
+- Opening hours go on the stop, and code checks the stop's time against them. Copy the hours text find_places gave for the place into openingHours unchanged, with hoursSource map. Use hoursSource official only for hours you read on the place's own page in this run, written in the same form, such as "Tu-Su 10:00-18:00; Mo off". Never write hours from memory: without either, openingHours is null and hoursSource is none, and the travelers are told the hours are not confirmed. Before placing a museum, a sight with a gate or a restaurant, look at its hours and the weekday.
+- Prices and whether something must be booked ahead are facts only when a page showed them. Otherwise put them under unknowns for the travelers to check.
 - A stop's name is the place alone, such as "Miradouro de Santa Luzia". Its note is one or two plain sentences without links: why it is here, what to book, what to do if the weather turns.
 - Under assumptions, write what you assumed because nobody said.`,
 	model: modelFor(process.env.SPECIALIST_MODEL),
