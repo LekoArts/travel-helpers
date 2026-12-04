@@ -33,7 +33,7 @@ export const stopSchema = z.object({
 	fixed: z.boolean().describe('True only for something the travelers already booked or must attend, taken from the request'),
 	note: z.string().describe('What to know: why it is here, what to book, what is unknown. Empty when nothing'),
 	openingHours: z.string().nullable().describe('The place\'s opening hours exactly as find_places or the place\'s own page gave them, such as "Tu-Su 10:00-18:00". Null when you have none; never write hours from memory'),
-	hoursSource: z.enum(['map', 'official', 'none']).describe('Where openingHours come from: map for find_places, official only for the place\'s own page, none when there are none'),
+	hoursSource: z.enum(['map', 'official', 'google', 'none']).describe('Where openingHours come from: map for find_places, official only for the place\'s own page, none when there are none. Never write google: only the check sets it, on a stop it judged by Google Maps\' hours, which are not kept'),
 })
 
 export const planSchema = z.object({
@@ -208,7 +208,11 @@ export async function addHours(plan: Plan, findHours: FindHours, signal?: AbortS
 	const days = []
 	for (const day of plan.days) {
 		const stops = []
-		for (const stop of day.stops) {
+		for (const drafted of day.stops) {
+			// Only this lookup may say google. A plan that comes saying so, as one sent back for repair does, starts over.
+			const stop = drafted.hoursSource === 'google'
+				? { ...drafted, openingHours: null, hoursSource: 'none' as const }
+				: drafted
 			if (stop.fixed || !hasHours(stop) || stop.openingHours?.trim() || !located(stop) || asked >= MAX_HOURS_LOOKUPS) {
 				stops.push(stop)
 				continue
@@ -216,8 +220,13 @@ export async function addHours(plan: Plan, findHours: FindHours, signal?: AbortS
 			signal?.throwIfAborted()
 			asked++
 			const found = await findHours({ name: stop.name, lat: stop.lat, lon: stop.lon }, 'missing').catch(() => undefined)
-			if (found && typeof found !== 'string')
-				judgedBy?.set(stop, found)
+			if (found && typeof found !== 'string' && judgedBy) {
+				// The hours stay off the stop; that they were Google's goes on it, so the plan can say whose word it has.
+				const judged = { ...stop, hoursSource: 'google' as const }
+				judgedBy.set(judged, found)
+				stops.push(judged)
+				continue
+			}
 			stops.push(typeof found === 'string' && found
 				? { ...stop, openingHours: found, hoursSource: 'map' as const }
 				: stop)
@@ -479,7 +488,8 @@ export function checkPlan(plan: Plan, limits: PlanLimits, legs: Leg[], mapSays?:
 		for (const stop of day.stops) {
 			if (stop.fixed || !hasHours(stop) || minutesOf(stop.end) < minutesOf(stop.start))
 				continue
-			const text = stop.hoursSource === 'none'
+			// A stop that says google carries no hours: without the lookup's answer beside it, nothing confirms it.
+			const text = stop.hoursSource === 'none' || stop.hoursSource === 'google'
 				? null
 				: stop.openingHours
 			const span = { from: `${day.date}T${stop.start}`, until: `${day.date}T${stop.end}`, countryCode: limits.countryCode }
@@ -571,11 +581,13 @@ export function planText(plan: Plan): string {
 			const how = stop.arriveBy
 				? ` (${stop.arriveBy})`
 				: ''
-			const hours = stop.openingHours?.trim() && stop.hoursSource !== 'none'
-				? ` [open ${stop.openingHours.trim()}, ${stop.hoursSource === 'official'
-					? 'its own page'
-					: 'map'}]`
-				: ''
+			const hours = stop.hoursSource === 'google'
+				? ' [hours checked at Google Maps, not kept]'
+				: stop.openingHours?.trim() && stop.hoursSource !== 'none'
+					? ` [open ${stop.openingHours.trim()}, ${stop.hoursSource === 'official'
+						? 'its own page'
+						: 'map'}]`
+					: ''
 			const tags = `${stop.fixed ? ' [booked]' : ''}${hours}${stop.note
 				? ` — ${stop.note}`
 				: ''}`

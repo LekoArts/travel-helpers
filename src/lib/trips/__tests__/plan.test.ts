@@ -501,6 +501,61 @@ describe('hours from the map', () => {
 		expect(checked.plan.days[0]!.stops.every(s => !s.openingHours)).toBe(true)
 	})
 
+	it('says on each stop whose word its hours are: the map, its own page, Google Maps or nobody', async () => {
+		const day = plan([
+			'2027-03-16',
+			stop('From the map', '09:00', '10:00'),
+			stop('From its page', '10:30', '11:30', { openingHours: 'Tu-Su 10:00-18:00', hoursSource: 'official' }),
+			stop('From Google', '12:00', '13:00'),
+			stop('From nobody', '14:00', '15:00'),
+		])
+		const findHours = vi.fn(async ({ name }: { name: string }, why: 'missing' | 'compare') => {
+			if (why === 'compare')
+				return undefined
+			return name === 'From the map'
+				? 'Mo-Su 08:00-20:00'
+				: name === 'From Google'
+					? { text: 'Mo-Su 11:00-22:00', by: 'Google Maps' }
+					: undefined
+		})
+
+		const checked = await measureAndCheck(day, { ...lisbon, startDate: '2027-03-16', endDate: '2027-03-16' }, noWays, undefined, findHours)
+
+		expect(checked.plan.days[0]!.stops.map(s => [s.name, s.hoursSource, s.openingHours])).toEqual([
+			['From the map', 'map', 'Mo-Su 08:00-20:00'],
+			['From its page', 'official', 'Tu-Su 10:00-18:00'],
+			// Whose hours they were is kept; the hours are not.
+			['From Google', 'google', null],
+			['From nobody', 'none', null],
+		])
+		expect(errors(checked)).toEqual([])
+		expect(checked.provisional.map(p => p.name)).toEqual(['From nobody'])
+		const text = planText(checked.plan)
+		expect(text).toContain('From the map [open Mo-Su 08:00-20:00, map]')
+		expect(text).toContain('From its page (walk) [open Tu-Su 10:00-18:00, its own page]')
+		expect(text).toContain('From Google (walk) [hours checked at Google Maps, not kept]')
+		expect(text).toMatch(/From nobody \(walk\)$/)
+		expect(text).not.toContain('11:00-22:00')
+	})
+
+	it('does not take a draft\'s word that Google confirmed a stop', async () => {
+		const claimed = plan([
+			'2027-03-16',
+			stop('Claimed', '09:00', '10:00', { hoursSource: 'google', openingHours: '24/7' }),
+		])
+		const day = { ...lisbon, startDate: '2027-03-16', endDate: '2027-03-16' }
+
+		// The check alone: nothing stands beside the stop, so nothing confirms it.
+		expect(checkPlan(claimed, day, []).provisional.map(p => p.name)).toEqual(['Claimed'])
+
+		// With the lookup: the claim is dropped and the stop is asked for again.
+		const nothing = vi.fn(async () => undefined)
+		const checked = await measureAndCheck(claimed, day, noWays, undefined, nothing)
+		expect(nothing).toHaveBeenCalledWith(expect.objectContaining({ name: 'Claimed' }), 'missing')
+		expect(checked.plan.days[0]!.stops[0]).toMatchObject({ hoursSource: 'none', openingHours: null })
+		expect(checked.provisional.map(p => p.name)).toEqual(['Claimed'])
+	})
+
 	it('leaves a stop provisional when the map has nothing or the lookup fails', async () => {
 		const day = plan([
 			'2027-03-15',

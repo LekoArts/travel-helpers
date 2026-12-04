@@ -88,6 +88,13 @@ export function createDatabasePlanStore(client: Client, now: () => number = Date
 function hoursState(stop: Plan['days'][number]['stops'][number], date: string, provisional: Provisional[]): string {
 	if (stop.fixed)
 		return 'booked'
+	const unsettled = provisional.some(open => open.date === date && open.name === stop.name && open.start === stop.start)
+	// Google's hours judged the stop and were not kept, so the line can name Google and nothing more.
+	if (stop.hoursSource === 'google') {
+		return unsettled
+			? 'hours not confirmed, Google Maps did not settle them'
+			: 'open by Google Maps, not by its own page'
+	}
 	const hours = stop.openingHours?.trim()
 	const said = hours && stop.hoursSource !== 'none'
 		? `${hours} (${stop.hoursSource === 'official'
@@ -95,7 +102,7 @@ function hoursState(stop: Plan['days'][number]['stops'][number], date: string, p
 			: 'map'})`
 		: undefined
 	// Hours the check could not read are not hours it found the stop open in.
-	if (provisional.some(open => open.date === date && open.name === stop.name && open.start === stop.start)) {
+	if (unsettled) {
 		return said
 			? `hours not confirmed, given as ${said}`
 			: 'hours not confirmed'
@@ -103,6 +110,18 @@ function hoursState(stop: Plan['days'][number]['stops'][number], date: string, p
 	return said
 		? `open ${said}`
 		: ''
+}
+
+/**
+ * Stops the check passed on Google Maps' hours and nothing else. Those hours
+ * are not kept and are not the venue's own word, so the travelers hear which
+ * stops rest on them.
+ */
+export function googleAlone(plan: Plan, provisional: Provisional[]): string[] {
+	return plan.days.flatMap(day => day.stops
+		.filter(stop => stop.hoursSource === 'google' && !stop.fixed
+			&& !provisional.some(open => open.date === day.date && open.name === stop.name && open.start === stop.start))
+		.map(stop => `${stop.name} (${day.date}, ${stop.start} to ${stop.end})`))
 }
 
 function section(heading: string, lines: string[]): string[] {
@@ -140,6 +159,7 @@ export function planPage({ plan, issues, provisional, madeAt }: KeptPlan): strin
 		...section('Cannot work as written', said('error')),
 		...section('To know', said('warning')),
 		...section('Hours not confirmed', provisional.map(stop => `${stop.name} (${stop.date}, ${stop.start} to ${stop.end})`)),
+		...section('Open by Google Maps alone', googleAlone(plan, provisional)),
 		...section('Assumed', plan.assumptions),
 		...section('Unknown', plan.unknowns),
 		'',

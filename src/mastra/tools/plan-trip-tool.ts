@@ -5,7 +5,7 @@ import { findLocation } from '../../lib/travel/places'
 import { narrowTraveler, setTraveler } from '../../lib/trips/access'
 import { limitsSchema, onPlaceClock, planText } from '../../lib/trips/plan'
 import { MAX_DAYS, PLAN_TIME_MS } from '../../lib/trips/planning'
-import { plans } from '../../lib/trips/plans'
+import { googleAlone, plans } from '../../lib/trips/plans'
 import { currentTraveler } from '../traveler'
 import { PLAN_WORKFLOW, plannedSchema, planThreads } from '../workflows/plan-trip'
 
@@ -124,6 +124,8 @@ export const planTripTool = createTool({
 					toKnow: said('warning'),
 					// Opening hours missing or not settled for the planned time. Not wrong, but not confirmed either.
 					hoursNotConfirmed: provisional.map(stop => `${stop.name} (${stop.date}, ${stop.start} to ${stop.end})`),
+					// Open by Google Maps' hours alone, which are not kept and are not the venue's own word. place_details shows them.
+					openByGoogleOnly: googleAlone(plan, provisional),
 					assumptions: plan.assumptions,
 					unknowns: plan.unknowns,
 					repaired,

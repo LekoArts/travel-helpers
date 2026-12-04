@@ -228,6 +228,68 @@ describe('a checked plan as a page', () => {
 		expect(unread).not.toContain('· open Mo-Sa')
 	})
 
+	it('says whose word a stop\'s hours are, and lists the stops that are open by Google Maps alone', () => {
+		const at = (name: string, start: string, end: string, extra: object = {}) => ({
+			...stop,
+			name,
+			start,
+			end,
+			arriveBy: 'walk' as const,
+			...extra,
+		})
+		const sourced = planPage({
+			plan: {
+				days: [
+					{
+						date: '2027-03-16',
+						theme: 'Sources',
+						stops: [
+							at('Mapped', '09:00', '10:00', { openingHours: 'Mo-Su 08:00-20:00', hoursSource: 'map' }),
+							at('Own page', '10:30', '11:30', { openingHours: 'Tu-Su 10:00-18:00', hoursSource: 'official' }),
+							at('Googled', '12:00', '13:00', { hoursSource: 'google' }),
+							at('Googled, unsettled', '13:30', '14:00', { hoursSource: 'google' }),
+							at('Nobody', '14:30', '15:00'),
+						],
+					},
+				],
+				assumptions: [],
+				unknowns: [],
+			},
+			issues: [],
+			provisional: [
+				{
+					date: '2027-03-16',
+					name: 'Googled, unsettled',
+					start: '13:30',
+					end: '14:00',
+				},
+				{
+					date: '2027-03-16',
+					name: 'Nobody',
+					start: '14:30',
+					end: '15:00',
+				},
+			],
+			tripId: 't1',
+			madeAt: MADE,
+		})
+		expect(sourced.split('\n')).toEqual([
+			'## 2027-03-16: Sources',
+			'- 09:00–10:00 Mapped · by walk · open Mo-Su 08:00-20:00 (map)',
+			'- 10:30–11:30 Own page · by walk · open Tu-Su 10:00-18:00 (its own page)',
+			'- 12:00–13:00 Googled · by walk · open by Google Maps, not by its own page',
+			'- 13:30–14:00 Googled, unsettled · by walk · hours not confirmed, Google Maps did not settle them',
+			'- 14:30–15:00 Nobody · by walk · hours not confirmed',
+			'## Hours not confirmed',
+			'- Googled, unsettled (2027-03-16, 13:30 to 14:00)',
+			'- Nobody (2027-03-16, 14:30 to 15:00)',
+			'## Open by Google Maps alone',
+			'- Googled (2027-03-16, 12:00 to 13:00)',
+			'',
+			'Checked on 2026-12-04.',
+		])
+	})
+
 	it('leaves out a heading with nothing under it', () => {
 		const bare = planPage({
 			plan: { ...checked.plan, assumptions: [], unknowns: [] },
