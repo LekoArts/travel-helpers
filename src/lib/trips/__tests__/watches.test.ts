@@ -138,4 +138,60 @@ describe('watches', () => {
 			{ scout: 'deal-watch' },
 		])
 	})
+
+	it('stores where and from when a rule watch looks, with its schedule', async () => {
+		const { stored, schedules } = fakeSchedules()
+
+		const result = await startWatch(schedules, 't1', 'weather', 'daily', '2027-03-19', NOW, { lat: 38.72, lon: -9.14, from: '2027-03-12' })
+
+		expect(result).toMatchObject({
+			started: true,
+			watch: { scout: 'weather', every: 'daily', until: '2027-03-19' },
+		})
+		expect(stored[0].inputData).toEqual({
+			tripId: 't1',
+			agent: 'weather',
+			lat: 38.72,
+			lon: -9.14,
+			from: '2027-03-12',
+			until: '2027-03-19',
+		})
+		expect(await listWatches(schedules, 't1')).toHaveLength(1)
+	})
+
+	it('starts no rule watch without a place, or with a first day after the last', async () => {
+		const { stored, schedules } = fakeSchedules()
+
+		expect(await startWatch(schedules, 't1', 'hazards', 'daily', '2027-03-19', NOW)).toMatchObject({ started: false })
+		expect(await startWatch(schedules, 't1', 'hazards', 'daily', '2027-03-19', NOW, { lat: 1, lon: 2, from: '2027-03-20' })).toMatchObject({ started: false })
+		expect(await startWatch(schedules, 't1', 'hazards', 'daily', '2027-03-19', NOW, { lat: 1, lon: 2, from: 'soon' })).toMatchObject({ started: false })
+		expect(stored).toEqual([])
+	})
+
+	it('moves a rule watch that is already running, and keeps one watch per kind', async () => {
+		const { stored, schedules } = fakeSchedules()
+		await startWatch(schedules, 't1', 'weather', 'daily', '2027-03-19', NOW, { lat: 38.72, lon: -9.14, from: '2027-03-12' })
+		await startWatch(schedules, 't1', 'hazards', 'daily', '2027-03-19', NOW, { lat: 38.72, lon: -9.14, from: '2027-03-12' })
+
+		await startWatch(schedules, 't1', 'weather', 'weekly', '2027-03-21', NOW, { lat: 41.15, lon: -8.61, from: '2027-03-14' })
+
+		expect(stored).toHaveLength(2)
+		expect(stored[0].inputData).toMatchObject({
+			agent: 'weather',
+			lat: 41.15,
+			lon: -8.61,
+			from: '2027-03-14',
+			until: '2027-03-21',
+		})
+		expect(await stopWatch(schedules, 't1', 'weather')).toBe(true)
+		expect((await listWatches(schedules, 't1')).map(w => w.scout)).toEqual(['hazards'])
+	})
+
+	it('gives a scout no place, even when one is handed in', async () => {
+		const { stored, schedules } = fakeSchedules()
+
+		await startWatch(schedules, 't1', 'event-scout', 'daily', '2027-03-19', NOW, { lat: 1, lon: 2, from: '2027-03-12' })
+
+		expect(stored[0].inputData).toEqual({ tripId: 't1', agent: 'event-scout' })
+	})
 })

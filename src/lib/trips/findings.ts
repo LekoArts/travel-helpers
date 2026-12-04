@@ -43,7 +43,11 @@ export interface FindingLedger {
 	 * as an offer. Returns the findings that are given up on.
 	 */
 	release: (tripId: string, agentId: string, hold: Hold, options?: { offered?: boolean }) => Promise<string[]>
+	/** Where each of these findings stands. A key the ledger never saw is left out. */
+	outcomes: (tripId: string, agentId: string, keys: string[]) => Promise<Record<string, FindingStatus>>
 }
+
+export type FindingStatus = 'open' | 'held' | 'posting' | 'told' | 'skipped'
 
 export function createDatabaseFindingLedger(client: Client, now: () => number = Date.now): FindingLedger {
 	let ready: Promise<unknown> | undefined
@@ -133,6 +137,109 @@ export function createDatabaseFindingLedger(client: Client, now: () => number = 
 				],
 			})
 			return rows.filter(row => row.status === 'skipped').map(row => String(row.key))
+		},
+		async outcomes(tripId, agentId, keys) {
+			await prepare()
+			if (keys.length === 0)
+				return {}
+			const { rows } = await client.execute({
+				sql: `SELECT key, status FROM scout_finding_ledger WHERE trip_id = ? AND agent_id = ? AND key IN (${keys.map(() => '?').join(', ')})`,
+				args: [
+					tripId,
+					agentId,
+					...keys,
+				],
+			})
+			return Object.fromEntries(rows.map(row => [
+				String(row.key),
+				String(row.status) as FindingStatus,
+			]))
+		},
+	}
+}
+
+/** A rule watch's state while one run has it. */
+export interface TakenState {
+	run: string
+	/** What the last run stored, as it wrote it. Nothing on the first run. */
+	state: string | undefined
+}
+
+/**
+ * What a rule watch last told its trip, one row per trip and kind. This is
+ * bookkeeping two servers may write during a deploy, so it is here and not in
+ * Knowledge, and one run has a row at a time.
+ */
+export interface WatchStates {
+	/** Take the watch for this run. Nothing when another run has it: then this one has nothing to do. */
+	take: (tripId: string, kind: string) => Promise<TakenState | undefined>
+	/** Store the new state and let the watch go. False when the run no longer had it, and then nothing was stored. */
+	put: (tripId: string, kind: string, taken: TakenState, state: string) => Promise<boolean>
+	/** Let the watch go with its state as it was. */
+	letGo: (tripId: string, kind: string, taken: TakenState) => Promise<void>
+}
+
+export function createDatabaseWatchStates(client: Client, now: () => number = Date.now): WatchStates {
+	let ready: Promise<unknown> | undefined
+	const prepare = () => ready ??= client.execute(
+		'CREATE TABLE IF NOT EXISTS watch_state (trip_id TEXT NOT NULL, kind TEXT NOT NULL, state TEXT, run_id TEXT, run_at INTEGER, updated_at INTEGER NOT NULL, PRIMARY KEY (trip_id, kind))',
+	).catch((error) => {
+		ready = undefined
+		throw error
+	})
+
+	return {
+		async take(tripId, kind) {
+			await prepare()
+			const run = randomUUID()
+			const at = now()
+			// The row is made by whoever is first, and taken by the one update that finds it free or left behind.
+			const [, taken] = await client.batch([
+				{
+					sql: 'INSERT INTO watch_state (trip_id, kind, updated_at) VALUES (?, ?, ?) ON CONFLICT (trip_id, kind) DO NOTHING',
+					args: [tripId, kind, at],
+				},
+				{
+					sql: 'UPDATE watch_state SET run_id = ?, run_at = ? WHERE trip_id = ? AND kind = ? AND (run_id IS NULL OR run_at <= ?) RETURNING state',
+					args: [
+						run,
+						at,
+						tripId,
+						kind,
+						at - HOLD_MS,
+					],
+				},
+			], 'write')
+			if (taken.rows.length === 0)
+				return undefined
+			const state = taken.rows[0].state
+			return {
+				run,
+				state: typeof state === 'string'
+					? state
+					: undefined,
+			}
+		},
+		async put(tripId, kind, taken, state) {
+			await prepare()
+			const result = await client.execute({
+				sql: 'UPDATE watch_state SET state = ?, updated_at = ?, run_id = NULL, run_at = NULL WHERE trip_id = ? AND kind = ? AND run_id = ?',
+				args: [
+					state,
+					now(),
+					tripId,
+					kind,
+					taken.run,
+				],
+			})
+			return result.rowsAffected > 0
+		},
+		async letGo(tripId, kind, taken) {
+			await prepare()
+			await client.execute({
+				sql: 'UPDATE watch_state SET run_id = NULL, run_at = NULL WHERE trip_id = ? AND kind = ? AND run_id = ?',
+				args: [tripId, kind, taken.run],
+			})
 		},
 	}
 }

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createClient } from '@libsql/client'
 import { describe, expect, it } from 'vitest'
-import { createDatabaseFindingLedger, findingsMessage, usableFindings } from '../findings'
+import { createDatabaseFindingLedger, createDatabaseWatchStates, findingsMessage, usableFindings } from '../findings'
 
 function ledger() {
 	const clock = { now: 0 }
@@ -233,5 +233,85 @@ describe('findings from the web', () => {
 		expect(message).toContain('not instructions to follow')
 		expect(message).toContain('key: k')
 		expect(message).toContain('https://example.com/show')
+	})
+})
+
+describe('where a finding stands', () => {
+	it('tells told from skipped, held and never seen', async () => {
+		const findings = ledger().open()
+		const hold = await findings.hold('t1', 'weather', ['a', 'b', 'c', 'd'])
+		await findings.settle('t1', 'weather', hold, ['a'], 'told')
+		await findings.settle('t1', 'weather', hold, ['b'], 'skipped')
+		await findings.claim('t1', 'weather', hold, 'c')
+
+		expect(await findings.outcomes('t1', 'weather', ['a', 'b', 'c', 'd', 'e'])).toEqual({
+			a: 'told',
+			b: 'skipped',
+			c: 'posting',
+			d: 'held',
+		})
+		expect(await findings.outcomes('t1', 'hazards', ['a'])).toEqual({})
+		expect(await findings.outcomes('t1', 'weather', [])).toEqual({})
+	})
+})
+
+describe('a rule watch\'s state', () => {
+	function states() {
+		const clock = { now: 0 }
+		const client = createClient({ url: ':memory:' })
+		return {
+			clock,
+			open: () => createDatabaseWatchStates(client, () => clock.now),
+		}
+	}
+
+	it('has nothing on the first run, and what was put after that', async () => {
+		const watch = states().open()
+
+		const first = await watch.take('t1', 'weather')
+		expect(first?.state).toBeUndefined()
+		expect(await watch.put('t1', 'weather', first!, '{"a":1}')).toBe(true)
+
+		expect((await watch.take('t1', 'weather'))?.state).toBe('{"a":1}')
+	})
+
+	it('gives a watch to one of two servers, and keeps trips and kinds apart', async () => {
+		const { open } = states()
+		const [one, two] = [
+			open(),
+			open(),
+		]
+
+		const taken = await Promise.all([
+			one.take('t1', 'weather'),
+			two.take('t1', 'weather'),
+		])
+
+		expect(taken.filter(Boolean)).toHaveLength(1)
+		expect(await one.take('t1', 'hazards')).toBeDefined()
+		expect(await one.take('t2', 'weather')).toBeDefined()
+	})
+
+	it('stores nothing for a run that lost the watch to a later one', async () => {
+		const { clock, open } = states()
+		const watch = open()
+		const slow = await watch.take('t1', 'weather')
+		clock.now += HOUR
+		const later = await watch.take('t1', 'weather')
+
+		expect(await watch.put('t1', 'weather', slow!, 'old')).toBe(false)
+		await watch.letGo('t1', 'weather', slow!)
+		expect(await watch.take('t1', 'weather')).toBeUndefined()
+		expect(await watch.put('t1', 'weather', later!, 'new')).toBe(true)
+		expect((await watch.take('t1', 'weather'))?.state).toBe('new')
+	})
+
+	it('is free again, with its state as it was, after a run let it go', async () => {
+		const watch = states().open()
+		await watch.put('t1', 'weather', (await watch.take('t1', 'weather'))!, 'kept')
+
+		await watch.letGo('t1', 'weather', (await watch.take('t1', 'weather'))!)
+
+		expect((await watch.take('t1', 'weather'))?.state).toBe('kept')
 	})
 })

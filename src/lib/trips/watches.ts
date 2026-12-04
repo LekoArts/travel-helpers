@@ -9,6 +9,29 @@ const TIMEZONE = 'Europe/Berlin'
 
 export type Every = keyof typeof CRON
 
+/** What code watches by rule, with no agent and no web search. Listed beside the scouts. */
+export const RULE_KINDS = ['weather', 'hazards'] as const
+export type RuleKind = typeof RULE_KINDS[number]
+export const isRuleKind = (kind: string): kind is RuleKind => (RULE_KINDS as readonly string[]).includes(kind)
+
+/** Where and from when a rule watch looks. A scout reads this off the trip itself. */
+export interface WatchedPlace {
+	lat: number
+	lon: number
+	/** The trip's first day, `YYYY-MM-DD`. */
+	from: string
+}
+
+/** What a watch's schedule hands the workflow. Place and dates are there for a rule kind only. */
+export interface WatchInput {
+	tripId: string
+	agent: string
+	lat?: number
+	lon?: number
+	from?: string
+	until?: string
+}
+
 /** One scout checking one trip on a schedule, because someone on the trip asked for it. */
 export interface Watch {
 	scout: string
@@ -29,8 +52,8 @@ interface ScheduleRow {
 /** The part of `mastra.schedules` a watch needs. */
 export interface WatchSchedules {
 	list: (filter: { workflowId: string, resourceId: string, status?: 'completed' }) => Promise<ScheduleRow[]>
-	create: (input: { id: string, workflowId: string, cron: string, timezone: string, endAt: number, inputData: { tripId: string, agent: string }, resourceId: string }) => Promise<unknown>
-	update: (id: string, patch: { cron: string, endAt: number, status: 'active' }) => Promise<unknown>
+	create: (input: { id: string, workflowId: string, cron: string, timezone: string, endAt: number, inputData: WatchInput, resourceId: string }) => Promise<unknown>
+	update: (id: string, patch: { cron: string, endAt: number, status: 'active', inputData: WatchInput }) => Promise<unknown>
 	delete: (id: string) => Promise<void>
 }
 
@@ -81,11 +104,30 @@ export async function listWatches(schedules: WatchSchedules, tripId: string): Pr
 	return watches
 }
 
-/** Start a scout's watch on a trip, or change the one it has. A trip has at most one watch per scout. */
-export async function startWatch(schedules: WatchSchedules, tripId: string, scout: string, every: Every, until: string, now = Date.now()): Promise<Started> {
+/**
+ * Start a scout's or a rule's watch on a trip, or change the one it has. A trip
+ * has at most one watch per scout or kind. A rule kind needs `place`.
+ */
+export async function startWatch(schedules: WatchSchedules, tripId: string, scout: string, every: Every, until: string, now = Date.now(), place?: WatchedPlace): Promise<Started> {
 	const endAt = endOf(until, now)
 	if (endAt === undefined)
 		return { started: false, reason: 'The trip\'s last day must be a date in the future, written as YYYY-MM-DD.' }
+	if (isRuleKind(scout)) {
+		if (!place)
+			return { started: false, reason: 'This watch needs the destination and the trip\'s first day.' }
+		if (!/^\d{4}-\d{2}-\d{2}$/.test(place.from) || Number.isNaN(Date.parse(place.from)) || place.from > until)
+			return { started: false, reason: 'The trip\'s first day must be a date written as YYYY-MM-DD, not after its last day.' }
+	}
+	const inputData: WatchInput = {
+		tripId,
+		agent: scout,
+		...isRuleKind(scout) && place && {
+			lat: place.lat,
+			lon: place.lon,
+			from: place.from,
+			until,
+		},
+	}
 	const [existing, ...extra] = await rows(schedules, tripId, scout)
 	for (const row of extra)
 		await schedules.delete(row.id)
@@ -93,7 +135,12 @@ export async function startWatch(schedules: WatchSchedules, tripId: string, scou
 	if (existing?.status === 'completed')
 		await schedules.delete(existing.id)
 	if (existing && existing.status !== 'completed') {
-		await schedules.update(existing.id, { cron: CRON[every], endAt, status: 'active' })
+		await schedules.update(existing.id, {
+			cron: CRON[every],
+			endAt,
+			status: 'active',
+			inputData,
+		})
 	}
 	else {
 		await schedules.create({
@@ -102,7 +149,7 @@ export async function startWatch(schedules: WatchSchedules, tripId: string, scou
 			cron: CRON[every],
 			timezone: TIMEZONE,
 			endAt,
-			inputData: { tripId, agent: scout },
+			inputData,
 			resourceId: `trip:${tripId}`,
 		})
 	}

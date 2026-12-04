@@ -1,18 +1,27 @@
 import type { Mastra } from '@mastra/core/mastra'
 import type { HandedOver, Handover } from '../../lib/trips/delivery'
+import type { FindingLedger, WatchStates } from '../../lib/trips/findings'
+import type { TripRecord } from '../../lib/trips/record'
+import type { Observed } from '../../lib/trips/rules'
+import type { RuleKind } from '../../lib/trips/watches'
 import type { FleetAgentId } from '../fleet'
+import process from 'node:process'
 import { RequestContext } from '@mastra/core/request-context'
 import { createStep, createWorkflow } from '@mastra/core/workflows'
 import { z } from 'zod'
 import { database } from '../../lib/db'
+import { getForecast } from '../../lib/travel/forecast'
+import { hazardsNear } from '../../lib/travel/hazards'
 import { FLEET_PERSON, setTraveler } from '../../lib/trips/access'
 import { DECISION_RUN, handOver } from '../../lib/trips/delivery'
-import { createDatabaseFindingLedger, findingsMessage, usableFindings } from '../../lib/trips/findings'
-import { WATCH_WORKFLOW } from '../../lib/trips/watches'
+import { createDatabaseFindingLedger, createDatabaseWatchStates, findingsMessage, usableFindings } from '../../lib/trips/findings'
+import { tripRecord } from '../../lib/trips/record'
+import { advance, changes, fromMissingSource, hazardState, RULES, watchStateSchema, weatherState } from '../../lib/trips/rules'
+import { isRuleKind, WATCH_WORKFLOW } from '../../lib/trips/watches'
 import { fleet } from '../fleet'
+import { knowledge } from '../knowledge'
 
 const isScout = (id: string): id is FleetAgentId => id in fleet && fleet[id as FleetAgentId].role === 'scout'
-const ledger = createDatabaseFindingLedger(database)
 
 const findingSchema = z.object({
 	key: z.string().describe('Stays the same on every run for the same thing'),
@@ -58,7 +67,7 @@ const decisionsSchema = z.object({
  * message in the trip's Discord post and put it into the conversation there.
  * Nothing when the trip has no Discord conversation yet.
  */
-async function tellTrip(mastra: Mastra, tripId: string, agentId: FleetAgentId, findings: Finding[], receipts: Pick<Handover<Finding>, 'claim' | 'unclaim' | 'settle'>): Promise<HandedOver | undefined> {
+async function tellTrip(mastra: Mastra, tripId: string, agentId: string, findings: Finding[], receipts: Pick<Handover<Finding>, 'claim' | 'unclaim' | 'settle'>): Promise<HandedOver | undefined> {
 	const concierge = mastra.getAgent('concierge')
 	const resourceId = `trip:${tripId}`
 	const memory = await concierge.getMemory()
@@ -75,7 +84,9 @@ async function tellTrip(mastra: Mastra, tripId: string, agentId: FleetAgentId, f
 		...receipts,
 		// Decided outside any conversation: nothing is posted by itself, and no earlier messages are there to leak.
 		decide: async (open) => {
-			const run = await concierge.generate(`The ${agentId} agent found the following for this trip. Decide for each finding whether the travelers should hear about it now. Give back every key. For a finding worth telling, write the short message to post in the trip's Discord post. Write no links: the finding's link is added under your message. For one that is not, leave the message empty.\n\n${findingsMessage(open)}`, {
+			const run = await concierge.generate(`${isRuleKind(agentId)
+				? `The trip's ${agentId} watch`
+				: `The ${agentId} agent`} found the following for this trip. Decide for each finding whether the travelers should hear about it now. Give back every key. For a finding worth telling, write the short message to post in the trip's Discord post. Write no links: the finding's link is added under your message. For one that is not, leave the message empty.\n\n${findingsMessage(open)}`, {
 				requestContext: tripContext(tripId),
 				...DECISION_RUN,
 				structuredOutput: { schema: decisionsSchema },
@@ -106,25 +117,201 @@ async function tellTrip(mastra: Mastra, tripId: string, agentId: FleetAgentId, f
 	})
 }
 
-const runScout = createStep({
-	id: 'run-scout',
-	inputSchema: z.object({
-		tripId: z.string(),
-		agent: z.string(),
-	}),
-	outputSchema: z.object({
-		reports: z.array(reportSchema),
-	}),
-	execute: async ({ inputData: { tripId, agent }, mastra }) => {
-		const reports: z.infer<typeof reportSchema>[] = []
-		// A schedule's input is stored data: only a scout may be run from it.
-		if (!isScout(agent))
-			mastra.getLogger().warn('A watch names an agent that is not a scout and does nothing', { agent, tripId })
-		for (const agentId of [agent].filter(isScout)) {
+type Report = z.infer<typeof reportSchema>
+type Tell = (mastra: Mastra, tripId: string, agentId: string, findings: Finding[], receipts: Pick<Handover<Finding>, 'claim' | 'unclaim' | 'settle'>) => Promise<HandedOver | undefined>
+interface Log { warn: (message: string, data?: Record<string, unknown>) => void, error: (message: string, data?: Record<string, unknown>) => void }
+
+/** What a run of the workflow works with. Tests hand in their own. */
+export interface ScoutTripDeps {
+	ledger: FindingLedger
+	states: WatchStates
+	forecast: typeof getForecast
+	hazards: typeof hazardsNear
+	tell: Tell
+	record: Pick<TripRecord, 'noteOnTrip'>
+	now: () => number
+}
+
+const day = (at: number): string => new Date(at).toISOString().slice(0, 10)
+
+const watchInputSchema = z.object({
+	tripId: z.string(),
+	agent: z.string(),
+	// Where and when, for a watch that code runs by rule. A scout reads them off the trip.
+	lat: z.number().min(-90).max(90).optional(),
+	lon: z.number().min(-180).max(180).optional(),
+	from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+	until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+})
+
+export function createScoutTrip({ ledger, states, forecast, hazards, tell, record, now }: ScoutTripDeps) {
+	/**
+	 * Offer findings to the trip once: hold them, let the concierge decide, post,
+	 * and record how each ended. What did not get through is offered again next
+	 * run, at most three times.
+	 */
+	async function offer(mastra: Mastra, log: Log, tripId: string, agentId: string, findings: Finding[]): Promise<{ report: Report, told: string[] }> {
+		// Holding the findings keeps a second run of this trip from telling them too.
+		const hold = await ledger.hold(tripId, agentId, findings.map(f => f.key))
+		if (hold.keys.length === 0) {
+			return {
+				report: { agent: agentId, found: findings.length, told: 0 },
+				told: [],
+			}
+		}
+		const fresh = findings.filter(f => hold.keys.includes(f.key))
+		let handed: HandedOver | undefined
+		let givenUp: string[] = []
+		try {
+			handed = await tell(mastra, tripId, agentId, fresh, {
+				claim: key => ledger.claim(tripId, agentId, hold, key),
+				unclaim: key => ledger.unclaim(tripId, agentId, hold, key),
+				settle: key => ledger.settle(tripId, agentId, hold, [key], 'told'),
+			})
+		}
+		finally {
+			// Told only when Discord took the finding's own message.
+			await ledger.settle(tripId, agentId, hold, handed?.told ?? [], 'told')
+			await ledger.settle(tripId, agentId, hold, handed?.skipped ?? [], 'skipped')
+			givenUp = await ledger.release(tripId, agentId, hold, { offered: handed !== undefined })
+		}
+		if (handed?.failed.length)
+			log.warn('Scout findings did not reach Discord and will be offered again', { agentId, tripId, keys: handed.failed })
+		if (handed?.stranded.length)
+			log.error('Scout findings are stuck as posting after Discord refused them and will not be offered again', { agentId, tripId, keys: handed.stranded })
+		if (handed?.forgotten.length)
+			log.warn('Scout findings are in Discord but not in the trip\'s conversation', { agentId, tripId, keys: handed.forgotten })
+		if (givenUp.length > 0)
+			log.warn('Gave up on scout findings that never reached Discord', { agentId, tripId, keys: givenUp })
+		return {
+			report: {
+				agent: agentId,
+				found: findings.length,
+				told: handed?.told.length ?? 0,
+				skipped: handed?.skipped.length ?? 0,
+				outcome: handed ? 'handed-over' : 'no-conversation',
+			},
+			told: handed?.told ?? [],
+		}
+	}
+
+	/** What the rule sees now, and which days or events it did not see but must not forget. */
+	async function observe(kind: RuleKind, at: { lat: number, lon: number, from: string, until: string }): Promise<{ seen: Observed, keep: (id: string) => boolean } | undefined> {
+		const today = day(now())
+		if (kind === 'hazards') {
+			const found = await hazards({
+				lat: at.lat,
+				lon: at.lon,
+				withinKm: RULES.hazardWithinKm,
+				sinceDays: RULES.hazardSinceDays,
+			}, now())
+			return {
+				seen: hazardState(found.events),
+				keep: fromMissingSource(found.missing),
+			}
+		}
+		const start = at.from > today
+			? at.from
+			: today
+		if (start > at.until)
+			return undefined
+		const answer = await forecast({ lat: at.lat, lon: at.lon }, start, at.until, now())
+		// Days the forecast does not reach yet are not days without rain.
+		if (!answer.available)
+			return undefined
+		// A day that is over drops out. One the forecast left out this time stays as it was told.
+		return {
+			seen: weatherState(answer.days),
+			keep: id => id >= today,
+		}
+	}
+
+	/** A watch by rule: code looks, compares with what the trip was told, and only a change goes any further. */
+	async function runRule(mastra: Mastra, log: Log, kind: RuleKind, input: z.infer<typeof watchInputSchema>): Promise<Report> {
+		const { tripId, lat, lon, from, until } = input
+		if (lat === undefined || lon === undefined || !from || !until) {
+			return {
+				agent: kind,
+				found: 0,
+				told: 0,
+				error: 'The watch has no place or dates. Start it again.',
+			}
+		}
+		const taken = await states.take(tripId, kind)
+		// Another run has this watch right now.
+		if (!taken)
+			return { agent: kind, found: 0, told: 0 }
+		try {
+			const place = `${lat.toFixed(2)},${lon.toFixed(2)}`
+			const stored = watchStateSchema.safeParse(taken.state === undefined
+				? undefined
+				: JSON.parse(taken.state))
+			// A watch that moved to another place starts over.
+			const previous = stored.success && stored.data.place === place
+				? stored.data.items
+				: {}
+			const observed = await observe(kind, { lat, lon, from, until })
+			if (!observed) {
+				await states.letGo(tripId, kind, taken)
+				return { agent: kind, found: 0, told: 0 }
+			}
+			const changed = changes(previous, observed.seen, { tripId, kind, place })
+			let report: Report = { agent: kind, found: 0, told: 0 }
+			let settled: string[] = []
+			if (changed.length > 0) {
+				const offered = await offer(mastra, log, tripId, kind, changed.map(({ key, title, detail, url }) => ({ key, title, detail, url })))
+				report = offered.report
+				for (const change of changed.filter(c => offered.told.includes(c.key))) {
+					// The sentence is this code's own: no words of a provider go into Knowledge.
+					const noted = await record.noteOnTrip(tripId, 'conditions', `${day(now())}: ${change.sentence}`)
+					if (noted?.status === 'error') {
+						log.warn('A rule finding was posted but not noted on the trip', {
+							tripId,
+							kind,
+							key: change.key,
+							reason: noted.errorMessage,
+						})
+					}
+				}
+				// The ledger knows how each change ended, also one a run that crashed had already told.
+				// One left as posting may be in Discord and is never offered again, so it counts as told.
+				const outcomes = await ledger.outcomes(tripId, kind, changed.map(c => c.key))
+				settled = changed.map(c => c.key).filter(key => ['told', 'skipped', 'posting'].includes(outcomes[key]))
+			}
+			const next = advance(previous, observed.seen, changed, settled, observed.keep)
+			if (!await states.put(tripId, kind, taken, JSON.stringify({ place, items: next })))
+				log.warn('A rule watch ran longer than its hold, so its state was not stored', { tripId, kind })
+			return report
+		}
+		catch (error) {
+			await states.letGo(tripId, kind, taken).catch(() => {})
+			throw error
+		}
+	}
+
+	const runScout = createStep({
+		id: 'run-scout',
+		inputSchema: watchInputSchema,
+		outputSchema: z.object({
+			reports: z.array(reportSchema),
+		}),
+		execute: async ({ inputData, mastra }) => {
+			const { tripId, agent } = inputData
+			const log = mastra.getLogger()
 			try {
-				const run = await mastra.getAgent(agentId).generate('Do today\'s check for this trip.', {
+				if (isRuleKind(agent)) {
+					return {
+						reports: [await runRule(mastra as Mastra, log, agent, inputData)],
+					}
+				}
+				// A schedule's input is stored data: only a scout may be run from it.
+				if (!isScout(agent)) {
+					log.warn('A watch names an agent that is not a scout and does nothing', { agent, tripId })
+					return { reports: [] }
+				}
+				const run = await mastra.getAgent(agent).generate('Do today\'s check for this trip.', {
 					requestContext: tripContext(tripId),
-					memory: { resource: `trip:${tripId}`, thread: `${agentId}:trip:${tripId}` },
+					memory: { resource: `trip:${tripId}`, thread: `${agent}:trip:${tripId}` },
 					maxSteps: 30,
 					structuredOutput: {
 						schema: z.object({
@@ -135,73 +322,47 @@ const runScout = createStep({
 				// Only an empty list means "checked, nothing found".
 				if (!run.object)
 					throw new Error('The scout ended without a report')
-				const findings = usableFindings(run.object.findings)
-				// Holding the findings keeps a second run of this trip from telling them too.
-				const hold = await ledger.hold(tripId, agentId, findings.map(f => f.key))
-				if (hold.keys.length === 0) {
-					reports.push({ agent: agentId, found: findings.length, told: 0 })
-					continue
+				const { report } = await offer(mastra as Mastra, log, tripId, agent, usableFindings(run.object.findings))
+				return {
+					reports: [report],
 				}
-				const fresh = findings.filter(f => hold.keys.includes(f.key))
-				let handed: HandedOver | undefined
-				let givenUp: string[] = []
-				try {
-					handed = await tellTrip(mastra as Mastra, tripId, agentId, fresh, {
-						claim: key => ledger.claim(tripId, agentId, hold, key),
-						unclaim: key => ledger.unclaim(tripId, agentId, hold, key),
-						settle: key => ledger.settle(tripId, agentId, hold, [key], 'told'),
-					})
-				}
-				finally {
-					// Told only when Discord took the finding's own message. What is left
-					// over is offered again next run, at most three times.
-					await ledger.settle(tripId, agentId, hold, handed?.told ?? [], 'told')
-					await ledger.settle(tripId, agentId, hold, handed?.skipped ?? [], 'skipped')
-					givenUp = await ledger.release(tripId, agentId, hold, { offered: handed !== undefined })
-				}
-				const log = mastra.getLogger()
-				if (handed?.failed.length)
-					log.warn('Scout findings did not reach Discord and will be offered again', { agentId, tripId, keys: handed.failed })
-				if (handed?.stranded.length)
-					log.error('Scout findings are stuck as posting after Discord refused them and will not be offered again', { agentId, tripId, keys: handed.stranded })
-				if (handed?.forgotten.length)
-					log.warn('Scout findings are in Discord but not in the trip\'s conversation', { agentId, tripId, keys: handed.forgotten })
-				if (givenUp.length > 0)
-					log.warn('Gave up on scout findings that never reached Discord', { agentId, tripId, keys: givenUp })
-				reports.push({
-					agent: agentId,
-					found: findings.length,
-					told: handed?.told.length ?? 0,
-					skipped: handed?.skipped.length ?? 0,
-					outcome: handed ? 'handed-over' : 'no-conversation',
-				})
 			}
 			catch (error) {
-				mastra.getLogger().error('A scout run failed', { agentId, tripId, error })
-				reports.push({
-					agent: agentId,
-					found: 0,
-					told: 0,
-					error: error instanceof Error
-						? error.message
-						: 'unknown error',
-				})
+				log.error('A watch\'s run failed', { agentId: agent, tripId, error })
+				return {
+					reports: [
+						{
+							agent,
+							found: 0,
+							told: 0,
+							error: error instanceof Error
+								? error.message
+								: 'unknown error',
+						},
+					],
+				}
 			}
-		}
-		return { reports }
-	},
-})
+		},
+	})
 
-/** One run checks one trip with one scout. A trip's watches are schedules of it, see `watches.ts`. */
-export const scoutTrip = createWorkflow({
-	id: WATCH_WORKFLOW,
-	inputSchema: z.object({
-		tripId: z.string(),
-		agent: z.string(),
-	}),
-	outputSchema: z.object({
-		reports: z.array(reportSchema),
-	}),
+	/** One run checks one trip with one scout or by one rule. A trip's watches are schedules of it, see `watches.ts`. */
+	return createWorkflow({
+		id: WATCH_WORKFLOW,
+		inputSchema: watchInputSchema,
+		outputSchema: z.object({
+			reports: z.array(reportSchema),
+		}),
+	})
+		.then(runScout)
+		.commit()
+}
+
+export const scoutTrip = createScoutTrip({
+	ledger: createDatabaseFindingLedger(database),
+	states: createDatabaseWatchStates(database),
+	forecast: getForecast,
+	hazards: hazardsNear,
+	tell: tellTrip,
+	record: tripRecord(knowledge, process.env.MASTRA_ORGANIZATION_ID, message => console.warn(message)),
+	now: Date.now,
 })
-	.then(runScout)
-	.commit()
