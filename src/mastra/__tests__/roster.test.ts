@@ -92,6 +92,7 @@ describe('the fleet', () => {
 		}
 
 		expect(await holders('search_events')).toEqual(['destination-research', 'event-scout'])
+		expect(await holders('conditions')).toEqual(['destination-research', 'itinerary'])
 		expect(await holders('find_airports')).toEqual(['flights', 'transport'])
 		expect(await holders('indicative_fares')).toEqual(['deal-watch', 'flights'])
 
@@ -101,6 +102,7 @@ describe('the fleet', () => {
 		expect(flying).toContain('Name the airports you searched from and to')
 		expect(flying).toContain('Label every fare from it as cached and indicative, with the day it was found')
 		expect(await dealWatch.getInstructions()).toContain('it is never the price you compare or report')
+		expect(await itinerary.getInstructions()).toContain('goes on a day without a rain or storm flag when another day of the trip is free of them')
 	})
 
 	it('keeps the planner behind plan_trip, where its plan is checked', async () => {

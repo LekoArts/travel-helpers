@@ -8,7 +8,7 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
 
 export const forecastTool = createTool({
 	id: 'forecast-tool',
-	description: 'The weather forecast for a place, day by day: conditions, high and low, rain, wind, UV, sunrise and sunset. Reaches 16 days ahead and no further. For later dates it says so; use the weather tool for what is typical then, and call that typical, not a forecast.',
+	description: 'The weather forecast for a place, day by day: conditions, high and low, rain, wind, UV, sunrise and sunset, and flags decided by fixed limits: rain, storm, wind, heat, cold, high-uv, each with the number behind it. A day without flags has nothing to warn of. Reaches 16 days ahead and no further. For later dates it says so; use the weather tool for what is typical then, and call that typical, not a forecast.',
 	inputSchema: z.object({
 		location: z.string().describe('City or place name, for example "Lisbon"'),
 		startDate: isoDate,

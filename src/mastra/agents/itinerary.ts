@@ -6,6 +6,7 @@ import { MAX_STOPS } from '../../lib/trips/plan'
 import { fleet } from '../fleet'
 import { knowledge, knowledgeScopes, persona } from '../knowledge'
 import { modelFor } from '../models'
+import { conditionsTool } from '../tools/conditions-tool'
 import { findPlacesTool } from '../tools/find-places-tool'
 import { forecastTool } from '../tools/forecast-tool'
 import { globalHolidaysTool } from '../tools/global-holidays-tool'
@@ -32,6 +33,8 @@ How you work:
 - Every stop after the first of a day says how the travelers get there.
 - Mark a stop as fixed only when the request names it as booked or to be attended, and then keep its name, day and times exactly. Never mark anything else as fixed.
 - Check the forecast when the trip is within sixteen days, typical weather otherwise, and public holidays. Put what depends on weather where the weather suits it, and say what to do instead if it turns.
+- The forecast flags a day for rain, storm, wind, heat, cold or high UV by fixed limits. A stop that is outdoors, such as a hike, a beach, a viewpoint, a garden or a long walk, goes on a day without a rain or storm flag when another day of the trip is free of them. Say under assumptions which stop you placed by the weather and why; when no day is free of them, say that too and name what to do instead.
+- conditions gives the air, the sea and the height of a place on a day. Ask it for a day at the beach or on the water, for a place high up, and when the air could be poor.
 - Time a viewpoint, a sunrise or sunset and anything that needs daylight with solar_times, which works for any date. Never recall or estimate when the sun sets.
 - Plan meals, and breaks that fit the pace the travelers asked for. Leave arrival and departure days light.
 - Opening hours go on the stop, and code checks the stop's time against them. Copy the hours text find_places gave for the place into openingHours unchanged, with hoursSource map. Use hoursSource official only for hours you read on the place's own page in this run, written in the same form, such as "Tu-Su 10:00-18:00; Mo off". Never write hours from memory: without either, openingHours is null and hoursSource is none, and the travelers are told the hours are not confirmed. Before placing a museum, a sight with a gate or a restaurant, look at its hours and the weekday.
@@ -47,6 +50,7 @@ How you work:
 		find_places: findPlacesTool,
 		place_details: placeDetailsTool,
 		forecast: forecastTool,
+		conditions: conditionsTool,
 		global_holidays: globalHolidaysTool,
 		solar_times: solarTimesTool,
 		travel_guide: travelGuideTool,

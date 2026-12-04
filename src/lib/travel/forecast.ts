@@ -1,6 +1,8 @@
 import type { Point } from './places'
+import type { DayFlag } from './suitability'
 import { z } from 'zod'
-import { HOUR_MS, lookups } from '../cache'
+import { HOUR_MS, httpFailure, LookupError, lookups } from '../cache'
+import { judgeDay } from './suitability'
 
 /** One day of the weather forecast, in the place's own time. */
 export interface ForecastDay {
@@ -16,6 +18,8 @@ export interface ForecastDay {
 	/** Nothing for a day on which the sun does not rise or does not set. */
 	sunrise: string | null
 	sunset: string | null
+	/** What the day's numbers warn of, decided by the limits in `suitability.ts`. Empty for a day with nothing to warn of. */
+	flags: DayFlag[]
 }
 
 export type Forecast
@@ -104,16 +108,19 @@ export function toForecastDays(daily: OpenMeteoDaily, startDate: string, endDate
 		]
 		if (date < startDate || date > endDate || code === null || highC === null || lowC === null || rainMm === null || windKmh === null)
 			return []
+		const weather = {
+			conditions: conditionsOf(code),
+			highC,
+			lowC,
+			rainMm,
+			rainChance: daily.precipitation_probability_max[i] ?? null,
+			windKmh,
+			uvIndex: daily.uv_index_max[i] ?? null,
+		}
 		return [
 			{
 				date,
-				conditions: conditionsOf(code),
-				highC,
-				lowC,
-				rainMm,
-				rainChance: daily.precipitation_probability_max[i],
-				windKmh,
-				uvIndex: daily.uv_index_max[i],
+				...weather,
 				// Polar night and midnight sun come back as the same instant twice.
 				sunrise: sunrise && sunrise !== sunset
 					? sunrise.slice(11)
@@ -121,6 +128,7 @@ export function toForecastDays(daily: OpenMeteoDaily, startDate: string, endDate
 				sunset: sunset && sunrise !== sunset
 					? sunset.slice(11)
 					: null,
+				flags: judgeDay(weather),
 			},
 		]
 	})
@@ -171,11 +179,11 @@ export async function getForecast(point: Point, startDate: string, endDate: stri
 			signal: AbortSignal.timeout(15_000),
 		})
 		if (!res.ok)
-			throw new Error(`Open-Meteo request failed (${res.status})`)
+			throw httpFailure('open-meteo', res.status, `Open-Meteo request failed (${res.status})`)
 		// Checked before it replaces a stored answer.
 		const daily = dailySchema.safeParse((await res.json() as { daily?: unknown }).daily)
 		if (!daily.success)
-			throw new Error('Open-Meteo gave no usable forecast')
+			throw new LookupError('upstream-invalid', 'open-meteo', 'Open-Meteo gave no usable forecast')
 		return {
 			daily: daily.data,
 			retrievedAt: new Date().toISOString(),
