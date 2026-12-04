@@ -63,6 +63,16 @@ export type Started
 
 const scoutOf = (row: ScheduleRow) => (row.inputData as { agent?: unknown } | undefined)?.agent
 
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** The last day a rule watch was given: its schedule runs a day longer. */
+function lastDayOf(row: ScheduleRow): string | undefined {
+	const until = (row.inputData as { until?: unknown } | undefined)?.until
+	return typeof until === 'string' && isDay(until)
+		? until
+		: undefined
+}
+
 /** A plain list leaves out schedules that ran out, so both are asked for. */
 async function rows(schedules: WatchSchedules, tripId: string, scout?: string): Promise<ScheduleRow[]> {
 	const filter = { workflowId: WATCH_WORKFLOW, resourceId: `trip:${tripId}` }
@@ -103,7 +113,7 @@ export async function listWatches(schedules: WatchSchedules, tripId: string): Pr
 		watches.push({
 			scout,
 			every,
-			until: new Date(row.endAt).toISOString().slice(0, 10),
+			until: lastDayOf(row) ?? new Date(row.endAt).toISOString().slice(0, 10),
 			paused: row.status === 'paused',
 		})
 	}
@@ -115,7 +125,11 @@ export async function listWatches(schedules: WatchSchedules, tripId: string): Pr
  * has at most one watch per scout or kind. A rule kind needs `place`.
  */
 export async function startWatch(schedules: WatchSchedules, tripId: string, scout: string, every: Every, until: string, now = Date.now(), place?: WatchedPlace): Promise<Started> {
-	const endAt = endOf(until, now)
+	const lastDay = endOf(until, now)
+	// West of UTC the last day is still on when it has ended in UTC. A rule's run knows the day at the place and stops by itself.
+	const endAt = lastDay !== undefined && isRuleKind(scout)
+		? lastDay + DAY_MS
+		: lastDay
 	if (endAt === undefined)
 		return { started: false, reason: 'The trip\'s last day must be a date in the future, written as YYYY-MM-DD.' }
 	if (isRuleKind(scout)) {

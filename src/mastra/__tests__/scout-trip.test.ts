@@ -425,6 +425,174 @@ describe('a watch by rule', () => {
 		expect(offered).toHaveLength(1)
 	})
 
+	it('looks no more once the last day is over at the destination, though its schedule runs a day longer', async () => {
+		const { run, clock, deps } = setup()
+		clock.now = Date.parse('2027-03-15T06:00:00Z')
+
+		expect(await run()).toEqual({ agent: 'weather', found: 0, told: 0 })
+		expect(await run({ agent: 'hazards' })).toEqual({ agent: 'hazards', found: 0, told: 0 })
+		expect(deps.forecast).not.toHaveBeenCalled()
+		expect(deps.hazards).not.toHaveBeenCalled()
+	})
+
+	it('knows an earthquake by its other name after a run that died, when only the other source answers', async () => {
+		const { run, deps, offered } = setup()
+		const quake = {
+			kind: 'earthquake' as const,
+			magnitude: 6.4,
+			level: 'orange' as const,
+			name: 'M 6.4',
+			place: 'Portugal',
+			date: '2027-03-09T06:00:00Z',
+			distanceKm: 120,
+			url: 'https://earthquake.usgs.gov/earthquakes/eventpage/us1',
+		}
+		vi.mocked(deps.hazards).mockResolvedValueOnce({
+			events: [
+				{
+					...quake,
+					id: 'usgs:us1',
+					source: 'USGS',
+					also: ['gdacs:EQ:7'],
+				},
+			],
+			missing: [],
+			retrievedAt: '',
+		})
+		const put = deps.states.put
+		deps.states.put = async () => {
+			throw new Error('the server went down')
+		}
+		await run({ agent: 'hazards' })
+		deps.states.put = put
+		vi.mocked(deps.hazards).mockResolvedValueOnce({
+			events: [
+				{ ...quake, id: 'gdacs:EQ:7', source: 'GDACS' },
+			],
+			missing: ['usgs'],
+			retrievedAt: '',
+		})
+
+		expect(await run({ agent: 'hazards' })).toEqual({ agent: 'hazards', found: 0, told: 0 })
+		expect(offered).toHaveLength(1)
+	})
+
+	it('does not take a red alert for lowered, and then raised, while the source of its level is down', async () => {
+		const { run, deps, offered } = setup()
+		const quake = {
+			kind: 'earthquake' as const,
+			magnitude: 7.1,
+			name: 'M 7.1',
+			place: 'Portugal',
+			date: '2027-03-09T06:00:00Z',
+			distanceKm: 120,
+			url: 'https://earthquake.usgs.gov/earthquakes/eventpage/us1',
+			id: 'usgs:us1',
+			source: 'USGS',
+		}
+		const both = {
+			events: [
+				{
+					...quake,
+					level: 'red' as const,
+					also: ['gdacs:EQ:7'],
+				},
+			],
+			missing: [],
+		}
+		const answers = [
+			both,
+			{
+				events: [quake],
+				missing: ['gdacs' as const],
+			},
+			both,
+		]
+		for (const answer of answers) {
+			vi.mocked(deps.hazards).mockResolvedValueOnce({ ...answer, retrievedAt: '' })
+			await run({ agent: 'hazards' })
+		}
+
+		expect(offered).toHaveLength(1)
+	})
+
+	it('still tells of a level that fell and rose again when both sources answered', async () => {
+		const { run, deps, offered } = setup()
+		const cyclone = {
+			id: 'gdacs:TC:1001',
+			kind: 'cyclone' as const,
+			name: 'TC',
+			place: 'Portugal',
+			date: '2027-03-09T06:00:00Z',
+			distanceKm: 120,
+			url: 'https://www.gdacs.org/report.aspx?eventid=1001',
+			source: 'GDACS',
+		}
+		for (const level of ['red', 'orange', 'red'] as const) {
+			vi.mocked(deps.hazards).mockResolvedValueOnce({
+				events: [
+					{ ...cyclone, level },
+				],
+				missing: [],
+				retrievedAt: '',
+			})
+			await run({ agent: 'hazards' })
+		}
+
+		expect(offered).toHaveLength(2)
+	})
+
+	it('catches up on a warning that a run which had lost the watch told late', async () => {
+		// The first run stores what it is about to tell and then stalls for longer than its hold.
+		const stalled: { go?: () => void, wait?: Promise<void>, began: boolean } = { began: false }
+		stalled.wait = new Promise<void>((resolve) => {
+			stalled.go = resolve
+		})
+		const titles: string[] = []
+		const { run, world, clock } = setup({
+			tell: async (_mastra, _tripId, _agentId, findings, receipts) => {
+				const wait = stalled.wait
+				stalled.wait = undefined
+				stalled.began = true
+				await wait
+				for (const finding of findings) {
+					await receipts.claim!(finding.key)
+					await receipts.settle!(finding.key)
+					titles.push(finding.title)
+				}
+				return {
+					told: findings.map(f => f.key),
+					skipped: [],
+					failed: [],
+					stranded: [],
+					forgotten: [],
+				}
+			},
+		})
+		world.days = [
+			forecastDay('2027-03-13', [rain]),
+		]
+		const slow = run()
+		await vi.waitFor(() => expect(stalled.began).toBe(true))
+
+		// Another server takes the watch over and sees a dry day: nothing to tell, and it does not forget what the first one left.
+		clock.now += 61 * 60 * 1000
+		world.days = [
+			forecastDay('2027-03-13'),
+		]
+		expect(await run()).toEqual({ agent: 'weather', found: 0, told: 0 })
+
+		// Now the first run tells of rain, and cannot store that it did.
+		stalled.go!()
+		expect(await slow).toMatchObject({ found: 1, told: 1 })
+
+		// The next run reads it from the ledger and takes the warning back.
+		expect(await run()).toMatchObject({ found: 1, told: 1 })
+		expect(titles).toHaveLength(2)
+		expect(titles[1]).toContain('no longer')
+		expect(await run()).toEqual({ agent: 'weather', found: 0, told: 0 })
+	})
+
 	it('lets only one run have a watch at a time', async () => {
 		let release!: () => void
 		const waiting = new Promise<void>((resolve) => {

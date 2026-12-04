@@ -159,6 +159,19 @@ describe('watches', () => {
 		expect(await listWatches(schedules, 't1')).toHaveLength(1)
 	})
 
+	it('runs a rule watch a day past the last day, which is still on west of UTC, and names the last day itself', async () => {
+		const { stored, schedules } = fakeSchedules()
+
+		await startWatch(schedules, 't1', 'weather', 'daily', '2027-03-13', NOW, { lat: 34.05, lon: -118.24, from: '2027-03-12' })
+		await startWatch(schedules, 't1', 'event-scout', 'daily', '2027-03-13', NOW)
+
+		// 07:00 in Berlin on 14 March, when it is 22:00 on 13 March in Los Angeles.
+		const lastRun = Date.parse('2027-03-14T06:00:00Z')
+		expect(stored.find(row => row.id === 'watch-weather-t1')!.endAt).toBeGreaterThan(lastRun)
+		expect(stored.find(row => row.id === 'watch-event-scout-t1')!.endAt).toBeLessThan(lastRun)
+		expect((await listWatches(schedules, 't1')).map(watch => watch.until)).toEqual(['2027-03-13', '2027-03-13'])
+	})
+
 	it('starts no rule watch without a place, or with a first day after the last', async () => {
 		const { stored, schedules } = fakeSchedules()
 

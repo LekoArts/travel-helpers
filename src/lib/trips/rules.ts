@@ -59,6 +59,9 @@ export const watchStateSchema = z.object({
 		key: z.string(),
 		state: z.string(),
 		rank: z.number().optional(),
+		also: z.array(z.string()).optional(),
+		/** When the run stored it. One that is not settled is kept this long: its run may still be telling it. */
+		at: z.number(),
 	})).optional(),
 })
 export type Pending = NonNullable<z.infer<typeof watchStateSchema>['pending']>
@@ -199,13 +202,32 @@ export function caughtUp(previous: Told, pending: Pending, settled: string[]): T
 	const next = { ...previous }
 	for (const change of pending.filter(change => settled.includes(change.key))) {
 		next[change.id] = {
-			...previous[change.id],
 			state: change.state,
 			...change.rank !== undefined && { rank: change.rank },
-			told: (previous[change.id]?.told ?? 0) + 1,
+			told: (next[change.id]?.told ?? 0) + 1,
+			...also(next[change.id]?.also, change.also),
 		}
 	}
 	return next
+}
+
+/**
+ * A hazard seen without the source that gave it its level keeps the level the
+ * trip was told: a source that is down has not lowered anything.
+ */
+export function withToldLevels(previous: Told, current: Observed, sourceIsMissing: (id: string, also?: string[]) => boolean): Observed {
+	return Object.fromEntries(Object.entries(current).map(([id, now]) => {
+		const before = previous[id]
+		return [
+			id,
+			before?.rank !== undefined && now.rank !== undefined && before.rank > now.rank && sourceIsMissing(id, [
+				...before.also ?? [],
+				...now.also ?? [],
+			])
+				? { ...now, state: before.state, rank: before.rank }
+				: now,
+		]
+	}))
 }
 
 /**

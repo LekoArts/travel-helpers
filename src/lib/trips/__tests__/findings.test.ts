@@ -311,9 +311,12 @@ describe('a rule watch\'s state', () => {
 		const watch = open()
 		const run = await watch.take('t1', 'weather')
 
+		clock.now += HOUR - 1
 		expect(await watch.hold('t1', 'weather', run!, 'midway')).toBe(true)
+		// The hold starts over with what was stored.
+		clock.now += HOUR - 1
 		expect(await watch.take('t1', 'weather')).toBeUndefined()
-		clock.now += HOUR
+		clock.now += 1
 		const later = await watch.take('t1', 'weather')
 		expect(later?.state).toBe('midway')
 		expect(await watch.hold('t1', 'weather', run!, 'late')).toBe(false)

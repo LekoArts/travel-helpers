@@ -239,9 +239,11 @@ export function createDatabaseWatchStates(client: Client, now: () => number = Da
 		async hold(tripId, kind, taken, state) {
 			await prepare()
 			const result = await client.execute({
-				sql: 'UPDATE watch_state SET state = ?, updated_at = ? WHERE trip_id = ? AND kind = ? AND run_id = ?',
+				// The hold starts over: what follows is the telling, and it gets its full time.
+				sql: 'UPDATE watch_state SET state = ?, updated_at = ?, run_at = ? WHERE trip_id = ? AND kind = ? AND run_id = ?',
 				args: [
 					state,
+					now(),
 					now(),
 					tripId,
 					kind,

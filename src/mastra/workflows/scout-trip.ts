@@ -17,7 +17,7 @@ import { FLEET_PERSON, setTraveler } from '../../lib/trips/access'
 import { DECISION_RUN, handOver } from '../../lib/trips/delivery'
 import { createDatabaseFindingLedger, createDatabaseWatchStates, findingsMessage, usableFindings } from '../../lib/trips/findings'
 import { tripRecord } from '../../lib/trips/record'
-import { advance, caughtUp, changes, fromMissingSource, hazardState, RULES, underToldIds, watchStateSchema, weatherState } from '../../lib/trips/rules'
+import { advance, caughtUp, changes, fromMissingSource, hazardState, RULES, underToldIds, watchStateSchema, weatherState, withToldLevels } from '../../lib/trips/rules'
 import { isRuleKind, WATCH_WORKFLOW } from '../../lib/trips/watches'
 import { fleet } from '../fleet'
 import { knowledge } from '../knowledge'
@@ -120,6 +120,9 @@ async function tellTrip(mastra: Mastra, tripId: string, agentId: string, finding
 
 type Report = z.infer<typeof reportSchema>
 type Tell = (mastra: Mastra, tripId: string, agentId: string, findings: Finding[], receipts: Pick<Handover<Finding>, 'claim' | 'unclaim' | 'settle'>) => Promise<HandedOver | undefined>
+/** How long a change a run stored and did not settle is waited for. No run tells anything this long after it began. */
+const PENDING_KEPT_MS = 24 * 60 * 60 * 1000
+
 interface Log { warn: (message: string, data?: Record<string, unknown>) => void, error: (message: string, data?: Record<string, unknown>) => void }
 
 /** What a run of the workflow works with. Tests hand in their own. */
@@ -199,6 +202,11 @@ export function createScoutTrip({ ledger, states, forecast, hazards, zone, tell,
 
 	/** What the rule sees now, and which days or events it did not see but must not forget. */
 	async function observe(kind: RuleKind, at: { lat: number, lon: number, from: string, until: string }): Promise<{ seen: Observed, keep: (id: string, also?: string[]) => boolean } | undefined> {
+		// The day it is at the destination: at 07:00 in Berlin, Los Angeles is still on the day before.
+		const today = toLocal(new Date(now()), await zone({ lat: at.lat, lon: at.lon })).slice(0, 10)
+		// The schedule runs a day past the last day, for places west of UTC. Elsewhere the trip is over by then.
+		if (today > at.until)
+			return undefined
 		if (kind === 'hazards') {
 			const found = await hazards({
 				lat: at.lat,
@@ -211,13 +219,9 @@ export function createScoutTrip({ ledger, states, forecast, hazards, zone, tell,
 				keep: fromMissingSource(found.missing),
 			}
 		}
-		// The day it is at the destination: at 07:00 in Berlin, Los Angeles is still on the day before.
-		const today = toLocal(new Date(now()), await zone({ lat: at.lat, lon: at.lon })).slice(0, 10)
 		const start = at.from > today
 			? at.from
 			: today
-		if (start > at.until)
-			return undefined
 		const answer = await forecast({ lat: at.lat, lon: at.lon }, start, at.until, now())
 		// Days the forecast does not reach yet are not days without rain.
 		if (!answer.available)
@@ -261,27 +265,35 @@ export function createScoutTrip({ ledger, states, forecast, hazards, zone, tell,
 				? stored.data.pending ?? []
 				: []
 			// A run that died after telling left its changes behind: the ledger says which of them got through.
+			const done = left.length > 0
+				? await settledOf(tripId, kind, left.map(change => change.key))
+				: []
 			const previous = caughtUp(same
 				? stored.data.items
-				: {}, left, left.length > 0
-				? await settledOf(tripId, kind, left.map(change => change.key))
-				: [])
+				: {}, left, done)
+			// A run that lost the watch may still be telling what it left: that stays until the ledger knows, or a day is over.
+			const waiting = left.filter(change => !done.includes(change.key) && change.at > now() - PENDING_KEPT_MS)
 			const observed = await observe(kind, { lat, lon, from, until })
 			if (!observed) {
 				await states.letGo(tripId, kind, taken)
 				return { agent: kind, found: 0, told: 0 }
 			}
-			const seen = underToldIds(previous, observed.seen)
+			const seen = withToldLevels(previous, underToldIds(previous, observed.seen), observed.keep)
 			const changed = changes(previous, seen, { tripId, kind, place })
 			let report: Report = { agent: kind, found: 0, told: 0 }
 			let settled: string[] = []
 			if (changed.length > 0) {
-				const pending = changed.map(({ id, key, state }) => ({
-					id,
-					key,
-					state,
-					...seen[id]!.rank !== undefined && { rank: seen[id]!.rank },
-				}))
+				const pending = [
+					...waiting.filter(change => !changed.some(c => c.key === change.key)),
+					...changed.map(({ id, key, state }) => ({
+						id,
+						key,
+						state,
+						...seen[id]!.rank !== undefined && { rank: seen[id]!.rank },
+						...seen[id]!.also && { also: seen[id]!.also },
+						at: now(),
+					})),
+				]
 				if (!await states.hold(tripId, kind, taken, JSON.stringify({ place, items: previous, pending }))) {
 					log.warn('A rule watch ran longer than its hold, so nothing was told', { tripId, kind })
 					return report
@@ -305,8 +317,14 @@ export function createScoutTrip({ ledger, states, forecast, hazards, zone, tell,
 				settled = await settledOf(tripId, kind, changed.map(c => c.key))
 			}
 			const next = advance(previous, seen, changed, settled, observed.keep)
-			if (!await states.put(tripId, kind, taken, JSON.stringify({ place, items: next })))
+			const still = waiting.filter(change => !changed.some(c => c.key === change.key))
+			if (!await states.put(tripId, kind, taken, JSON.stringify({
+				place,
+				items: next,
+				...still.length > 0 && { pending: still },
+			}))) {
 				log.warn('A rule watch ran longer than its hold, so its state was not stored', { tripId, kind })
+			}
 			return report
 		}
 		catch (error) {
