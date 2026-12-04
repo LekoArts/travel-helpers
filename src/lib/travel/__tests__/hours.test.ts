@@ -149,6 +149,23 @@ describe('hoursNear', () => {
 		})).toBeUndefined()
 	})
 
+	it('does not open a museum by the hours of the café named after it', async () => {
+		overpass({
+			elements: [
+				{
+					type: 'node',
+					id: 9,
+					tags: { name: 'Café do Museu Nacional do Azulejo', opening_hours: 'Mo-Su 09:00-19:00' },
+				},
+			],
+		})
+
+		expect(await hoursNear({
+			name: 'Museu Nacional do Azulejo',
+			...spot(),
+		})).toBeUndefined()
+	})
+
 	it('keeps only named places with hours', () => {
 		expect(fromOverpass(answer).map(place => place.names)).toEqual([
 			['Café A Brasileira'],
