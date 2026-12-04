@@ -5,6 +5,14 @@ import { toLocal, toUtc, zoneAt } from '../zones'
 // Recorded from api.transitous.org on 2026-12-04, Rossio to Torre de Belém, reduced to the fields kept.
 import lisbon from './__fixtures__/transitous-lisbon.json'
 
+// The lookup store of a test file is its own, in memory: files run side by side, and one on disk gets locked.
+vi.mock('../../db', async () => {
+	const { createClient } = await import('@libsql/client')
+	return {
+		database: createClient({ url: ':memory:' }),
+	}
+})
+
 // Tests share the lookup cache on disk: a position nobody asked about before.
 const spot = () => ({ lat: 38 + Math.random(), lon: -9 - Math.random() })
 const asked = {

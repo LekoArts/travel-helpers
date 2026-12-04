@@ -20,6 +20,10 @@ export const DAILY_LIMITS: Record<string, number> = {
 	'transitous': 300,
 	// Opening hours of one named stop. The public server is often busy, so a miss is expected.
 	'overpass': 200,
+	// How many Wikipedia editions write about a place. One question covers a whole search.
+	'wikidata': 200,
+	// Billed past a free allowance, see `place-details.ts`, which also caps the month.
+	'google-places': 50,
 }
 
 export const HOUR_MS = 60 * 60 * 1000

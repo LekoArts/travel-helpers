@@ -10,6 +10,8 @@ const LOOKS_UP: Record<string, string> = {
 	'wikivoyage': 'travel guide',
 	'transitous': 'public transport',
 	'overpass': 'opening hours',
+	'wikidata': 'place notability',
+	'google-places': 'place ratings',
 }
 
 /** One plain sentence on why a lookup failed, for a tool's `errorMessage`. */

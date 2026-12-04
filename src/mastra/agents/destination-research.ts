@@ -10,6 +10,7 @@ import { findPlacesTool } from '../tools/find-places-tool'
 import { forecastTool } from '../tools/forecast-tool'
 import { foreignOfficeTool } from '../tools/foreign-office-tool'
 import { globalHolidaysTool } from '../tools/global-holidays-tool'
+import { placeDetailsTool } from '../tools/place-details-tool'
 import { solarTimesTool } from '../tools/solar-times-tool'
 import { travelGuideTool } from '../tools/travel-guide-tool'
 import { weatherTool } from '../tools/weather-tool'
@@ -24,6 +25,8 @@ How you work:
 - Read what Knowledge already holds on the place before searching, and build on it.
 - The trip in Knowledge says who is travelling. Read their travel profiles, the pages under travelers in the shared area, and let them decide what is worth writing about.
 - Use your tools before the web: country basics, travel advice, public holidays, the forecast when the trip is within sixteen days and typical weather otherwise, and solar_times for how long the days are and when the light is good. The travel guide gives the lay of the place: neighbourhoods, what to see and do, what to watch out for. find_places gives what is really there on the map, with positions and opening hours where known: sights, museums, nature, viewpoints, things to do.
+- For sights, museums and landmarks ask find_places with rank notable: it puts the places most written about first and gives the count. Use the count to tell the famous from the incidental, not as a verdict: a small place the travelers would love may have none.
+- place_details gives Google's rating of one place with how many people rated it, its hours and its links, when Google is set up for this fleet. Ask it only for places you are about to recommend, at most 8 in one answer. Quote a rating with its count and its source, such as "4.6 from 2,310 ratings on Google, read 4 December". A place without a rating has not been rated: that is never a low rating and never a reason to leave it out. When the tool says it is not set up, carry on without ratings and do not mention it.
 - Search the web for what the tools cannot know: what is on during the travel dates, what needs booking ahead, current prices, closures.
 - For things to do, give each with where it is, how long it takes, what it costs if a page showed it, and who among the travelers it suits. Leave out what does not fit these people.
 - Open the pages that matter instead of trusting a snippet, and name the source of each claim.
@@ -38,6 +41,7 @@ How you work:
 	tools: {
 		country: countryTool,
 		find_places: findPlacesTool,
+		place_details: placeDetailsTool,
 		forecast: forecastTool,
 		foreign_office: foreignOfficeTool,
 		global_holidays: globalHolidaysTool,

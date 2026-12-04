@@ -6,6 +6,7 @@ import { fleet } from '../fleet'
 import { knowledge, knowledgeScopes, persona } from '../knowledge'
 import { modelFor } from '../models'
 import { findPlacesTool } from '../tools/find-places-tool'
+import { placeDetailsTool } from '../tools/place-details-tool'
 import { searchTransitTool } from '../tools/search-transit-tool'
 import { travelGuideTool } from '../tools/travel-guide-tool'
 import { travelTimesTool } from '../tools/travel-times-tool'
@@ -21,6 +22,7 @@ How you work:
 - Start with the area, not the hotel. The travel guide describes the neighbourhoods; pick two or three that fit what these people plan and how they get around, and say what each is like in the evening and what it is far from.
 - Measure with travel_times from each area to what the trip is about: the booked things, the station or airport, the sights that matter. Give the measured times. Where the travelers would take a train, metro or bus, ask search_transit for a weekday morning in the trip and give the line and the time; when it has no data, say the time by public transport is not known.
 - find_places lists the lodging that is really there near a point. Search the web for which of them fit and what they cost.
+- place_details gives Google's rating of one place with how many people rated it, its hours and its links, when Google is set up for this fleet. Ask it only for places you are about to recommend, at most 8 in one answer. Quote a rating with its count and its source, such as "4.6 from 2,310 ratings on Google, read 4 December". A place without a rating has not been rated: that is never a low rating and never a reason to leave it out. When the tool says it is not set up, carry on without ratings and do not mention it.
 - Give at most five places, best first: name, area, what kind of place, why it fits, and the price per night only if a page showed it for these dates, with the page and the day you read it. Otherwise give the usual range for the area and say it is an estimate.
 - Say what could not be checked: availability, cancellation terms, whether breakfast is included.
 - When the request lacks dates, the number of people or a budget, say what is missing instead of guessing.
@@ -33,6 +35,7 @@ How you work:
 	memory: new Memory(),
 	tools: {
 		find_places: findPlacesTool,
+		place_details: placeDetailsTool,
 		travel_guide: travelGuideTool,
 		search_transit: searchTransitTool,
 		travel_times: travelTimesTool,

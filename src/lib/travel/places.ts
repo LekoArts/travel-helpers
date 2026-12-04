@@ -1,6 +1,7 @@
 import process from 'node:process'
 import { z } from 'zod'
 import { DAY_MS, httpFailure, LookupError, lookups } from '../cache'
+import { sitelinks } from './notability'
 
 /** A point on the map. */
 export interface Point {
@@ -34,6 +35,14 @@ export interface Place extends Point {
 	wheelchair?: 'yes' | 'limited' | 'no'
 	/** Diets the place says it caters for, such as `vegan`. */
 	diets?: string[]
+	/** The place's Wikidata entry, such as `Q215003`. Only places someone wrote about have one. */
+	wikidata?: string
+	/**
+	 * How many Wikipedia language editions and sister projects write about the
+	 * place. Only on a search ranked by it, and only with a Wikidata entry:
+	 * missing means not known to be notable, not "not worth it".
+	 */
+	notability?: number
 	source: string
 	retrievedAt: string
 }
@@ -111,6 +120,9 @@ const propertiesSchema = z.object({
 	catering: maybe(z.object({
 		diet: maybe(z.record(z.string(), z.unknown())),
 	})),
+	wiki_and_media: maybe(z.object({
+		wikidata: maybe(z.string().regex(/^Q\d+$/)),
+	})),
 })
 type GeoapifyProperties = z.infer<typeof propertiesSchema>
 export const locationsSchema = z.object({
@@ -158,6 +170,7 @@ export function toPlace(properties: GeoapifyProperties, retrievedAt: string): Pl
 		...(properties.opening_hours && { openingHours: properties.opening_hours }),
 		...(wheelchair && { wheelchair }),
 		...(diets.length > 0 && { diets }),
+		...(properties.wiki_and_media?.wikidata && { wikidata: properties.wiki_and_media.wikidata }),
 		source: SOURCE,
 		retrievedAt,
 	}
@@ -328,10 +341,36 @@ export interface PlaceSearch {
 	radiusM: number
 	/** At most 40. */
 	limit: number
+	/** `near`: nearest first. `notable`: best known first, see `byNotability`. Nearest first when left out. */
+	rank?: 'near' | 'notable'
+	/** Only places with this name. */
+	name?: string
 }
 
-/** Places of the given kinds around a point, nearest first. */
-export async function findPlaces({ around, kinds, radiusM, limit }: PlaceSearch): Promise<Place[]> {
+/** The most places one search answers with. */
+const MOST = 40
+
+/** Best known first, then nearest. A place without a count comes after every place with one. */
+export function byNotability(places: Place[], counts: Record<string, number>): Place[] {
+	return places
+		.map((place) => {
+			const notability = place.wikidata === undefined
+				? undefined
+				: counts[place.wikidata]
+			return notability === undefined
+				? place
+				: { ...place, notability }
+		})
+		.sort((a, b) => (b.notability ?? -1) - (a.notability ?? -1) || (a.distanceM ?? Infinity) - (b.distanceM ?? Infinity))
+}
+
+/**
+ * Places of the given kinds around a point, nearest first. Ranked by
+ * `notable`, the nearest 40 are fetched whatever the limit, counted at
+ * Wikidata and put best known first; the limit cuts after that.
+ */
+export async function findPlaces({ around, kinds, radiusM, limit, rank = 'near', name }: PlaceSearch): Promise<Place[]> {
+	const most = Math.min(Math.max(Math.round(limit), 1), MOST)
 	const point = `${around.lon.toFixed(4)},${around.lat.toFixed(4)}`
 	const { features, retrievedAt } = await geoapify('/v2/places', {
 		categories: [
@@ -339,8 +378,16 @@ export async function findPlaces({ around, kinds, radiusM, limit }: PlaceSearch)
 		].join(','),
 		filter: `circle:${point},${Math.min(Math.max(Math.round(radiusM), 100), 20_000)}`,
 		bias: `proximity:${point}`,
-		limit: String(Math.min(Math.max(Math.round(limit), 1), 40)),
+		limit: String(rank === 'notable'
+			? MOST
+			: most),
 		lang: 'en',
+		...(name?.trim() && {
+			name: name.trim(),
+		}),
 	}, placesSchema, PLACES_MAX_AGE_MS)
-	return features.flatMap(feature => toPlace(feature.properties, retrievedAt) ?? [])
+	const places = features.flatMap(feature => toPlace(feature.properties, retrievedAt) ?? [])
+	if (rank === 'near')
+		return places
+	return byNotability(places, await sitelinks(places.flatMap(place => place.wikidata ?? []))).slice(0, most)
 }

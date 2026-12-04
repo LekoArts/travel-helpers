@@ -61,6 +61,26 @@ describe('the fleet', () => {
 		expect(holders.sort()).toEqual(['accommodation', 'itinerary', 'transport'])
 	})
 
+	it('gives ratings to those who recommend places, with the rule that no rating is not a low one', async () => {
+		const holders = []
+		for (const agent of agents) {
+			if ('place_details' in await agent.listTools()) {
+				holders.push(agent.id)
+				const instructions = await agent.getInstructions()
+				expect(instructions).toContain('at most 8 in one answer')
+				expect(instructions).toContain('never a low rating')
+				expect(instructions).toContain('with its count and its source')
+			}
+		}
+
+		expect(holders.sort()).toEqual([
+			'accommodation',
+			'destination-research',
+			'food',
+			'itinerary',
+		])
+	})
+
 	it('keeps the planner behind plan_trip, where its plan is checked', async () => {
 		const check = (agent: string) => askAgentTool.inputSchema!['~standard'].validate({ agent, request: 'Plan Lisbon' })
 

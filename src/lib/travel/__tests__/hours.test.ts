@@ -2,6 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LookupError } from '../../cache'
 import { fromOverpass, hoursNear, openAt } from '../hours'
 
+// The lookup store of a test file is its own, in memory: files run side by side, and one on disk gets locked.
+vi.mock('../../db', async () => {
+	const { createClient } = await import('@libsql/client')
+	return {
+		database: createClient({ url: ':memory:' }),
+	}
+})
+
 // 2027-03-15 is a Monday.
 const on = (day: string, from: string, until: string, countryCode?: string) => ({ from: `${day}T${from}`, until: `${day}T${until}`, countryCode })
 

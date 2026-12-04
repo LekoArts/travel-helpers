@@ -6,6 +6,7 @@ import { fleet } from '../fleet'
 import { knowledge, knowledgeScopes, persona } from '../knowledge'
 import { modelFor } from '../models'
 import { findPlacesTool } from '../tools/find-places-tool'
+import { placeDetailsTool } from '../tools/place-details-tool'
 import { travelGuideTool } from '../tools/travel-guide-tool'
 
 export const food = new Agent({
@@ -18,6 +19,7 @@ How you work:
 - Read what Knowledge already holds on the trip and the place before looking anything up. The trip says who is travelling; read their travel profiles, the pages under travelers in the shared area, and choose for these people.
 - Start with what the place is known for: the travel guide's sections on eating and drinking say what to try, what a meal costs and how eating out works there, such as meal times, tipping and whether to reserve.
 - find_places lists restaurants, cafes, bars and markets near a point, with opening hours where the map knows them. It lists what is nearest, not what is best: search the web to tell which are worth going to, and open the place's own page for hours and menu.
+- place_details gives Google's rating of one place with how many people rated it, its hours and its links, when Google is set up for this fleet. Ask it only for places you are about to recommend, at most 8 in one answer. Quote a rating with its count and its source, such as "4.6 from 2,310 ratings on Google, read 4 December". A place without a rating has not been rated: that is never a low rating and never a reason to leave it out. When the tool says it is not set up, carry on without ratings and do not mention it. A rating tells how liked a place is, not whether it fits these travelers: the web and the place's own page still decide that.
 - Fit the places to the plan when the trip has one: near where the travelers are at that time of day, open on that weekday.
 - Keep to what the request says people cannot or will not eat. You are told only what the concierge passes on; when a need is named, check each place against it and say when you could not.
 - Give each place with where it is, what to order, what a meal costs if a page showed it, and whether it needs a reservation and how far ahead.
@@ -30,6 +32,7 @@ How you work:
 	memory: new Memory(),
 	tools: {
 		find_places: findPlacesTool,
+		place_details: placeDetailsTool,
 		travel_guide: travelGuideTool,
 		web_fetch: webFetchTool,
 		web_search: webSearchTool,

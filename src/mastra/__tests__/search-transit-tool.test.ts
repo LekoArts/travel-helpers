@@ -2,6 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import lisbon from '../../lib/travel/__tests__/__fixtures__/transitous-lisbon.json'
 import { searchTransitTool } from '../tools/search-transit-tool'
 
+// The lookup store of a test file is its own, in memory: files run side by side, and one on disk gets locked.
+vi.mock('../../lib/db', async () => {
+	const { createClient } = await import('@libsql/client')
+	return {
+		database: createClient({ url: ':memory:' }),
+	}
+})
+
 // Tests share the lookup cache on disk: positions nobody asked about before.
 function end(name: string) {
 	return {
