@@ -22,7 +22,7 @@ const put = (end: Point & { address?: string }): string => end.address ?? `${end
 
 export const searchTransitTool = createTool({
 	id: 'search-transit-tool',
-	description: 'Public transport connections between two places from the operators\' published timetables: train, metro, tram, bus, ferry, with the walk to and from the stops. Up to three, each with its lines, times on the local clock and changes. These are planned times: no delays, no cancellations, no prices and no seats. Timetables are published a few weeks to months ahead, so a date further out, or an area no operator publishes for, gets no connection as the answer: then say so and look at the operator\'s own page. The answer says where it put each end on the map; check that it is the place you meant.',
+	description: 'Public transport connections between two places from the operators\' published timetables: train, metro, tram, bus, ferry, with the walk to and from the stops. Up to three, each with its lines, times on the local clock and changes. These are planned times: no delays, no cancellations, no prices and no seats. Timetables are published a few weeks to months ahead, so a date further out, or an area no operator publishes for, gets no connection as the answer: then say so and look at the operator\'s own page. The kind of vehicle is what the operator\'s data says and is sometimes wrong: buses in South Korea come labelled as trams. Name a line by its number and its stops, and the vehicle only where the line\'s name makes it plain. The answer says where it put each end on the map; check that it is the place you meant.',
 	inputSchema: z.object({
 		from: place,
 		to: place,

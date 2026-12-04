@@ -171,6 +171,40 @@ describe('toConnections', () => {
 		expect(connection!.legs[0]!.line).toBe('Celta')
 	})
 
+	it('passes the kind of vehicle on as the feed names it, wrong or not: Seoul\'s bus 402 comes as a tram', () => {
+		// The leg as Transitous gave it on 2026-12-04, Seoul Station to Gangnam: route_type 0 in the KTDB feed.
+		const seoul = {
+			itineraries: [
+				{
+					startTime: '2026-12-08T01:05:00Z',
+					endTime: '2026-12-08T01:31:00Z',
+					transfers: 0,
+					legs: [
+						{
+							mode: 'TRAM',
+							startTime: '2026-12-08T01:05:00Z',
+							endTime: '2026-12-08T01:31:00Z',
+							from: { name: '서울역버스환승센터', lat: 37.5553, lon: 126.9726 },
+							to: { name: '신분당선강남역', lat: 37.4969, lon: 127.0283 },
+							displayName: '402',
+							routeShortName: '402',
+							agencyName: 'KTDB',
+						},
+					],
+				},
+			],
+		}
+
+		const [leg] = toConnections(seoul, { ...asked, timezone: 'Asia/Seoul' }).connections[0]!.legs
+
+		expect(leg).toMatchObject({
+			mode: 'TRAM',
+			line: '402',
+			operator: 'KTDB',
+			departure: '2026-12-08T10:05',
+		})
+	})
+
 	it('says there is no data when no itinerary uses public transport', () => {
 		const none = (answer: unknown) => {
 			try {

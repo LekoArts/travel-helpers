@@ -40,7 +40,11 @@ const planSchema = z.object({
 })
 
 export interface TransitLeg {
-	/** `WALK`, or what runs: `BUS`, `TRAM`, `SUBWAY`, `HIGHSPEED_RAIL` and the like, as Transitous names it. */
+	/**
+	 * `WALK`, or what runs: `BUS`, `TRAM`, `SUBWAY`, `HIGHSPEED_RAIL` and the like, as Transitous names it
+	 * from the operator's feed. Passed on as it comes, so it is as wrong as the feed: South Korea's
+	 * national feed lists its buses as trams (read on 2026-12-04).
+	 */
 	mode: string
 	/** The line as it is signed, such as `15E` or `ICE 507`. Null for a walk. */
 	line: string | null

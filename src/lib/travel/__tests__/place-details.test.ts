@@ -257,6 +257,27 @@ describe('placeDetails', () => {
 		expect(await stored()).toBe(0)
 	})
 
+	it('keeps the place\'s id and nothing else Google said: no name, rating, count, hours or link', async () => {
+		answers(ramiro)
+
+		await placeDetails({ name: 'Only the id, Lisbon' })
+
+		const rows = (await database.execute('SELECT provider, data FROM lookup_cache WHERE provider LIKE \'google-%\'')).rows
+		const kept = rows.map(row => String(row.data)).join('\n')
+		expect(rows.map(row => row.provider)).toContain('google-place-ids')
+		expect(rows.every(row => row.provider === 'google-place-ids')).toBe(true)
+		expect(kept).toContain('ChIJramiro')
+		for (const told of [
+			'Cervejaria Ramiro',
+			'4.5',
+			'31204',
+			'Monday',
+			'cervejariaramiro.com',
+			'maps.google.com',
+		])
+			expect(kept).not.toContain(told)
+	})
+
 	it('sends no request past the day\'s limits, and has no stored answer to fall back on', async () => {
 		answers(ramiro)
 		const spent = Number((await database.execute('SELECT coalesce(max(calls), 0) AS n FROM provider_calls WHERE provider = \'google-place-details\' AND length(day) = 10')).rows[0]!.n)
