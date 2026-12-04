@@ -509,6 +509,32 @@ describe('googleHours', () => {
 		expect(await googleHours({ name: 'Museu Nacional do Azulejo', lat: 38.7004, lon: -9.1 }, 1)).toBeUndefined()
 	})
 
+	it('takes no hours from a place whose longer name holds the stop\'s whole name', async () => {
+		google({
+			places: [
+				{
+					...museum.places[0]!,
+					displayName: { text: 'Café do Museu Nacional do Azulejo' },
+				},
+			],
+		})
+
+		expect(await googleHours({ name: 'Museu Nacional do Azulejo', lat: 38.7006, lon: -9.1 }, 1)).toBeUndefined()
+	})
+
+	it('takes a name that differs only in accents, case and punctuation', async () => {
+		google({
+			places: [
+				{
+					...museum.places[0]!,
+					displayName: { text: 'MUSEU NACIONAL DO AZULEJO.' },
+				},
+			],
+		})
+
+		expect(await googleHours({ name: 'Museu Nacional do Azulejo', lat: 38.7007, lon: -9.1 }, 1)).toBe('Tu 10:00-18:00')
+	})
+
 	it('knows a stop written with its local name in brackets, by either name', async () => {
 		google({
 			places: [

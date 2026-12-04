@@ -3,7 +3,7 @@ import process from 'node:process'
 import { z } from 'zod'
 import { DAY_MS, httpFailure, LookupError, lookups } from '../cache'
 import { distanceKm } from './airports'
-import { namesIn, sameName } from './names'
+import { namesIn, plain } from './names'
 
 /**
  * The most requests a month to each of the two billed kinds of request.
@@ -260,7 +260,8 @@ const remembered = new Map<string, { at: number, hours: string | undefined }>()
  * The search is only biased towards the stop, so its first answer may be a
  * namesake across town, or the museum's own café next door. Hours count for
  * the stop only when Google puts the place within reach of it and calls it
- * by the stop's name; otherwise there are none, and the stop stays open to
+ * by exactly the stop's name, accents, case and punctuation aside: a longer
+ * name that holds it is another place; otherwise there are none, and the stop stays open to
  * the map or unconfirmed.
  */
 export async function googleHours({ name, lat, lon }: Point & { name: string }, now: number = Date.now()): Promise<string | undefined> {
@@ -278,7 +279,7 @@ export async function googleHours({ name, lat, lon }: Point & { name: string }, 
 	})
 	const at = found?.location
 	const hours = found && at && distanceKm({ lat, lon }, { lat: at.latitude, lon: at.longitude }) * 1000 <= SAME_PLACE_M
-		&& namesIn(name).some(written => sameName(written, found.displayName.text))
+		&& namesIn(name).some(written => plain(written) !== '' && plain(written) === plain(found.displayName.text))
 		? told(found).openingHours
 		: undefined
 	remembered.set(key, { at: now, hours })
