@@ -1,7 +1,8 @@
 import type { Point } from './places'
 import process from 'node:process'
 import { z } from 'zod'
-import { HOUR_MS, httpFailure, LookupError, lookups } from '../cache'
+import { DAY_MS, HOUR_MS, httpFailure, LookupError, lookups } from '../cache'
+import { distanceKm } from './airports'
 import { toLocal, toUtc, zoneAt } from './zones'
 
 /** Transitous is run by volunteers and asks who is calling. */
@@ -10,6 +11,8 @@ export function contactAgent(): string {
 }
 
 const SOURCE = 'Transitous (transitous.org), from operators\' published timetables'
+/** What is said when the timetables have no way between two points. */
+export const NO_CONNECTION = 'No public transport connection was found between these two points.'
 /** How many connections one answer holds. */
 const MAX_CONNECTIONS = 3
 
@@ -141,7 +144,7 @@ export function toConnections(answer: unknown, { timezone, asked, arriveBy = fal
 			})),
 		}))
 	if (connections.length === 0)
-		throw new LookupError('unsupported-region', 'transitous', 'No public transport connection was found between these two points.')
+		throw new LookupError('unsupported-region', 'transitous', NO_CONNECTION)
 	return {
 		connections,
 		timezone,
@@ -195,6 +198,68 @@ export async function findConnections({ from, to, at, arriveBy = false, timezone
 			retrievedAt: new Date().toISOString(),
 		})
 	})
+}
+
+/** How far from a point a station is still taken for the point's own. */
+const STATION_KM = 3
+/** The stops of an area, read from a live answer on 2026-12-04. */
+const stopsSchema = z.array(z.object({
+	name: z.string().min(1),
+	lat: z.number().min(-90).max(90),
+	lon: z.number().min(-180).max(180),
+	modes: z.array(z.string()).optional(),
+}))
+// Not trams: some feeds label buses as trams, and a bus stop is no station.
+const onRails = (mode: string): boolean => /RAIL|SUBWAY|SUBURBAN|METRO|LONG_DISTANCE/.test(mode)
+
+export interface Station extends Point {
+	name: string
+	/** From the point asked about, as the crow flies. */
+	km: number
+}
+
+/** The nearest of an area's stops where trains or a metro call. Exported for tests. */
+export function toStation(answer: unknown, point: Point): Station | undefined {
+	const parsed = stopsSchema.safeParse(answer)
+	if (!parsed.success)
+		throw new LookupError('upstream-invalid', 'transitous', 'Transitous gave a list of stops that cannot be read')
+	return parsed.data
+		.filter(stop => stop.modes?.some(onRails))
+		.map(({ name, lat, lon }) => ({
+			name,
+			lat,
+			lon,
+			km: Number(distanceKm(point, { lat, lon }).toFixed(1)),
+		}))
+		.filter(stop => stop.km <= STATION_KM)
+		.sort((a, b) => a.km - b.km)[0]
+}
+
+/**
+ * The nearest train or metro station within three kilometres of a point, for
+ * a point the map put where nobody boards: an airport's airfield, a hotel
+ * named after it. Nothing when there is none.
+ */
+export async function stationNear(point: Point): Promise<Station | undefined> {
+	const lat = STATION_KM / 111
+	const lon = STATION_KM / (111 * Math.cos(point.lat * Math.PI / 180))
+	const corner = (sign: 1 | -1): string => `${(point.lat + sign * lat).toFixed(3)},${(point.lon + sign * lon).toFixed(3)}`
+	const url = new URL('https://api.transitous.org/api/v1/map/stops')
+	url.searchParams.set('min', corner(-1))
+	url.searchParams.set('max', corner(1))
+	const { station } = await lookups.cached('transitous', `stops${url.search}`, 7 * DAY_MS, async () => {
+		const res = await fetch(url, {
+			headers: {
+				'User-Agent': contactAgent(),
+			},
+			signal: AbortSignal.timeout(20_000),
+		})
+		if (!res.ok)
+			throw httpFailure('transitous', res.status, `Transitous request failed (${res.status})`)
+		// Checked, and cut down to the one stop, before it is stored.
+		return { station: toStation(await res.json().catch(() => undefined), point) ?? null }
+	})
+	return station ?? undefined
 }
 
 /**

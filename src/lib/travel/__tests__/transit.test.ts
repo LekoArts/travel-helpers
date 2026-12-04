@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LookupError } from '../../cache'
-import { connectionFor, findConnections, toConnections } from '../transit'
+import { connectionFor, findConnections, stationNear, toConnections, toStation } from '../transit'
 import { toLocal, toUtc, zoneAt } from '../zones'
 // Recorded from api.transitous.org on 2026-12-04, Rossio to Torre de Belém, reduced to the fields kept.
 import lisbon from './__fixtures__/transitous-lisbon.json'
@@ -407,6 +407,91 @@ describe('findConnections', () => {
 			timezone: 'Europe/Lisbon',
 		})).rejects.toThrow('"tomorrow" is not a date and time')
 		expect(fetchMock).not.toHaveBeenCalled()
+	})
+})
+
+describe('stationNear', () => {
+	afterEach(() => vi.unstubAllGlobals())
+	// The shape of api.transitous.org/api/v1/map/stops, read live on 2026-12-04 around Lisbon's airport.
+	const airfield = { lat: 38.7813, lon: -9.1359 }
+	const stops = [
+		{
+			name: 'Aeroporto (Chegadas)',
+			lat: 38.7700,
+			lon: -9.1290,
+			modes: ['BUS'],
+		},
+		{
+			name: 'Aeroporto',
+			lat: 38.7686,
+			lon: -9.1284,
+			modes: ['SUBWAY'],
+		},
+		{
+			name: 'Encarnação',
+			lat: 38.7752,
+			lon: -9.1152,
+			modes: ['SUBWAY'],
+		},
+		{
+			name: 'Tram that is a bus',
+			lat: 38.7810,
+			lon: -9.1350,
+			modes: ['TRAM'],
+		},
+		{ name: 'No modes', lat: 38.7812, lon: -9.1358 },
+		{
+			name: 'Oriente',
+			lat: 38.7678,
+			lon: -9.0990,
+			modes: ['REGIONAL_RAIL', 'SUBWAY'],
+		},
+	]
+
+	it('takes the nearest stop where trains or a metro call, and no bus stop or tram stop before it', () => {
+		expect(toStation(stops, airfield)).toEqual({
+			name: 'Aeroporto',
+			lat: 38.7686,
+			lon: -9.1284,
+			km: 1.6,
+		})
+	})
+
+	it('takes no station further than three kilometres, and none where only buses stop', () => {
+		expect(toStation([stops[0], stops[5]], airfield)).toBeUndefined()
+		expect(toStation([], airfield)).toBeUndefined()
+	})
+
+	it('refuses a list it cannot read', () => {
+		expect(() => toStation({ stops }, airfield)).toThrow(LookupError)
+		expect(() => toStation([
+			{ name: 'Nowhere', lat: 'north', lon: 0 },
+		], airfield)).toThrow(LookupError)
+	})
+
+	it('asks for the stops of the square around a point once, with the contact, and keeps the one station', async () => {
+		const fetch = vi.fn(async (_url: URL, _init?: RequestInit) => new Response(JSON.stringify(stops)))
+		vi.stubGlobal('fetch', fetch)
+		const point = spot()
+
+		const first = await stationNear(point)
+		expect(await stationNear(point)).toEqual(first)
+
+		expect(fetch).toHaveBeenCalledTimes(1)
+		const [url, init] = fetch.mock.calls[0]!
+		expect(url.pathname).toBe('/api/v1/map/stops')
+		const [south, west] = url.searchParams.get('min')!.split(',').map(Number)
+		const [north, east] = url.searchParams.get('max')!.split(',').map(Number)
+		expect(south! < point.lat && point.lat < north! && west! < point.lon && point.lon < east!).toBe(true)
+		expect((north! - south!) * 111).toBeCloseTo(6, 0)
+		expect(new Headers(init!.headers).get('User-Agent')).toContain('travel-helpers')
+	})
+
+	it('has no station where the list is empty, and fails where the provider does', async () => {
+		vi.stubGlobal('fetch', vi.fn(async () => new Response('[]')))
+		expect(await stationNear(spot())).toBeUndefined()
+		vi.stubGlobal('fetch', vi.fn(async () => new Response('Bad Gateway', { status: 502 })))
+		await expect(stationNear(spot())).rejects.toBeInstanceOf(LookupError)
 	})
 })
 

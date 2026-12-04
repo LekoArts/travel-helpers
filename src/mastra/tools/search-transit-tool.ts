@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { LookupError } from '../../lib/cache'
 import { explain } from '../../lib/travel/errors'
 import { findLocation } from '../../lib/travel/places'
-import { findConnections } from '../../lib/travel/transit'
+import { findConnections, NO_CONNECTION, stationNear } from '../../lib/travel/transit'
 
 const place = z.object({
 	name: z.string().describe('Name or address, with the city and country, for example "Berlin Hauptbahnhof, Germany" or "Torre de Belém, Lisboa, Portugal"'),
@@ -20,9 +20,27 @@ async function locate({ name, lat, lon }: z.infer<typeof place>): Promise<(Point
 /** Where an end was put on the map, so a name the map took for another place shows. */
 const put = (end: Point & { address?: string }): string => end.address ?? `${end.lat}, ${end.lon}`
 
+type End = Point & { timezone?: string, address?: string }
+/**
+ * An end moved to the nearest train or metro station, when there is one and
+ * the end is not at it already. The map puts an airport on its airfield or on
+ * a hotel that has its name, where no stop is in reach on foot.
+ */
+async function atStation(end: End): Promise<End | undefined> {
+	const station = await stationNear(end).catch(() => undefined)
+	return station && station.km >= 0.2
+		? {
+				lat: station.lat,
+				lon: station.lon,
+				timezone: end.timezone,
+				address: `the station "${station.name}", ${station.km} km from ${put(end)}`,
+			}
+		: undefined
+}
+
 export const searchTransitTool = createTool({
 	id: 'search-transit-tool',
-	description: 'Public transport connections between two places from the operators\' published timetables: train, metro, tram, bus, ferry, with the walk to and from the stops. Up to three, each with its lines, times on the local clock and changes. These are planned times: no delays, no cancellations, no prices and no seats. Timetables are published a few weeks to months ahead, so a date further out, or an area no operator publishes for, gets no connection as the answer: then say so and look at the operator\'s own page. The kind of vehicle is what the operator\'s data says and is sometimes wrong: buses in South Korea come labelled as trams. Name a line by its number and its stops, and the vehicle only where the line\'s name makes it plain. The answer says where it put each end on the map; check that it is the place you meant.',
+	description: 'Public transport connections between two places from the operators\' published timetables: train, metro, tram, bus, ferry, with the walk to and from the stops. Up to three, each with its lines, times on the local clock and changes. These are planned times: no delays, no cancellations, no prices and no seats. Timetables are published a few weeks to months ahead, so a date further out, or an area no operator publishes for, gets no connection as the answer: then say so and look at the operator\'s own page. The kind of vehicle is what the operator\'s data says and is sometimes wrong: buses in South Korea come labelled as trams. Name a line by its number and its stops, and the vehicle only where the line\'s name makes it plain. The answer says where it put each end on the map; check that it is the place you meant. A name can land beside the place: an airport on its airfield or on a hotel named after it. When nothing goes from where an end was put, the search is run once more from the nearest train or metro station within 3 km, and the answer names that station. For an airport or a big station, name the terminal or the station itself ("Incheon International Airport Terminal 1 Station, South Korea") or give its position.',
 	inputSchema: z.object({
 		from: place,
 		to: place,
@@ -41,26 +59,43 @@ export const searchTransitTool = createTool({
 				const missing = [from, to].filter((_, i) => ![start, end][i]).map(({ name }) => name)
 				return { status: 'error' as const, errorMessage: `Could not find on the map: ${missing.join(', ')}` }
 			}
-			ends = ` Looked from "${put(start)}" to "${put(end)}".`
-			return {
-				status: 'success' as const,
-				result: {
-					from: {
-						name: from.name,
-						at: put(start),
+			const look = async (first: End, last: End) => {
+				ends = ` Looked from "${put(first)}" to "${put(last)}".`
+				return {
+					status: 'success' as const,
+					result: {
+						from: {
+							name: from.name,
+							at: put(first),
+						},
+						to: {
+							name: to.name,
+							at: put(last),
+						},
+						...await findConnections({
+							from: { lat: first.lat, lon: first.lon },
+							to: { lat: last.lat, lon: last.lon },
+							at: `${date}T${time}`,
+							arriveBy,
+							timezone: start.timezone || undefined,
+						}),
 					},
-					to: {
-						name: to.name,
-						at: put(end),
-					},
-					...await findConnections({
-						from: { lat: start.lat, lon: start.lon },
-						to: { lat: end.lat, lon: end.lon },
-						at: `${date}T${time}`,
-						arriveBy,
-						timezone: start.timezone || undefined,
-					}),
-				},
+				}
+			}
+			try {
+				return await look(start, end)
+			}
+			catch (error) {
+				if (!(error instanceof LookupError && error.message === NO_CONNECTION))
+					throw error
+				// Once more from the stations next to the ends, and the answer says that it did.
+				const [first, last] = await Promise.all([
+					atStation(start),
+					atStation(end),
+				])
+				if (!first && !last)
+					throw error
+				return await look(first ?? start, last ?? end)
 			}
 		}
 		catch (error) {

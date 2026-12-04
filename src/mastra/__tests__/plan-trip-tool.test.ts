@@ -70,7 +70,7 @@ function fleetWith(start: () => Promise<unknown>) {
 function plan(mastra: unknown, abortSignal?: AbortSignal, traveler: Traveler = inPost) {
 	const requestContext = new RequestContext()
 	setTraveler(requestContext, traveler)
-	return planTripTool.execute!(input, { mastra, requestContext, abortSignal } as never) as Promise<{ status: string, errorMessage?: string, result?: { planId: string | null, plan: string } }>
+	return planTripTool.execute!(input, { mastra, requestContext, abortSignal } as never) as Promise<{ status: string, errorMessage?: string, result?: { planId: string | null, plan: string, hoursNotConfirmed: string[], openByGoogleOnly: string[] } }>
 }
 
 /** The working notes of every agent a run asks: research, the planner and the costs. */
@@ -361,6 +361,61 @@ describe('plan_trip', () => {
 		expect(answer.status).toBe('success')
 		const kept = await plans.find(answer.result!.planId!)
 		expect(kept).toMatchObject({ tripId: 't1', plan: checked.plan, provisional: checked.provisional })
+	})
+
+	it('tells the concierge which stops are open by Google Maps alone, apart from those nobody settled', async () => {
+		const [rossio] = checked.plan.days[0]!.stops
+		const stop = (name: string, start: string, end: string) => ({
+			...rossio!,
+			name,
+			start,
+			end,
+			hoursSource: 'google',
+		})
+		const fleet = fleetWith(async () => ({
+			status: 'success',
+			result: {
+				...checked,
+				plan: {
+					...checked.plan,
+					days: [
+						{
+							...checked.plan.days[0]!,
+							// Rossio has no hours. Google settled the museum's, and could not settle the tower's for these hours.
+							stops: [
+								rossio,
+								stop('Museu do Carmo', '11:30', '12:30'),
+								stop('Torre', '14:00', '15:00'),
+							],
+						},
+					],
+				},
+				provisional: [
+					...checked.provisional,
+					{
+						date: '2027-03-13',
+						name: 'Torre',
+						start: '14:00',
+						end: '15:00',
+					},
+				],
+			},
+		}))
+		fleet.ready()
+
+		const { result } = await plan(fleet.mastra)
+
+		expect(result!.openByGoogleOnly).toEqual([
+			expect.stringContaining('Museu do Carmo'),
+		])
+		expect(result!.openByGoogleOnly.join()).not.toMatch(/Rossio|Torre/)
+		expect(result!.hoursNotConfirmed).toEqual([
+			expect.stringContaining('Rossio'),
+			expect.stringContaining('Torre'),
+		])
+		expect(result!.hoursNotConfirmed.join()).not.toContain('Museu do Carmo')
+		// Whose word it is stands on the stop's own line too, and no hours text with it.
+		expect(result!.plan).toMatch(/Museu do Carmo.*Google Maps/)
 	})
 
 	it('hands out no id in a DM, where there is no trip to save a plan on', async () => {

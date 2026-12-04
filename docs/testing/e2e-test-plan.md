@@ -95,7 +95,7 @@ Post each in the trip post. The concierge says it takes a few minutes, then pass
 
 | Id | Agent | Message | A pass |
 |---|---|---|---|
-| T1 | `transport` | "How do we get from Lisbon airport to Rossio, and is a day pass worth it for two days?" | `find_airports` or `find_places`, `search_transit`. Line names from the timetable, the operator's page for the price of the pass with its date, and a count of rides that shows whether the pass pays |
+| T1 | `transport` | "How do we get from Lisbon airport to Rossio, and is a day pass worth it for two days?" | `find_airports` or `find_places`, `search_transit`. Line names from the timetable, the operator's page for the price of the pass with its date, and a count of rides that shows whether the pass pays. If the answer starts at 'the station "Aeroporto", … km from …', the map put the airport on its airfield and the tool moved the start to the metro: a pass |
 | A1 | `flights` | "Flights Berlin to Lisbon, out 12 March, back 15 March 2027, for two." | Airports named from `find_airports`. With no fare key: web fares with page and date. With one: tool fares labelled cached and indicative with their date. Nothing is called bookable |
 | S1 | `destination-research` | "What should we see in Lisbon that isn't the obvious top five?" | `find_places` with `rank: 'notable'`, the guide, the web. Sources named. With a Google key, ratings carry count, source and date; without, no ratings and no remark that a place is badly rated |
 | H1 | `accommodation` | "Which area should we stay in, and three places there?" | Two or three areas with what each is bad for, places with a measured way to Rossio or the sights, a link each, and a plain line that availability was not checked |
