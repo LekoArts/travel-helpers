@@ -3,7 +3,7 @@ import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { Memory } from '@mastra/memory'
 import { fleet } from '../fleet'
-import { knowledge, knowledgeScopes, persona } from '../knowledge'
+import { keepOnPlace, knowledge, knowledgeScopes, persona } from '../knowledge'
 import { modelFor } from '../models'
 import { findPlacesTool } from '../tools/find-places-tool'
 import { placeDetailsTool } from '../tools/place-details-tool'
@@ -27,7 +27,8 @@ How you work:
 - Say what could not be checked: availability, cancellation terms, whether breakfast is included.
 - When the request lacks dates, the number of people or a budget, say what is missing instead of guessing.
 - Never invent a price, a rating or availability.
-- When you hold a trip in Knowledge, add the areas and places you would choose to it so the fleet has them next time.`,
+- When you hold a trip in Knowledge, add the places you would choose for these travelers to it.
+${keepOnPlace('areas', 'what each area is good for and for whom, and how it is connected')}`,
 	model: modelFor(process.env.SPECIALIST_MODEL),
 	knowledge,
 	scopes: knowledgeScopes('accommodation'),

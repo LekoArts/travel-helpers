@@ -5,6 +5,14 @@ import { setTraveler } from '../../lib/trips/access'
 import { planTripTool } from '../tools/plan-trip-tool'
 import { planThread } from '../workflows/plan-trip'
 
+// The checked plans of a test file are its own, in memory: files run side by side, and one on disk gets locked.
+vi.mock('../../lib/db', async () => {
+	const { createClient } = await import('@libsql/client')
+	return {
+		database: createClient({ url: ':memory:' }),
+	}
+})
+
 const inPost: Traveler = {
 	personId: 'alice',
 	name: 'Alice',
@@ -49,10 +57,10 @@ function fleetWith(start: () => Promise<unknown>) {
 	}
 }
 
-function plan(mastra: unknown, abortSignal?: AbortSignal) {
+function plan(mastra: unknown, abortSignal?: AbortSignal, traveler: Traveler = inPost) {
 	const requestContext = new RequestContext()
-	setTraveler(requestContext, inPost)
-	return planTripTool.execute!(input, { mastra, requestContext, abortSignal } as never) as Promise<{ status: string, errorMessage?: string }>
+	setTraveler(requestContext, traveler)
+	return planTripTool.execute!(input, { mastra, requestContext, abortSignal } as never) as Promise<{ status: string, errorMessage?: string, result?: { planId: string | null, plan: string } }>
 }
 
 describe('plan_trip', () => {
@@ -130,5 +138,71 @@ describe('plan_trip', () => {
 			errorMessage: expect.stringContaining('planner broke'),
 		})
 		expect(fleet.warn).toHaveBeenCalled()
+	})
+
+	const checked = {
+		plan: {
+			days: [
+				{
+					date: '2027-03-13',
+					theme: 'Baixa',
+					stops: [
+						{
+							name: 'Rossio',
+							kind: 'sight',
+							start: '10:00',
+							end: '11:00',
+							lat: 38.7139,
+							lon: -9.1394,
+							arriveBy: null,
+							fixed: false,
+							note: '',
+							openingHours: null,
+							hoursSource: 'none',
+						},
+					],
+				},
+			],
+			assumptions: [],
+			unknowns: [],
+		},
+		issues: [],
+		provisional: [
+			{
+				date: '2027-03-13',
+				name: 'Rossio',
+				start: '10:00',
+				end: '11:00',
+			},
+		],
+		repaired: false,
+	}
+
+	it('keeps a checked plan for its trip and hands out the id to save it by', async () => {
+		const { plans } = await import('../../lib/trips/plans')
+		const fleet = fleetWith(async () => ({ status: 'success', result: checked }))
+		fleet.ready()
+		const answer = await plan(fleet.mastra)
+		expect(answer.status).toBe('success')
+		const kept = await plans.find(answer.result!.planId!)
+		expect(kept).toMatchObject({ tripId: 't1', plan: checked.plan, provisional: checked.provisional })
+	})
+
+	it('hands out no id in a DM, where there is no trip to save a plan on', async () => {
+		const fleet = fleetWith(async () => ({ status: 'success', result: checked }))
+		fleet.ready()
+		const answer = await plan(fleet.mastra, undefined, {
+			personId: 'alice',
+			name: 'Alice',
+			place: 'dm',
+			tripIds: [],
+		})
+		expect(answer).toMatchObject({
+			status: 'success',
+			result: {
+				planId: null,
+				plan: expect.stringContaining('Rossio'),
+			},
+		})
 	})
 })

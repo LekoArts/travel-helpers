@@ -3,6 +3,7 @@ import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
 import { narrowTraveler, setTraveler } from '../../lib/trips/access'
 import { limitsSchema, planText } from '../../lib/trips/plan'
+import { plans } from '../../lib/trips/plans'
 import { currentTraveler } from '../traveler'
 import { PLAN_WORKFLOW, plannedSchema, planThread } from '../workflows/plan-trip'
 
@@ -56,10 +57,19 @@ export const planTripTool = createTool({
 					: done.status}` }
 			}
 			const { plan, issues, provisional, repaired } = plannedSchema.parse(done.result)
+			// Kept as checked, so that save_plan can put this plan on the trip and not a retyped one.
+			const planId = traveler.tripId
+				? await plans.keep(traveler.tripId, { plan, issues, provisional }).catch((error) => {
+						logger.warn('A checked plan could not be kept for saving', { error })
+						return null
+					})
+				: null
 			const said = (severity: 'error' | 'warning') => issues.filter(issue => issue.severity === severity).map(issue => issue.message)
 			return {
 				status: 'success' as const,
 				result: {
+					// For save_plan, once the travelers agree. Null outside a trip's post, or when the plan could not be kept.
+					planId,
 					plan: planText(plan),
 					// Still wrong after the planner's one chance to mend it. The travelers have to hear these.
 					cannotWork: said('error'),

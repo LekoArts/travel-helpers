@@ -3,7 +3,7 @@ import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { Memory } from '@mastra/memory'
 import { fleet } from '../fleet'
-import { knowledge, knowledgeScopes, persona } from '../knowledge'
+import { keepOnPlace, knowledge, knowledgeScopes, persona } from '../knowledge'
 import { modelFor } from '../models'
 import { findAirportsTool } from '../tools/find-airports-tool'
 import { findPlacesTool } from '../tools/find-places-tool'
@@ -26,7 +26,7 @@ How you work:
 - For getting around, say what a day costs and whether a pass pays off for what they plan.
 - Say what you could not find. Never invent a departure time, a fare or a line number.
 - When the request lacks dates or a starting point, say what is missing instead of guessing.
-- When you hold a trip in Knowledge, add what you found to it so the fleet has it next time.`,
+${keepOnPlace('gettingAround', 'passes and what they cover, the lines that matter, how to get in from the airport and the main station')}`,
 	model: modelFor(process.env.SPECIALIST_MODEL),
 	knowledge,
 	scopes: knowledgeScopes('transport'),

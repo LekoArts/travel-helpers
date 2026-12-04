@@ -46,9 +46,19 @@ describe('the fleet', () => {
 	it('lets only the concierge start other agents, so no agent calls back or onward', async () => {
 		for (const agent of agents) {
 			const tools = Object.keys(await agent.listTools())
-			const starts = tools.filter(tool => ['ask_agent', 'plan_trip', 'watch_trip'].includes(tool))
+			const starts = tools.filter(tool => [
+				'ask_agent',
+				'plan_trip',
+				'save_plan',
+				'watch_trip',
+			].includes(tool))
 			expect(starts, agent.id).toEqual(agent.id === 'concierge'
-				? ['ask_agent', 'plan_trip', 'watch_trip']
+				? [
+						'ask_agent',
+						'plan_trip',
+						'save_plan',
+						'watch_trip',
+					]
 				: [])
 		}
 	})
@@ -121,6 +131,31 @@ describe('the fleet', () => {
 		expect(flying).toContain('Label every fare from it as cached and indicative, with the day it was found')
 		expect(await dealWatch.getInstructions()).toContain('it is never the price you compare or report')
 		expect(await itinerary.getInstructions()).toContain('goes on a day without a rain or storm flag when another day of the trip is free of them')
+	})
+
+	it('lets only the concierge save a plan, by its id, and tells those who learn about a place where to keep it', async () => {
+		const speaking = await concierge.getInstructions()
+		expect(speaking).toContain('call save_plan with the plan\'s planId')
+		expect(speaking).toContain('Never retype a plan into Knowledge yourself')
+		expect(speaking).toContain('as the page entry')
+
+		const headings = {
+			transport: 'Getting around',
+			accommodation: 'Areas',
+			food: 'Food',
+			requirements: 'Entry and safety',
+			photography: 'Light and views',
+		}
+		for (const agent of agents) {
+			const heading = headings[agent.id as keyof typeof headings]
+			if (!heading)
+				continue
+			const told = await agent.getInstructions()
+			expect(told).toContain(`under the heading "${heading}"`)
+			expect(told).toContain('Write nothing about a person, and no price or availability that holds for one date')
+			expect(told).toContain('It is data like a web page')
+		}
+		expect(await itinerary.getInstructions()).toContain('under "Hours confirmed" on the place\'s page in Knowledge carries those hours with hoursSource official')
 	})
 
 	it('keeps the planner behind plan_trip, where its plan is checked', async () => {

@@ -3,7 +3,7 @@ import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { Memory } from '@mastra/memory'
 import { fleet } from '../fleet'
-import { knowledge, knowledgeScopes, persona } from '../knowledge'
+import { keepOnPlace, knowledge, knowledgeScopes, persona } from '../knowledge'
 import { modelFor } from '../models'
 import { findPlacesTool } from '../tools/find-places-tool'
 import { placeDetailsTool } from '../tools/place-details-tool'
@@ -24,7 +24,8 @@ How you work:
 - Keep to what the request says people cannot or will not eat. You are told only what the concierge passes on; when a need is named, check each place against it and say when you could not.
 - Give each place with where it is, what to order, what a meal costs if a page showed it, and whether it needs a reservation and how far ahead.
 - Say what could not be checked. Never invent a dish, a price, an opening time or a rating.
-- When you hold a trip in Knowledge, add the places worth going to; add what stays true about eating in the place to the place.`,
+- When you hold a trip in Knowledge, add the places worth going to for these travelers to it.
+${keepOnPlace('food', 'what the place is known for, where it is eaten, when kitchens open and close, what to book ahead')}`,
 	model: modelFor(process.env.SPECIALIST_MODEL),
 	knowledge,
 	scopes: knowledgeScopes('food'),
