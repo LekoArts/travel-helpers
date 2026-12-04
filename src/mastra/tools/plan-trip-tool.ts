@@ -85,6 +85,9 @@ export const planTripTool = createTool({
 					? done.error.message
 					: done.status}` }
 			}
+			// Called off just as the run ended well: nothing is kept for saving, and nothing is handed back as a plan.
+			if (abortSignal?.aborted)
+				return { status: 'error' as const, errorMessage: 'The plan was called off.' }
 			const { plan, issues, provisional, repaired, costs, notConsidered } = plannedSchema.parse(done.result)
 			// Kept as checked, so that save_plan can put this plan on the trip and not a retyped one.
 			const planId = traveler.tripId

@@ -138,7 +138,8 @@ async function ask<T>({ mastra, requestContext, runId, abortSignal }: Run, agent
 		maxSteps: 30,
 		structuredOutput: { schema },
 	})
-	// Checked here as well: what an agent read on the web gets no further than these fields.
+	// Checked here as well: of the answer, what an agent read on the web gets no further than these fields.
+	// What the agent wrote to Knowledge on the way is bounded by its scopes, not by this.
 	const answer = schema.safeParse(run.object)
 	if (!answer.success)
 		throw new Error(`The ${agent} agent ended without a usable answer`)

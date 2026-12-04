@@ -236,6 +236,16 @@ describe('plan_trip', () => {
 		notConsidered: [],
 	}
 
+	it('keeps no plan for saving when it was called off just as the run ended well', async () => {
+		const caller = new AbortController()
+		const fleet = fleetWith(async () => {
+			caller.abort()
+			return { status: 'success', result: checked }
+		})
+		fleet.ready()
+		expect(await plan(fleet.mastra, caller.signal)).toEqual({ status: 'error', errorMessage: 'The plan was called off.' })
+	})
+
 	it('keeps a checked plan for its trip and hands out the id to save it by', async () => {
 		const { plans } = await import('../../lib/trips/plans')
 		const fleet = fleetWith(async () => ({ status: 'success', result: checked }))
