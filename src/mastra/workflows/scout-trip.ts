@@ -181,7 +181,7 @@ export function createScoutTrip({ ledger, states, forecast, hazards, zone, tell,
 		if (handed?.failed.length)
 			log.warn('Scout findings did not reach Discord and will be offered again', { agentId, tripId, keys: handed.failed })
 		if (handed?.stranded.length)
-			log.error('Scout findings are stuck as posting after Discord refused them and will not be offered again', { agentId, tripId, keys: handed.stranded })
+			log.error('Scout findings are stuck as posting after Discord refused them or did not answer, and will not be offered again', { agentId, tripId, keys: handed.stranded })
 		if (handed?.forgotten.length)
 			log.warn('Scout findings are in Discord but not in the trip\'s conversation', { agentId, tripId, keys: handed.forgotten })
 		if (givenUp.length > 0)

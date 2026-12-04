@@ -15,6 +15,27 @@ How it works is in [`docs/architecture/agent-fleet.html`](docs/architecture/agen
 - **Optional keys**: ratings from Google Places (`GOOGLE_MAPS_API_KEY`), events from Ticketmaster (`TICKETMASTER_API_KEY`) and indicative fares from Travelpayouts (`TRAVELPAYOUTS_TOKEN`) answer only when their key is in `.env`; without one the agents search the web instead. `TRAVEL_CONTACT` is sent to the volunteer-run timetable service so it can reach you.
 - **Knowledge**: what the fleet remembers. Trip facts are visible only to runs for that trip, and each person has a private area. Specialists keep what stays true about a place on the place's page, with source and date.
 
+The tools behind this, and who holds them (every agent's full list is in the architecture report):
+
+| Tool               | What it answers                                                  | Held by                                                                      |
+| ------------------ | ---------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `plan_trip`        | a researched, checked day plan                                   | concierge                                                                    |
+| `save_plan`        | saves a checked plan to the trip, as checked                     | concierge                                                                    |
+| `watch_trip`       | starts, lists and stops a trip's watches                         | concierge                                                                    |
+| `ask_agent`        | asks a specialist                                                | concierge                                                                    |
+| `solar_times`      | sunrise, sunset, golden and blue hour, the sun's bearing         | concierge, itinerary, destination-research, photography                      |
+| `find_places`      | places near a spot, nearest or best known first                  | itinerary, destination-research, transport, accommodation, food, photography |
+| `place_details`    | Google rating, number of ratings, hours (needs a key)            | itinerary, destination-research, accommodation, food                         |
+| `travel_times`     | walking, cycling and driving times between places                | itinerary, transport, accommodation, photography                             |
+| `search_transit`   | public transport connections from timetables                     | itinerary, transport, accommodation                                          |
+| `forecast`         | the next 16 days, each flagged for rain, storm, heat, cold, wind | itinerary, destination-research, photography                                 |
+| `conditions`       | air quality, sea state, elevation                                | itinerary, destination-research, photography                                 |
+| `hazards`          | earthquakes and disaster alerts nearby                           | requirements                                                                 |
+| `search_events`    | events from Ticketmaster (needs a key)                           | event-scout, destination-research                                            |
+| `find_airports`    | airports with scheduled flights near a place                     | flights, transport                                                           |
+| `indicative_fares` | cached, indicative fares for a month (needs a token)             | flights, deal-watch                                                          |
+| `add_up_costs`     | sums a trip's costs across currencies                            | budget                                                                       |
+
 Each forum post in Discord is one trip. Only people listed in `TRAVEL_ROSTER` are answered.
 
 ## Watches
@@ -22,7 +43,7 @@ Each forum post in Discord is one trip. Only people listed in `TRAVEL_ROSTER` ar
 Nothing is watched until a traveler asks the concierge in a trip's post. Each watch is one schedule for one trip and one kind: `event-scout`, `deal-watch`, `weather` or `hazards`. It runs at 07:00 Europe/Berlin, daily or on Mondays, and ends on the trip's last day.
 
 - Each run of a scout is one web-searching agent run. A weather or hazard watch is a few free lookups and no model. Either adds a short concierge run when it found something. Ask the concierge to stop a watch, or pause it in Studio under Schedules.
-- A finding is posted once. In two rare cases that fails: Discord takes a message but reports an error (the finding is posted again the next day), or the server stops while a message is on its way (the finding is not posted again).
+- A finding is posted once. In two rare cases that fails: Discord takes a message but reports an error (the finding is posted again the next day), or a message is on its way when the server stops or Discord does not answer within 30 seconds (the finding is not posted again).
 
 ## Run it
 

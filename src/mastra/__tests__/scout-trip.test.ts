@@ -603,6 +603,72 @@ describe('a watch by rule', () => {
 		expect(titles).toHaveLength(1)
 	})
 
+	it('tells a change once when the watch is taken over while its finding is still held', async () => {
+		// The first run holds its finding ten minutes after it last renewed the watch, then stalls before posting.
+		const stalled: { go?: () => void, wait?: Promise<void>, began: boolean } = { began: false }
+		stalled.wait = new Promise<void>((resolve) => {
+			stalled.go = resolve
+		})
+		const titles: string[] = []
+		let asked = 0
+		const { run, world, clock, deps } = setup({
+			tell: async (_mastra, _tripId, _agentId, findings, receipts) => {
+				asked++
+				const wait = stalled.wait
+				stalled.wait = undefined
+				stalled.began = true
+				await wait
+				const told: string[] = []
+				for (const finding of findings) {
+					if (!await receipts.claim!(finding.key))
+						continue
+					await receipts.settle!(finding.key)
+					titles.push(finding.title)
+					told.push(finding.key)
+				}
+				return {
+					told,
+					skipped: [],
+					failed: findings.map(f => f.key).filter(key => !told.includes(key)),
+					stranded: [],
+					forgotten: [],
+				}
+			},
+		})
+		world.days = [
+			forecastDay('2027-03-13', [rain]),
+		]
+		// The watch's hold starts over just before the finding is held, so the gap has to open between the two.
+		const hold = deps.ledger.hold
+		let slowHold = true
+		deps.ledger.hold = async (...args) => {
+			if (slowHold) {
+				slowHold = false
+				clock.now += 10 * 60 * 1000
+			}
+			return hold(...args)
+		}
+		const slow = run()
+		await vi.waitFor(() => expect(stalled.began).toBe(true))
+
+		// 65 minutes after the watch was last renewed, 55 after the finding was held: the watch is free, the finding is not.
+		clock.now += 55 * 60 * 1000
+		expect(await run()).toMatchObject({ found: 1, told: 0 })
+		// The same change with the same key: the run that took over could not have it, and asked nobody.
+		expect(asked).toBe(1)
+
+		// The first run wakes up without its watch and posts nothing.
+		stalled.go!()
+		expect(await slow).toMatchObject({ told: 0 })
+		expect(titles).toEqual([])
+
+		// The rain is still news to the trip, and the next run tells it, once.
+		expect(await run()).toMatchObject({ found: 1, told: 1 })
+		expect(titles).toHaveLength(1)
+		expect(await run()).toEqual({ agent: 'weather', found: 0, told: 0 })
+		expect(titles).toHaveLength(1)
+	})
+
 	it('keeps its watch through a long telling: each post starts the hold over', async () => {
 		const { run, world, clock, deps } = setup()
 		world.days = [
