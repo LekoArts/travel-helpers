@@ -59,9 +59,10 @@ const count = (fetched: Fetched, which: 'id' | 'details' | 'search') => fetched.
 /**
  * Google, answering all three requests from one search answer: its ids to
  * the search for an id, its first place to the details of an id, all of it
- * to a search with details. `gone` answers the details of an id with 404.
+ * to a search with details. `gone` answers the details of an id with 404,
+ * `detailsStatus` with a status of its own.
  */
-function google(body: unknown, status = 200, { gone = false } = {}): Fetched {
+function google(body: unknown, status = 200, { gone = false, detailsStatus = status } = {}): Fetched {
 	const places = (body as { places?: unknown }).places
 	const fetched: Fetched = vi.fn(async (url, init) => {
 		const which = kind([url, init])
@@ -76,7 +77,11 @@ function google(body: unknown, status = 200, { gone = false } = {}): Fetched {
 				: which === 'details'
 					? places[0]
 					: body
-		return new Response(JSON.stringify(answer), { status })
+		return new Response(JSON.stringify(answer), {
+			status: which === 'details'
+				? detailsStatus
+				: status,
+		})
 	})
 	vi.stubGlobal('fetch', fetched)
 	return fetched
@@ -84,7 +89,7 @@ function google(body: unknown, status = 200, { gone = false } = {}): Fetched {
 
 describe('placeDetails', () => {
 	let fetched: Fetched
-	const answers = (body: unknown, status = 200, options?: { gone: boolean }) => {
+	const answers = (body: unknown, status = 200, options?: { gone?: boolean, detailsStatus?: number }) => {
 		fetched = google(body, status, options)
 	}
 
@@ -225,6 +230,21 @@ describe('placeDetails', () => {
 		})
 
 		expect(fetched).not.toHaveBeenCalled()
+	})
+
+	it.each([500, 403])('spends one request and no second allowance when the details of an id fail with %i', async (detailsStatus) => {
+		answers(ramiro, 200, { detailsStatus })
+		const spentOn = async (provider: string) => Number((await database.execute({
+			sql: 'SELECT coalesce(sum(calls), 0) AS n FROM provider_calls WHERE provider = ? AND length(day) = 7',
+			args: [provider],
+		})).rows[0]!.n)
+
+		await expect(placeDetails({ name: `Details down ${detailsStatus}, Lisbon` })).rejects.toThrow('Google Places request failed')
+
+		expect(count(fetched, 'details')).toBe(1)
+		expect(count(fetched, 'search')).toBe(0)
+		expect(await spentOn('google-place-details')).toBe(1)
+		expect(await spentOn('google-places')).toBe(0)
 	})
 
 	it('stores nothing: the same question is a new request, and nothing is in the store', async () => {
