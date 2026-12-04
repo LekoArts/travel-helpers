@@ -23,7 +23,7 @@ export const DAILY_LIMITS: Record<string, number> = {
 	// How many Wikipedia editions write about a place. One question covers a whole search.
 	'wikidata': 200,
 	// Billed past a free allowance, see `place-details.ts`, which also caps the month.
-	'google-places': 50,
+	'google-places': 30,
 	// Ticketmaster's free key allows 5,000 a day.
 	'ticketmaster': 1000,
 	// Cached fares. Travelpayouts names no daily number, only a limit per minute.
