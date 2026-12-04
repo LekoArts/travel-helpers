@@ -1,9 +1,12 @@
+import type { Stop } from '../../trips/plan'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { searchTransitTool } from '../../../mastra/tools/search-transit-tool'
 import { DAILY_LIMITS, LookupError } from '../../cache'
 import { database } from '../../db'
+import { measurePlan } from '../../trips/plan'
 import { inKorea, kakaoPlaces, kakaoRoutes, toKakaoPlaces, toKakaoRoutes } from '../kakao'
 import { findPlaces } from '../places'
+import { connectionFor } from '../transit'
 
 vi.mock('../../db', async () => {
 	const { createClient } = await import('@libsql/client')
@@ -524,6 +527,85 @@ describe('kakao', () => {
 			expect((await search({ name: 'Seoul Station', lat: 37.5549, lon: 126.9709 }, gangnam)).status).toBe('error')
 			expect(to(fetched, 'dapi.kakao.com')).toHaveLength(0)
 		})
+
+		it('does not answer from Kakao when the timetable service is down or its day is used up: that is not "no connection"', async () => {
+			fetched = vi.fn(async (url) => {
+				const asked = new URL(String(url))
+				if (asked.host === 'dapi.kakao.com')
+					return new Response(JSON.stringify(routes))
+				if (asked.host === 'api.transitous.org')
+					return new Response('down', { status: 503 })
+				return new Response(JSON.stringify({ timezone: 'Asia/Seoul' }))
+			})
+			vi.stubGlobal('fetch', fetched)
+
+			const down = await search({ name: 'Seoul Station', lat: 37.5551, lon: 126.9711 }, gangnam)
+
+			expect(down.status).toBe('error')
+			expect(down.errorMessage).not.toMatch(/No public transport connection/)
+			expect(to(fetched, 'api.transitous.org')).not.toHaveLength(0)
+
+			const cap = DAILY_LIMITS.transitous
+			DAILY_LIMITS.transitous = 0
+			try {
+				world(routes)
+				const usedUp = await search({ name: 'Seoul Station', lat: 37.5552, lon: 126.9712 }, gangnam)
+				expect(usedUp.status).toBe('error')
+				expect(usedUp.errorMessage).toMatch(/limit/i)
+				expect(to(fetched, 'api.transitous.org')).toHaveLength(0)
+			}
+			finally {
+				DAILY_LIMITS.transitous = cap
+			}
+			expect(to(fetched, 'dapi.kakao.com')).toHaveLength(0)
+		})
+	})
+
+	it('stays out of a day plan: a way by public transport without a timetable is left unmeasured, and Kakao is not asked', async () => {
+		fetched = vi.fn(async (url) => {
+			const asked = new URL(String(url))
+			if (asked.host === 'dapi.kakao.com')
+				return new Response(JSON.stringify(routes))
+			if (asked.host === 'api.transitous.org')
+				return new Response(JSON.stringify({ itineraries: [] }))
+			return new Response(JSON.stringify({ timezone: 'Asia/Seoul' }))
+		})
+		vi.stubGlobal('fetch', fetched)
+		const stop = (name: string, start: string, end: string, at: { lat: number, lon: number }, arriveBy: 'transit' | null): Stop => ({
+			name,
+			kind: 'sight',
+			start,
+			end,
+			...at,
+			arriveBy,
+			fixed: false,
+			note: '',
+			openingHours: null,
+			hoursSource: 'none',
+		})
+
+		const legs = await measurePlan({
+			days: [
+				{
+					date: '2026-12-08',
+					theme: 'Seoul',
+					stops: [
+						stop('Seoul Station', '09:00', '10:00', { lat: 37.5553, lon: 126.9713 }, null),
+						stop('Gangnam', '11:00', '12:00', { lat: 37.4979, lon: 127.0276 }, 'transit'),
+					],
+				},
+			],
+			assumptions: [],
+			unknowns: [],
+		}, async () => {
+			throw new Error('a way by public transport is never measured as a walk or a drive')
+		}, undefined, connectionFor)
+
+		expect(to(fetched, 'api.transitous.org')).not.toHaveLength(0)
+		expect(to(fetched, 'dapi.kakao.com')).toHaveLength(0)
+		expect(legs).toHaveLength(1)
+		expect(legs[0]).toMatchObject({ mode: 'transit', minutes: null })
+		expect(legs[0]!.measured).not.toBe('timetable')
 	})
 
 	it('is a LookupError when it fails, so a tool can word it', async () => {
