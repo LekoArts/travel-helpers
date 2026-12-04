@@ -216,8 +216,11 @@ describe('stopHours', () => {
 	const somewhere = () => ({ name: 'Cafe Azul', lat: 41 + (++n) / 1000, lon: -8.6 })
 	const asked = (fetched: ReturnType<typeof vi.fn>, host: string) => fetched.mock.calls.filter(([url]) => String(url).includes(host)).length
 	const web = (googleStatus = 200) => {
+		// Google is asked twice: a search for the place's id, then the details of that id.
 		const fetched = vi.fn(async (url: string) => String(url).includes('googleapis')
-			? new Response(JSON.stringify(google), { status: googleStatus })
+			? new Response(JSON.stringify(String(url).endsWith(':searchText')
+					? google
+					: google.places[0]), { status: googleStatus })
 			: new Response(JSON.stringify(overpass)))
 		vi.stubGlobal('fetch', fetched)
 		return fetched
@@ -241,7 +244,8 @@ describe('stopHours', () => {
 		const fetched = web()
 
 		expect(await stopHours(somewhere(), 'missing')).toEqual({ text: 'Mo 08:00-20:00', by: 'Google Maps' })
-		expect(asked(fetched, 'googleapis')).toBe(1)
+		expect(asked(fetched, 'googleapis.com/v1/places:searchText')).toBe(1)
+		expect(asked(fetched, 'googleapis.com/v1/places/ChIJcafe')).toBe(1)
 		expect(asked(fetched, 'overpass')).toBe(0)
 	})
 

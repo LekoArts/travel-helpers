@@ -22,7 +22,11 @@ export const DAILY_LIMITS: Record<string, number> = {
 	'overpass': 200,
 	// How many Wikipedia editions write about a place. One question covers a whole search.
 	'wikidata': 200,
-	// Billed past a free allowance, see `place-details.ts`, which also caps the month.
+	// Google Places, see `place-details.ts`. Finding a place's id is free.
+	'google-place-ids': 200,
+	// Billed past a free allowance each; `place-details.ts` also caps their month.
+	// The second is asked only when the first is used up.
+	'google-place-details': 150,
 	'google-places': 50,
 	// Ticketmaster's free key allows 5,000 a day.
 	'ticketmaster': 1000,

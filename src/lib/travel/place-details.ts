@@ -1,15 +1,19 @@
 import type { Point } from './places'
 import process from 'node:process'
 import { z } from 'zod'
-import { httpFailure, LookupError, lookups } from '../cache'
+import { DAY_MS, httpFailure, LookupError, lookups } from '../cache'
 
 /**
- * The most requests a month. Text Search with a rating or hours in the field
- * mask is billed as "Text Search Enterprise": 1,000 requests a month are
- * free, then 35 USD per 1,000 (Google's price list, read 2026-12-04). Half
- * the free allowance leaves room for a second server and a miscount.
+ * The most requests a month to each of the two billed kinds of request.
+ * Google gives each its own 1,000 free a month, then bills per 1,000: 20 USD
+ * for "Place Details Enterprise", 35 USD for "Text Search Enterprise"
+ * (Google's price list, read 2026-12-04). Google's count and this one are not
+ * the same counter, and two servers run during a deploy: 800 leaves room.
  */
-export const MONTHLY_CAP = 500
+export const MONTHLY_CAP = 800
+/** How long a place's Google id is kept. The id is the one thing Google allows keeping. */
+const ID_DAYS = 7
+/** A rating, hours or a website in the field mask makes a request an "Enterprise" one. */
 const FIELDS = [
 	'id',
 	'displayName',
@@ -78,24 +82,32 @@ export function asOpeningHours(periods: Period[] | undefined): string | undefine
 		.join('; ')
 }
 
-/** The fields read from a Text Search (New) answer, as Google documents them. Nothing found is an empty object. */
+/** The fields read of one place, as Google documents them. */
+const placeSchema = z.object({
+	id: z.string().min(1),
+	displayName: z.object({
+		text: z.string().min(1),
+	}),
+	rating: z.number().min(1).max(5).optional(),
+	userRatingCount: z.number().int().min(0).optional(),
+	regularOpeningHours: z.object({
+		weekdayDescriptions: z.array(z.string()).optional(),
+		periods: z.array(z.object({
+			open: clockSchema,
+			close: clockSchema.optional(),
+		})).optional(),
+	}).optional(),
+	websiteUri: z.string().optional(),
+	googleMapsUri: z.string().optional(),
+})
+type GooglePlace = z.infer<typeof placeSchema>
+/** A Text Search (New) answer. Nothing found is an empty object. */
 export const detailsSchema = z.object({
+	places: z.array(placeSchema).optional(),
+})
+const idsSchema = z.object({
 	places: z.array(z.object({
 		id: z.string().min(1),
-		displayName: z.object({
-			text: z.string().min(1),
-		}),
-		rating: z.number().min(1).max(5).optional(),
-		userRatingCount: z.number().int().min(0).optional(),
-		regularOpeningHours: z.object({
-			weekdayDescriptions: z.array(z.string()).optional(),
-			periods: z.array(z.object({
-				open: clockSchema,
-				close: clockSchema.optional(),
-			})).optional(),
-		}).optional(),
-		websiteUri: z.string().optional(),
-		googleMapsUri: z.string().optional(),
 	})).optional(),
 })
 
@@ -117,15 +129,46 @@ export interface PlaceDetails {
 	retrievedAt: string
 }
 
+type Provider = 'google-place-ids' | 'google-place-details' | 'google-places'
+
+/** One request to Google Places, read through a schema. Undefined when Google has no such place. */
+async function ask<T>(provider: Provider, url: string, init: RequestInit, fields: string, schema: z.ZodType<T>): Promise<T | undefined> {
+	const res = await fetch(url, {
+		...init,
+		headers: {
+			'Content-Type': 'application/json',
+			'X-Goog-Api-Key': process.env.GOOGLE_MAPS_API_KEY!,
+			'X-Goog-FieldMask': fields,
+		},
+		signal: AbortSignal.timeout(15_000),
+	})
+	if (res.status === 404)
+		return undefined
+	if (!res.ok)
+		throw httpFailure(provider, res.status, `Google Places request failed (${res.status})`)
+	const body = schema.safeParse(await res.json().catch(() => undefined))
+	if (!body.success)
+		throw new LookupError('upstream-invalid', provider, 'Google Places gave an answer that cannot be read')
+	return body.data
+}
+
+const SEARCH = 'https://places.googleapis.com/v1/places:searchText'
+
 /**
  * Rating, number of ratings, hours and links of one place from Google
  * Places. Nothing when Google does not find it. Needs `GOOGLE_MAPS_API_KEY`.
- * Google forbids keeping its content, so an answer is never stored: every
- * call is a request, counted against the day and the month.
+ *
+ * Two requests where one would do, because of how Google bills. A search
+ * that asks for the id alone is free without a limit, and the id may be
+ * kept. The details of an id are billed apart from a search that returns
+ * details, each with its own free allowance. So: find the id (free, kept a
+ * week), then ask for its details. When that allowance is used up, or the id
+ * went stale, one search returns the details and spends the other allowance.
+ * Google forbids keeping what it says about a place, so details are never
+ * stored: every call is a request, counted against the day and the month.
  */
 export async function placeDetails({ name, near }: { name: string, near?: Point }): Promise<PlaceDetails | undefined> {
-	const apiKey = process.env.GOOGLE_MAPS_API_KEY
-	if (!apiKey)
+	if (!process.env.GOOGLE_MAPS_API_KEY)
 		throw new LookupError('not-configured', 'google-places', 'GOOGLE_MAPS_API_KEY is not set')
 	const question = {
 		textQuery: name,
@@ -139,25 +182,37 @@ export async function placeDetails({ name, near }: { name: string, near?: Point 
 			},
 		}),
 	}
-	const { places } = await lookups.cached('google-places', JSON.stringify(question), 0, async () => {
-		const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
-			method: 'POST',
-			headers: {
-				'Content-Type': 'application/json',
-				'X-Goog-Api-Key': apiKey,
-				'X-Goog-FieldMask': FIELDS.map(field => `places.${field}`).join(','),
-			},
-			body: JSON.stringify(question),
-			signal: AbortSignal.timeout(15_000),
+	const search = {
+		method: 'POST',
+		body: JSON.stringify(question),
+	}
+	let found: GooglePlace | undefined
+	try {
+		const { id } = await lookups.cached('google-place-ids', search.body, ID_DAYS * DAY_MS, async () => {
+			const ids = await ask('google-place-ids', SEARCH, search, 'places.id', idsSchema)
+			return { id: ids?.places?.[0]?.id ?? null }
 		})
-		if (!res.ok)
-			throw httpFailure('google-places', res.status, `Google Places request failed (${res.status})`)
-		const body = detailsSchema.safeParse(await res.json().catch(() => undefined))
-		if (!body.success)
-			throw new LookupError('upstream-invalid', 'google-places', 'Google Places gave an answer that cannot be read')
-		return body.data
-	}, { store: false, monthlyCap: MONTHLY_CAP })
-	const found = places?.[0]
+		if (!id)
+			return undefined
+		// Null, not undefined: the cache hands on what can be written down.
+		found = await lookups.cached('google-place-details', id, 0, async () =>
+			await ask('google-place-details', `https://places.googleapis.com/v1/places/${encodeURIComponent(id)}`, {}, FIELDS.join(','), placeSchema) ?? null, {
+			store: false,
+			monthlyCap: MONTHLY_CAP,
+		}) ?? undefined
+	}
+	catch (error) {
+		if (!(error instanceof LookupError && error.kind === 'quota'))
+			throw error
+	}
+	if (!found) {
+		const answer = await lookups.cached('google-places', search.body, 0, async () =>
+			await ask('google-places', SEARCH, search, FIELDS.map(field => `places.${field}`).join(','), detailsSchema) ?? {}, {
+			store: false,
+			monthlyCap: MONTHLY_CAP,
+		})
+		found = answer.places?.[0]
+	}
 	if (!found)
 		return undefined
 	const hours = found.regularOpeningHours?.weekdayDescriptions

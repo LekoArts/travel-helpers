@@ -12,6 +12,8 @@ const LOOKS_UP: Record<string, string> = {
 	'overpass': 'opening hours',
 	'wikidata': 'place notability',
 	'google-places': 'place ratings',
+	'google-place-ids': 'place ratings',
+	'google-place-details': 'place ratings',
 	'ticketmaster': 'events',
 	'travelpayouts': 'fares',
 	'gdacs': 'natural hazards',

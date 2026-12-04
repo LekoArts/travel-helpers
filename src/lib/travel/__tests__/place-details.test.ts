@@ -30,26 +30,77 @@ const ramiro = {
 		},
 	],
 }
-const limit = DAILY_LIMITS['google-places']
-const stored = async () => (await database.execute('SELECT count(*) AS n FROM lookup_cache WHERE provider = \'google-places\'')).rows[0]!.n
+const PROVIDERS = ['google-place-ids', 'google-place-details', 'google-places'] as const
+const limits = PROVIDERS.map(provider => DAILY_LIMITS[provider]!)
+/** What is kept of Google's answers about a place. The id of a place may be kept, and is not counted here. */
+const stored = async () => (await database.execute('SELECT count(*) AS n FROM lookup_cache WHERE provider IN (\'google-place-details\', \'google-places\')')).rows[0]!.n
+function monthFull(provider: string) {
+	return database.execute({
+		sql: 'INSERT INTO provider_calls (provider, day, calls) VALUES (?, ?, ?) ON CONFLICT (provider, day) DO UPDATE SET calls = excluded.calls',
+		args: [
+			provider,
+			new Date().toISOString().slice(0, 7),
+			MONTHLY_CAP,
+		],
+	})
+}
+
+type Fetched = ReturnType<typeof vi.fn<(url: string, init: RequestInit) => Promise<Response>>>
+const mask = (init: RequestInit) => new Headers(init.headers).get('X-Goog-FieldMask')
+/** The three requests the lookup knows: a search for the id alone, the details of an id, a search with details. */
+function kind([url, init]: [string, RequestInit]) {
+	return !url.endsWith(':searchText')
+		? 'details'
+		: mask(init) === 'places.id'
+			? 'id'
+			: 'search'
+}
+const count = (fetched: Fetched, which: 'id' | 'details' | 'search') => fetched.mock.calls.filter(call => kind(call) === which).length
+/**
+ * Google, answering all three requests from one search answer: its ids to
+ * the search for an id, its first place to the details of an id, all of it
+ * to a search with details. `gone` answers the details of an id with 404.
+ */
+function google(body: unknown, status = 200, { gone = false } = {}): Fetched {
+	const places = (body as { places?: unknown }).places
+	const fetched: Fetched = vi.fn(async (url, init) => {
+		const which = kind([url, init])
+		if (which === 'details' && gone)
+			return new Response('{}', { status: 404 })
+		const answer = !Array.isArray(places)
+			? body
+			: which === 'id'
+				? {
+						places: places.map(({ id }: { id?: string }) => ({ id })),
+					}
+				: which === 'details'
+					? places[0]
+					: body
+		return new Response(JSON.stringify(answer), { status })
+	})
+	vi.stubGlobal('fetch', fetched)
+	return fetched
+}
 
 describe('placeDetails', () => {
-	let fetched: ReturnType<typeof vi.fn<(url: string, init: RequestInit) => Promise<Response>>>
-	const answers = (body: unknown, status = 200) => fetched.mockImplementation(async () => new Response(JSON.stringify(body), { status }))
+	let fetched: Fetched
+	const answers = (body: unknown, status = 200, options?: { gone: boolean }) => {
+		fetched = google(body, status, options)
+	}
 
 	beforeEach(async () => {
 		// Each test starts with a month that has requests left. The table is there after the first lookup.
-		await database.execute('DELETE FROM provider_calls WHERE provider = \'google-places\' AND length(day) = 7').catch(() => {})
-		fetched = vi.fn()
-		vi.stubGlobal('fetch', fetched)
+		await database.execute('DELETE FROM provider_calls WHERE provider LIKE \'google-%\' AND length(day) = 7').catch(() => {})
+		fetched = google({})
 		vi.stubEnv('GOOGLE_MAPS_API_KEY', 'test-key')
 		// Each test starts with a day that has requests left.
-		DAILY_LIMITS['google-places'] = 1000
+		for (const provider of PROVIDERS)
+			DAILY_LIMITS[provider] = 1000
 	})
 	afterEach(() => {
 		vi.unstubAllGlobals()
 		vi.unstubAllEnvs()
-		DAILY_LIMITS['google-places'] = limit!
+		PROVIDERS.forEach((provider, i) => DAILY_LIMITS[provider] = limits[i]!)
 	})
 
 	it('reads the rating with its count, the hours and the links, and says where they are from', async () => {
@@ -75,11 +126,18 @@ describe('placeDetails', () => {
 		})
 		vi.useRealTimers()
 
+		// First the search that is free: it asks for the id and nothing else.
+		expect(fetched).toHaveBeenCalledTimes(2)
 		const [url, init] = fetched.mock.calls[0]!
 		expect(url).toBe('https://places.googleapis.com/v1/places:searchText')
-		const headers = new Headers(init.headers)
-		expect(headers.get('X-Goog-Api-Key')).toBe('test-key')
-		expect(headers.get('X-Goog-FieldMask')).toBe('places.id,places.displayName,places.rating,places.userRatingCount,places.regularOpeningHours,places.websiteUri,places.googleMapsUri')
+		expect(new Headers(init.headers).get('X-Goog-Api-Key')).toBe('test-key')
+		expect(mask(init)).toBe('places.id')
+		// Then the details of that id.
+		const [detailsUrl, detailsInit] = fetched.mock.calls[1]!
+		expect(detailsUrl).toBe('https://places.googleapis.com/v1/places/ChIJramiro')
+		expect(detailsInit.method).toBeUndefined()
+		expect(new Headers(detailsInit.headers).get('X-Goog-Api-Key')).toBe('test-key')
+		expect(mask(detailsInit)).toBe('id,displayName,rating,userRatingCount,regularOpeningHours,websiteUri,googleMapsUri')
 		expect(JSON.parse(String(init.body))).toEqual({
 			textQuery: 'Cervejaria Ramiro, Lisbon',
 			pageSize: 1,
@@ -113,6 +171,48 @@ describe('placeDetails', () => {
 		answers({})
 
 		expect(await placeDetails({ name: 'Nowhere at all' })).toBeUndefined()
+		// The search for an id is free. Nothing that is billed was asked.
+		expect(count(fetched, 'id')).toBe(1)
+		expect(fetched).toHaveBeenCalledTimes(1)
+	})
+
+	it('keeps the id of a place, so the free search is sent once', async () => {
+		answers(ramiro)
+
+		await placeDetails({ name: 'Asked twice, Lisbon' })
+		await placeDetails({ name: 'Asked twice, Lisbon' })
+
+		expect(count(fetched, 'id')).toBe(1)
+		expect(count(fetched, 'details')).toBe(2)
+		expect(count(fetched, 'search')).toBe(0)
+	})
+
+	it('spends the other allowance when the month of details by id is used up', async () => {
+		answers(ramiro)
+		await monthFull('google-place-details')
+
+		expect(await placeDetails({ name: 'Overflow, Lisbon' })).toMatchObject({ id: 'ChIJramiro', rating: 4.5 })
+
+		expect(count(fetched, 'details')).toBe(0)
+		expect(count(fetched, 'search')).toBe(1)
+		expect(mask(fetched.mock.calls.find(call => kind(call) === 'search')![1])).toBe('places.id,places.displayName,places.rating,places.userRatingCount,places.regularOpeningHours,places.websiteUri,places.googleMapsUri')
+	})
+
+	it('searches again when Google no longer knows the id it gave', async () => {
+		answers(ramiro, 200, { gone: true })
+
+		expect(await placeDetails({ name: 'Moved, Lisbon' })).toMatchObject({ name: 'Cervejaria Ramiro' })
+
+		expect(count(fetched, 'details')).toBe(1)
+		expect(count(fetched, 'search')).toBe(1)
+	})
+
+	it('does not take a failure for a used-up allowance: it is passed on, and the other allowance is left alone', async () => {
+		answers(ramiro, 500)
+
+		await expect(placeDetails({ name: 'Down, Lisbon' })).rejects.toMatchObject({ kind: 'transient' })
+
+		expect(count(fetched, 'search')).toBe(0)
 	})
 
 	it('is not set up without a key, and sends no request', async () => {
@@ -133,40 +233,37 @@ describe('placeDetails', () => {
 		await placeDetails({ name: 'Stored nowhere, Lisbon' })
 		await placeDetails({ name: 'Stored nowhere, Lisbon' })
 
-		expect(fetched).toHaveBeenCalledTimes(2)
+		expect(count(fetched, 'details')).toBe(2)
 		expect(await stored()).toBe(0)
 	})
 
-	it('sends no request past the day\'s limit, and has no stored answer to fall back on', async () => {
+	it('sends no request past the day\'s limits, and has no stored answer to fall back on', async () => {
 		answers(ramiro)
-		const spent = Number((await database.execute('SELECT coalesce(max(calls), 0) AS n FROM provider_calls WHERE provider = \'google-places\' AND length(day) = 10')).rows[0]!.n)
-		DAILY_LIMITS['google-places'] = spent + 1
+		const spent = Number((await database.execute('SELECT coalesce(max(calls), 0) AS n FROM provider_calls WHERE provider = \'google-place-details\' AND length(day) = 10')).rows[0]!.n)
+		DAILY_LIMITS['google-place-details'] = spent + 1
+		DAILY_LIMITS['google-places'] = 0
 
 		await placeDetails({ name: 'Last one today, Lisbon' })
 		const refused = await placeDetails({ name: 'Last one today, Lisbon' }).catch((error: unknown) => error)
 
 		expect(refused).toBeInstanceOf(QuotaReached)
 		expect(refused).toMatchObject({ kind: 'quota', period: 'day' })
-		expect(fetched).toHaveBeenCalledTimes(1)
+		expect(count(fetched, 'details')).toBe(1)
+		expect(count(fetched, 'search')).toBe(0)
 		expect(await placeDetailsTool.execute!({ name: 'Last one today, Lisbon' }, {} as never)).toEqual({
 			status: 'error',
 			errorMessage: 'Today\'s limit for place ratings lookups is used up.',
 		})
 	})
 
-	it('sends no request past the month\'s limit', async () => {
+	it('sends no billed request once both months are used up', async () => {
 		answers(ramiro)
-		// The month's count of this test's own month, filled to the cap.
-		await database.execute({
-			sql: 'INSERT INTO provider_calls (provider, day, calls) VALUES (\'google-places\', ?, ?) ON CONFLICT (provider, day) DO UPDATE SET calls = excluded.calls',
-			args: [
-				new Date().toISOString().slice(0, 7),
-				MONTHLY_CAP,
-			],
-		})
+		await monthFull('google-place-details')
+		await monthFull('google-places')
 
 		await expect(placeDetails({ name: 'One too many, Lisbon' })).rejects.toMatchObject({ kind: 'quota', period: 'month' })
-		expect(fetched).not.toHaveBeenCalled()
+		expect(count(fetched, 'details')).toBe(0)
+		expect(count(fetched, 'search')).toBe(0)
 	})
 
 	it.each([
@@ -327,7 +424,7 @@ describe('googleHours', () => {
 	}
 
 	beforeEach(async () => {
-		await database.execute('DELETE FROM provider_calls WHERE provider = \'google-places\'').catch(() => {})
+		await database.execute('DELETE FROM provider_calls WHERE provider LIKE \'google-%\'').catch(() => {})
 		vi.stubEnv('GOOGLE_MAPS_API_KEY', 'test-key')
 	})
 	afterEach(() => {
@@ -336,23 +433,22 @@ describe('googleHours', () => {
 	})
 
 	it('asks once for a stop that a plan checks twice, asks again later, and stores nothing', async () => {
-		const fetched = vi.fn(async () => new Response(JSON.stringify(museum)))
-		vi.stubGlobal('fetch', fetched)
+		const fetched = google(museum)
 		const stop = { name: 'Museu Twice', lat: 38.7001, lon: -9.1001 }
 		const start = Date.parse('2027-03-01T10:00:00Z')
 
 		expect(await googleHours(stop, start)).toBe('Tu 10:00-18:00')
 		expect(await googleHours(stop, start + 14 * 60 * 1000)).toBe('Tu 10:00-18:00')
-		expect(fetched).toHaveBeenCalledTimes(1)
+		expect(count(fetched, 'details')).toBe(1)
 
 		expect(await googleHours(stop, start + 16 * 60 * 1000)).toBe('Tu 10:00-18:00')
-		expect(fetched).toHaveBeenCalledTimes(2)
+		expect(count(fetched, 'details')).toBe(2)
+		expect(count(fetched, 'id')).toBe(1)
 		expect(await stored()).toBe(0)
 	})
 
 	it('remembers that Google had no hours, too', async () => {
-		const fetched = vi.fn(async () => new Response(JSON.stringify({})))
-		vi.stubGlobal('fetch', fetched)
+		const fetched = google({})
 		const stop = { name: 'Nowhere', lat: 38.7002, lon: -9.1002 }
 
 		expect(await googleHours(stop, 1)).toBeUndefined()

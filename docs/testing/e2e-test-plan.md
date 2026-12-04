@@ -161,10 +161,10 @@ Do each line in the state you chose in P3, and the other state only if you want 
 
 | Id | Tool | With the key | Without it |
 |---|---|---|---|
-| X1 | `place_details` (Google) | S1 or N1 shows a rating with its count and date. In the project database `provider_calls` counts `google-places` for the day and the month, and `lookup_cache` holds no Google row | The answer has no ratings and does not call a place badly rated. The trace shows the tool answering "not set up", or not being called |
+| X1 | `place_details` (Google) | S1 or N1 shows a rating with its count and date. In the project database `provider_calls` counts `google-place-ids` and `google-place-details` for the day and the month (`google-places` only once details by id are used up), and `lookup_cache` holds Google rows for `google-place-ids` alone | The answer has no ratings and does not call a place badly rated. The trace shows the tool answering "not set up", or not being called |
 | X2 | `search_events` (Ticketmaster) | W7 or "What's on in Lisbon on 13 March 2027?" lists ticketed events with date, venue and link | The agent says it searched the web instead |
 | X3 | `indicative_fares` (Travelpayouts) | A1 shows fares labelled cached and indicative with the date they were found | A1 shows web fares only |
-| X4 | Google's monthly cap | Do not test by spending it. Check that the month's count in `provider_calls` is far below 500 after all tests | |
+| X4 | Google's monthly cap | Do not test by spending it. Check that the month's count in `provider_calls` is far below 800 for `google-place-details` and for `google-places` after all tests, and that Google's billing report shows "Place Details Enterprise" and "Text Search Essentials (IDs Only)", not "Text Search Enterprise" | |
 
 ## 10. Failures
 
