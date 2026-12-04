@@ -306,6 +306,19 @@ describe('a rule watch\'s state', () => {
 		expect((await watch.take('t1', 'weather'))?.state).toBe('new')
 	})
 
+	it('stores a state for the run that has the watch without letting it go', async () => {
+		const { clock, open } = states()
+		const watch = open()
+		const run = await watch.take('t1', 'weather')
+
+		expect(await watch.hold('t1', 'weather', run!, 'midway')).toBe(true)
+		expect(await watch.take('t1', 'weather')).toBeUndefined()
+		clock.now += HOUR
+		const later = await watch.take('t1', 'weather')
+		expect(later?.state).toBe('midway')
+		expect(await watch.hold('t1', 'weather', run!, 'late')).toBe(false)
+	})
+
 	it('is free again, with its state as it was, after a run let it go', async () => {
 		const watch = states().open()
 		await watch.put('t1', 'weather', (await watch.take('t1', 'weather'))!, 'kept')

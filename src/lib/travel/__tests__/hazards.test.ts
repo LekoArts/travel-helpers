@@ -276,6 +276,9 @@ describe('hazardsNear', () => {
 			magnitude: 5.3,
 			level: 'red',
 		})
+		// The other source's id comes along, so a watch knows the event when only that source answers.
+		expect(events[0].also).toHaveLength(1)
+		expect(events[0].also![0]).toMatch(/^gdacs:EQ:/)
 	})
 
 	it('keeps two earthquakes apart when they are minutes or a cyclone apart', async () => {

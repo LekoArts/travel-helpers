@@ -175,6 +175,8 @@ export interface WatchStates {
 	take: (tripId: string, kind: string) => Promise<TakenState | undefined>
 	/** Store the new state and let the watch go. False when the run no longer had it, and then nothing was stored. */
 	put: (tripId: string, kind: string, taken: TakenState, state: string) => Promise<boolean>
+	/** Store a state and keep the watch. False when the run no longer had it, and then nothing was stored. */
+	hold: (tripId: string, kind: string, taken: TakenState, state: string) => Promise<boolean>
 	/** Let the watch go with its state as it was. */
 	letGo: (tripId: string, kind: string, taken: TakenState) => Promise<void>
 }
@@ -224,6 +226,20 @@ export function createDatabaseWatchStates(client: Client, now: () => number = Da
 			await prepare()
 			const result = await client.execute({
 				sql: 'UPDATE watch_state SET state = ?, updated_at = ?, run_id = NULL, run_at = NULL WHERE trip_id = ? AND kind = ? AND run_id = ?',
+				args: [
+					state,
+					now(),
+					tripId,
+					kind,
+					taken.run,
+				],
+			})
+			return result.rowsAffected > 0
+		},
+		async hold(tripId, kind, taken, state) {
+			await prepare()
+			const result = await client.execute({
+				sql: 'UPDATE watch_state SET state = ?, updated_at = ? WHERE trip_id = ? AND kind = ? AND run_id = ?',
 				args: [
 					state,
 					now(),

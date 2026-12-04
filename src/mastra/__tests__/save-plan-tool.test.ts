@@ -209,6 +209,25 @@ describe('a checked plan as a page', () => {
 		])
 	})
 
+	it('does not call a stop open when its hours could not be read', () => {
+		const unread = planPage({
+			...checked,
+			provisional: [
+				...checked.provisional,
+				{
+					date: '2027-03-13',
+					name: 'Museu Arqueológico do Carmo',
+					start: '10:45',
+					end: '12:00',
+				},
+			],
+			tripId: 't1',
+			madeAt: MADE,
+		})
+		expect(unread).toContain('Museu Arqueológico do Carmo · by walk · hours not confirmed, given as Mo-Sa 10:00-18:00 (map)')
+		expect(unread).not.toContain('· open Mo-Sa')
+	})
+
 	it('leaves out a heading with nothing under it', () => {
 		const bare = planPage({
 			plan: { ...checked.plan, assumptions: [], unknowns: [] },

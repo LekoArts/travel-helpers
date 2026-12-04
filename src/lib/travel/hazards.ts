@@ -34,6 +34,8 @@ export interface Hazard {
 	distanceKm: number
 	url: string
 	source: string
+	/** The other source's id for the same earthquake, when both know it. */
+	also?: string[]
 }
 
 export interface Hazards {
@@ -231,10 +233,13 @@ export async function hazardsNear({ lat, lon, withinKm, sinceDays }: Point & { w
 		? alerts.value
 		: []) {
 		const twin = merged.find(quake => quake.source === 'USGS' && sameQuake(quake, alert))
-		if (twin)
+		if (twin) {
 			twin.level = alert.level
-		else
+			twin.also = [alert.id]
+		}
+		else {
 			merged.push(alert)
+		}
 	}
 
 	const events = merged

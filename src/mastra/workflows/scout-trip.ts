@@ -12,11 +12,12 @@ import { z } from 'zod'
 import { database } from '../../lib/db'
 import { getForecast } from '../../lib/travel/forecast'
 import { hazardsNear } from '../../lib/travel/hazards'
+import { toLocal, zoneAt } from '../../lib/travel/zones'
 import { FLEET_PERSON, setTraveler } from '../../lib/trips/access'
 import { DECISION_RUN, handOver } from '../../lib/trips/delivery'
 import { createDatabaseFindingLedger, createDatabaseWatchStates, findingsMessage, usableFindings } from '../../lib/trips/findings'
 import { tripRecord } from '../../lib/trips/record'
-import { advance, changes, fromMissingSource, hazardState, RULES, watchStateSchema, weatherState } from '../../lib/trips/rules'
+import { advance, caughtUp, changes, fromMissingSource, hazardState, RULES, underToldIds, watchStateSchema, weatherState } from '../../lib/trips/rules'
 import { isRuleKind, WATCH_WORKFLOW } from '../../lib/trips/watches'
 import { fleet } from '../fleet'
 import { knowledge } from '../knowledge'
@@ -127,6 +128,7 @@ export interface ScoutTripDeps {
 	states: WatchStates
 	forecast: typeof getForecast
 	hazards: typeof hazardsNear
+	zone: typeof zoneAt
 	tell: Tell
 	record: Pick<TripRecord, 'noteOnTrip'>
 	now: () => number
@@ -144,7 +146,7 @@ const watchInputSchema = z.object({
 	until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 })
 
-export function createScoutTrip({ ledger, states, forecast, hazards, tell, record, now }: ScoutTripDeps) {
+export function createScoutTrip({ ledger, states, forecast, hazards, zone, tell, record, now }: ScoutTripDeps) {
 	/**
 	 * Offer findings to the trip once: hold them, let the concierge decide, post,
 	 * and record how each ended. What did not get through is offered again next
@@ -196,8 +198,7 @@ export function createScoutTrip({ ledger, states, forecast, hazards, tell, recor
 	}
 
 	/** What the rule sees now, and which days or events it did not see but must not forget. */
-	async function observe(kind: RuleKind, at: { lat: number, lon: number, from: string, until: string }): Promise<{ seen: Observed, keep: (id: string) => boolean } | undefined> {
-		const today = day(now())
+	async function observe(kind: RuleKind, at: { lat: number, lon: number, from: string, until: string }): Promise<{ seen: Observed, keep: (id: string, also?: string[]) => boolean } | undefined> {
 		if (kind === 'hazards') {
 			const found = await hazards({
 				lat: at.lat,
@@ -210,6 +211,8 @@ export function createScoutTrip({ ledger, states, forecast, hazards, tell, recor
 				keep: fromMissingSource(found.missing),
 			}
 		}
+		// The day it is at the destination: at 07:00 in Berlin, Los Angeles is still on the day before.
+		const today = toLocal(new Date(now()), await zone({ lat: at.lat, lon: at.lon })).slice(0, 10)
 		const start = at.from > today
 			? at.from
 			: today
@@ -224,6 +227,12 @@ export function createScoutTrip({ ledger, states, forecast, hazards, tell, recor
 			seen: weatherState(answer.days),
 			keep: id => id >= today,
 		}
+	}
+
+	/** The changes that are done with, of those asked about. */
+	async function settledOf(tripId: string, kind: RuleKind, keys: string[]): Promise<string[]> {
+		const outcomes = await ledger.outcomes(tripId, kind, keys)
+		return keys.filter(key => ['told', 'skipped', 'posting'].includes(outcomes[key]))
 	}
 
 	/** A watch by rule: code looks, compares with what the trip was told, and only a change goes any further. */
@@ -247,18 +256,36 @@ export function createScoutTrip({ ledger, states, forecast, hazards, tell, recor
 				? undefined
 				: JSON.parse(taken.state))
 			// A watch that moved to another place starts over.
-			const previous = stored.success && stored.data.place === place
+			const same = stored.success && stored.data.place === place
+			const left = same
+				? stored.data.pending ?? []
+				: []
+			// A run that died after telling left its changes behind: the ledger says which of them got through.
+			const previous = caughtUp(same
 				? stored.data.items
-				: {}
+				: {}, left, left.length > 0
+				? await settledOf(tripId, kind, left.map(change => change.key))
+				: [])
 			const observed = await observe(kind, { lat, lon, from, until })
 			if (!observed) {
 				await states.letGo(tripId, kind, taken)
 				return { agent: kind, found: 0, told: 0 }
 			}
-			const changed = changes(previous, observed.seen, { tripId, kind, place })
+			const seen = underToldIds(previous, observed.seen)
+			const changed = changes(previous, seen, { tripId, kind, place })
 			let report: Report = { agent: kind, found: 0, told: 0 }
 			let settled: string[] = []
 			if (changed.length > 0) {
+				const pending = changed.map(({ id, key, state }) => ({
+					id,
+					key,
+					state,
+					...seen[id]!.rank !== undefined && { rank: seen[id]!.rank },
+				}))
+				if (!await states.hold(tripId, kind, taken, JSON.stringify({ place, items: previous, pending }))) {
+					log.warn('A rule watch ran longer than its hold, so nothing was told', { tripId, kind })
+					return report
+				}
 				const offered = await offer(mastra, log, tripId, kind, changed.map(({ key, title, detail, url }) => ({ key, title, detail, url })))
 				report = offered.report
 				for (const change of changed.filter(c => offered.told.includes(c.key))) {
@@ -275,10 +302,9 @@ export function createScoutTrip({ ledger, states, forecast, hazards, tell, recor
 				}
 				// The ledger knows how each change ended, also one a run that crashed had already told.
 				// One left as posting may be in Discord and is never offered again, so it counts as told.
-				const outcomes = await ledger.outcomes(tripId, kind, changed.map(c => c.key))
-				settled = changed.map(c => c.key).filter(key => ['told', 'skipped', 'posting'].includes(outcomes[key]))
+				settled = await settledOf(tripId, kind, changed.map(c => c.key))
 			}
-			const next = advance(previous, observed.seen, changed, settled, observed.keep)
+			const next = advance(previous, seen, changed, settled, observed.keep)
 			if (!await states.put(tripId, kind, taken, JSON.stringify({ place, items: next })))
 				log.warn('A rule watch ran longer than its hold, so its state was not stored', { tripId, kind })
 			return report
@@ -362,6 +388,7 @@ export const scoutTrip = createScoutTrip({
 	states: createDatabaseWatchStates(database),
 	forecast: getForecast,
 	hazards: hazardsNear,
+	zone: zoneAt,
 	tell: tellTrip,
 	record: tripRecord(knowledge, process.env.MASTRA_ORGANIZATION_ID, message => console.warn(message)),
 	now: Date.now,

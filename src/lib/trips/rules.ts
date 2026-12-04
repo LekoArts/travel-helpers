@@ -34,6 +34,8 @@ export interface Seen {
 	sentence: (before: string | undefined) => string
 	/** What the source calls it, for the concierge to judge. Never written to Knowledge. */
 	sourceWords?: string
+	/** Other ids the same event goes by: an earthquake has one at each source. */
+	also?: string[]
 	url: string
 }
 export type Observed = Record<string, Seen>
@@ -43,6 +45,7 @@ export const toldSchema = z.record(z.string(), z.object({
 	state: z.string(),
 	rank: z.number().optional(),
 	told: z.number().int().min(0),
+	also: z.array(z.string()).optional(),
 }))
 export type Told = z.infer<typeof toldSchema>
 
@@ -50,7 +53,15 @@ export type Told = z.infer<typeof toldSchema>
 export const watchStateSchema = z.object({
 	place: z.string(),
 	items: toldSchema,
+	/** Changes a run was about to tell. Stored before the telling, so a run that died after it is caught up on. */
+	pending: z.array(z.object({
+		id: z.string(),
+		key: z.string(),
+		state: z.string(),
+		rank: z.number().optional(),
+	})).optional(),
 })
+export type Pending = NonNullable<z.infer<typeof watchStateSchema>['pending']>
 
 /** A change worth telling. `sentence` is the part that may go to Knowledge. */
 export interface Change extends Finding {
@@ -141,6 +152,7 @@ export function hazardState(events: Hazard[]): Observed {
 				sentence: (before: string | undefined) => before === undefined
 					? `${text.charAt(0).toUpperCase()}${text.slice(1)}`
 					: `Raised from ${before} to ${text}`,
+				...event.also && { also: event.also },
 				sourceWords: `The source calls it "${event.name.slice(0, 120)}" (${event.place.slice(0, 120)}).`,
 				url: event.url.length <= 500 && /^https?:\/\/\S+$/.test(event.url)
 					? event.url
@@ -155,6 +167,45 @@ function worthTelling(before: Told[string] | undefined, now: Seen): boolean {
 	if (now.rank !== undefined)
 		return now.rank > (before?.rank ?? 0)
 	return now.state !== (before?.state ?? '')
+}
+
+/**
+ * What a run sees, under the ids the trip was told about. An earthquake has an
+ * id at each source, and which one a run gets depends on which source answered:
+ * it keeps the id it was first told under, so it is told once.
+ */
+export function underToldIds(previous: Told, current: Observed): Observed {
+	const named: Observed = {}
+	for (const [id, now] of Object.entries(current)) {
+		const names = [
+			id,
+			...now.also ?? [],
+		]
+		const known = id in previous
+			? id
+			: Object.keys(previous).find(told => names.includes(told) || previous[told]!.also?.some(other => names.includes(other)))
+		named[known ?? id] = known === undefined || known === id
+			? now
+			: { ...now, also: names }
+	}
+	return named
+}
+
+/**
+ * The told state with the changes a dead run got through added: the ledger
+ * knows how each ended, whatever the source says today.
+ */
+export function caughtUp(previous: Told, pending: Pending, settled: string[]): Told {
+	const next = { ...previous }
+	for (const change of pending.filter(change => settled.includes(change.key))) {
+		next[change.id] = {
+			...previous[change.id],
+			state: change.state,
+			...change.rank !== undefined && { rank: change.rank },
+			told: (previous[change.id]?.told ?? 0) + 1,
+		}
+	}
+	return next
 }
 
 /**
@@ -187,10 +238,10 @@ export function changes(previous: Told, current: Observed, about: { tripId: stri
  * `keep` says which days or events that were not seen this time stay: a
  * lookup that failed is not an all-clear.
  */
-export function advance(previous: Told, current: Observed, changed: Change[], settled: string[], keep: (id: string) => boolean): Told {
+export function advance(previous: Told, current: Observed, changed: Change[], settled: string[], keep: (id: string, also?: string[]) => boolean): Told {
 	const next: Told = {}
 	for (const [id, before] of Object.entries(previous)) {
-		if (!(id in current) && keep(id))
+		if (!(id in current) && keep(id, before.also))
 			next[id] = before
 	}
 	for (const [id, now] of Object.entries(current)) {
@@ -205,12 +256,25 @@ export function advance(previous: Told, current: Observed, changed: Change[], se
 			state: now.state,
 			...now.rank !== undefined && { rank: now.rank },
 			told: (before?.told ?? 0) + (change ? 1 : 0),
+			...also(before?.also, now.also),
 		}
 	}
 	return next
 }
 
-/** Which hazards stay in the state though this run did not see them: those of a source that could not be asked. */
-export function fromMissingSource(missing: HazardSource[]): (id: string) => boolean {
-	return id => missing.some(source => id.startsWith(`${source}:`))
+function also(before: string[] | undefined, now: string[] | undefined): { also?: string[] } {
+	const all = [
+		...new Set([
+			...before ?? [],
+			...now ?? [],
+		]),
+	]
+	return all.length > 0
+		? { also: all }
+		: {}
+}
+
+/** Which hazards stay in the state though this run did not see them: those a source that could not be asked knows. */
+export function fromMissingSource(missing: HazardSource[]): (id: string, also?: string[]) => boolean {
+	return (id, others = []) => [id, ...others].some(name => missing.some(source => name.startsWith(`${source}:`)))
 }

@@ -89,13 +89,19 @@ function hoursState(stop: Plan['days'][number]['stops'][number], date: string, p
 	if (stop.fixed)
 		return 'booked'
 	const hours = stop.openingHours?.trim()
-	if (hours && stop.hoursSource !== 'none') {
-		return `open ${hours} (${stop.hoursSource === 'official'
+	const said = hours && stop.hoursSource !== 'none'
+		? `${hours} (${stop.hoursSource === 'official'
 			? 'its own page'
 			: 'map'})`
+		: undefined
+	// Hours the check could not read are not hours it found the stop open in.
+	if (provisional.some(open => open.date === date && open.name === stop.name && open.start === stop.start)) {
+		return said
+			? `hours not confirmed, given as ${said}`
+			: 'hours not confirmed'
 	}
-	return provisional.some(open => open.date === date && open.name === stop.name && open.start === stop.start)
-		? 'hours not confirmed'
+	return said
+		? `open ${said}`
 		: ''
 }
 

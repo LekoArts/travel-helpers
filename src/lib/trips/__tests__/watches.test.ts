@@ -165,6 +165,8 @@ describe('watches', () => {
 		expect(await startWatch(schedules, 't1', 'hazards', 'daily', '2027-03-19', NOW)).toMatchObject({ started: false })
 		expect(await startWatch(schedules, 't1', 'hazards', 'daily', '2027-03-19', NOW, { lat: 1, lon: 2, from: '2027-03-20' })).toMatchObject({ started: false })
 		expect(await startWatch(schedules, 't1', 'hazards', 'daily', '2027-03-19', NOW, { lat: 1, lon: 2, from: 'soon' })).toMatchObject({ started: false })
+		// 2027 is no leap year.
+		expect(await startWatch(schedules, 't1', 'hazards', 'daily', '2027-03-19', NOW, { lat: 1, lon: 2, from: '2027-02-29' })).toMatchObject({ started: false })
 		expect(stored).toEqual([])
 	})
 

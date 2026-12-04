@@ -71,6 +71,7 @@ function setup(over: Partial<ScoutTripDeps> = {}) {
 			missing: [],
 			retrievedAt: new Date(clock.now).toISOString(),
 		})),
+		zone: vi.fn(async () => 'Europe/Lisbon'),
 		tell: async (_mastra, _tripId, _agentId, findings, receipts) => {
 			offered.push(findings)
 			const handed = world.tell(findings)
@@ -244,8 +245,183 @@ describe('a watch by rule', () => {
 		expect(died.error).toBe('the server went down')
 		deps.states.put = put
 
-		expect(await run()).toMatchObject({ found: 1, told: 0 })
+		// The next run reads from the ledger that the change got through, and has nothing left to find.
 		expect(await run()).toEqual({ agent: 'weather', found: 0, told: 0 })
+		expect(await run()).toEqual({ agent: 'weather', found: 0, told: 0 })
+		expect(offered).toHaveLength(1)
+	})
+
+	it('takes back a warning the trip got from a run that died, though the forecast changed since', async () => {
+		const { run, world, deps, offered } = setup()
+		world.days = [
+			forecastDay('2027-03-13', [rain]),
+		]
+		const put = deps.states.put
+		deps.states.put = async () => {
+			throw new Error('the server went down')
+		}
+		await run()
+		deps.states.put = put
+		world.days = [
+			forecastDay('2027-03-13'),
+		]
+
+		expect(await run()).toMatchObject({ found: 1, told: 1 })
+		expect(offered).toHaveLength(2)
+		expect(offered[1][0].title).toContain('no longer')
+		expect(await run()).toEqual({ agent: 'weather', found: 0, told: 0 })
+	})
+
+	it('does not count a change as told when the run died before it reached Discord', async () => {
+		const { run, world, offered } = setup()
+		world.days = [
+			forecastDay('2027-03-13', [rain]),
+		]
+		world.tell = () => {
+			throw new Error('the server went down')
+		}
+		await run()
+		world.days = [
+			forecastDay('2027-03-13'),
+		]
+		world.tell = findings => ({
+			told: findings.map(f => f.key),
+		})
+
+		expect(await run()).toEqual({ agent: 'weather', found: 0, told: 0 })
+		expect(offered).toHaveLength(1)
+	})
+
+	it('goes by the day at the destination, not by the day in UTC', async () => {
+		// 07:00 in Berlin on 14 March is 22:00 on 13 March in Los Angeles.
+		const { run, world, clock, deps, offered } = setup({
+			zone: vi.fn(async () => 'America/Los_Angeles'),
+		})
+		clock.now = Date.parse('2027-03-14T06:00:00Z')
+		world.days = [
+			forecastDay('2027-03-13', [rain]),
+		]
+
+		expect(await run({ from: '2027-03-12', until: '2027-03-13' })).toMatchObject({ found: 1, told: 1 })
+		expect(vi.mocked(deps.forecast).mock.calls[0].slice(1, 3)).toEqual(['2027-03-13', '2027-03-13'])
+		expect(offered[0][0].title).toContain('13 March')
+	})
+
+	it('tells of an earthquake once, whichever source answers', async () => {
+		const { run, deps, offered } = setup()
+		const quake = {
+			kind: 'earthquake' as const,
+			magnitude: 6.4,
+			name: 'M 6.4',
+			place: 'Portugal',
+			date: '2027-03-09T06:00:00Z',
+			distanceKm: 120,
+			url: 'https://earthquake.usgs.gov/earthquakes/eventpage/us1',
+		}
+		const answers = [
+			// Both know it, then USGS is down, then GDACS is down, then both again.
+			{
+				events: [
+					{
+						...quake,
+						id: 'usgs:us1',
+						source: 'USGS',
+						level: 'orange' as const,
+						also: ['gdacs:EQ:7'],
+					},
+				],
+				missing: [],
+			},
+			{
+				events: [
+					{
+						...quake,
+						id: 'gdacs:EQ:7',
+						source: 'GDACS',
+						level: 'orange' as const,
+					},
+				],
+				missing: ['usgs' as const],
+			},
+			{
+				events: [
+					{ ...quake, id: 'usgs:us1', source: 'USGS' },
+				],
+				missing: ['gdacs' as const],
+			},
+			{
+				events: [
+					{
+						...quake,
+						id: 'usgs:us1',
+						source: 'USGS',
+						level: 'orange' as const,
+						also: ['gdacs:EQ:7'],
+					},
+				],
+				missing: [],
+			},
+		]
+		for (const answer of answers) {
+			vi.mocked(deps.hazards).mockResolvedValueOnce({ ...answer, retrievedAt: '' })
+			await run({ agent: 'hazards' })
+		}
+
+		expect(offered).toHaveLength(1)
+	})
+
+	it('tells of an earthquake once when the source that was down first comes back', async () => {
+		const { run, deps, offered } = setup()
+		const quake = {
+			kind: 'earthquake' as const,
+			magnitude: 5.2,
+			level: 'orange' as const,
+			name: 'M 5.2',
+			place: 'Portugal',
+			date: '2027-03-09T06:00:00Z',
+			distanceKm: 120,
+			url: 'https://www.gdacs.org/report.aspx?eventid=7',
+		}
+		const answers = [
+			{
+				events: [
+					{ ...quake, id: 'gdacs:EQ:7', source: 'GDACS' },
+				],
+				missing: ['usgs' as const],
+			},
+			{
+				events: [
+					{
+						...quake,
+						id: 'usgs:us1',
+						source: 'USGS',
+						also: ['gdacs:EQ:7'],
+					},
+				],
+				missing: [],
+			},
+			// Too weak to count without GDACS's level: not seen, and not forgotten.
+			{
+				events: [],
+				missing: ['gdacs' as const],
+			},
+			{
+				events: [
+					{
+						...quake,
+						id: 'usgs:us1',
+						source: 'USGS',
+						also: ['gdacs:EQ:7'],
+					},
+				],
+				missing: [],
+			},
+		]
+		for (const answer of answers) {
+			vi.mocked(deps.hazards).mockResolvedValueOnce({ ...answer, retrievedAt: '' })
+			await run({ agent: 'hazards' })
+		}
+
 		expect(offered).toHaveLength(1)
 	})
 

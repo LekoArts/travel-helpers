@@ -77,13 +77,19 @@ async function rows(schedules: WatchSchedules, tripId: string, scout?: string): 
 
 /** The end of the trip's last day, or nothing when the day is not a date still ahead. */
 function endOf(until: string, now: number): number | undefined {
-	if (!/^\d{4}-\d{2}-\d{2}$/.test(until))
-		return undefined
 	const end = Date.parse(`${until}T23:59:59Z`)
-	// `Date.parse` turns 29 February of a common year into 1 March.
-	return Number.isNaN(end) || end <= now || new Date(end).toISOString().slice(0, 10) !== until
+	return !isDay(until) || end <= now
 		? undefined
 		: end
+}
+
+/** A day of the calendar, written as YYYY-MM-DD. */
+function isDay(text: string): boolean {
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(text))
+		return false
+	const at = Date.parse(`${text}T00:00:00Z`)
+	// `Date.parse` turns 29 February of a common year into 1 March.
+	return !Number.isNaN(at) && new Date(at).toISOString().slice(0, 10) === text
 }
 
 /** The watches a trip has now. A watch that ran out is not one. */
@@ -115,7 +121,7 @@ export async function startWatch(schedules: WatchSchedules, tripId: string, scou
 	if (isRuleKind(scout)) {
 		if (!place)
 			return { started: false, reason: 'This watch needs the destination and the trip\'s first day.' }
-		if (!/^\d{4}-\d{2}-\d{2}$/.test(place.from) || Number.isNaN(Date.parse(place.from)) || place.from > until)
+		if (!isDay(place.from) || place.from > until)
 			return { started: false, reason: 'The trip\'s first day must be a date written as YYYY-MM-DD, not after its last day.' }
 	}
 	const inputData: WatchInput = {
