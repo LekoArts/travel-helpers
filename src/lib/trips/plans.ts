@@ -85,9 +85,22 @@ export function createDatabasePlanStore(client: Client, now: () => number = Date
 	}
 }
 
-function hoursState(stop: Plan['days'][number]['stops'][number], date: string, provisional: Provisional[]): string {
+type PlanStop = Plan['days'][number]['stops'][number]
+
+/** The check found this stop closed for its visit. */
+function foundClosed(issues: Issue[], date: string, stop: PlanStop): boolean {
+	return issues.some(issue => issue.kind === 'closed' && issue.date === date && issue.name === stop.name && issue.start === stop.start)
+}
+
+function hoursState(stop: PlanStop, date: string, provisional: Provisional[], issues: Issue[]): string {
 	if (stop.fixed)
 		return 'booked'
+	// A stop the check found closed is never written as open, whoever's hours they were.
+	if (foundClosed(issues, date, stop)) {
+		return stop.hoursSource === 'google'
+			? 'closed at this time by Google Maps'
+			: 'closed at this time'
+	}
 	const unsettled = provisional.some(open => open.date === date && open.name === stop.name && open.start === stop.start)
 	// Google's hours judged the stop and were not kept, so the line can name Google and nothing more.
 	if (stop.hoursSource === 'google') {
@@ -117,9 +130,9 @@ function hoursState(stop: Plan['days'][number]['stops'][number], date: string, p
  * are not kept and are not the venue's own word, so the travelers hear which
  * stops rest on them.
  */
-export function googleAlone(plan: Plan, provisional: Provisional[]): string[] {
+export function googleAlone(plan: Plan, provisional: Provisional[], issues: Issue[]): string[] {
 	return plan.days.flatMap(day => day.stops
-		.filter(stop => stop.hoursSource === 'google' && !stop.fixed
+		.filter(stop => stop.hoursSource === 'google' && !stop.fixed && !foundClosed(issues, day.date, stop)
 			&& !provisional.some(open => open.date === day.date && open.name === stop.name && open.start === stop.start))
 		.map(stop => `${stop.name} (${day.date}, ${stop.start} to ${stop.end})`))
 }
@@ -147,7 +160,7 @@ export function planPage({ plan, issues, provisional, madeAt }: KeptPlan): strin
 				stop.arriveBy
 					? `by ${stop.arriveBy}`
 					: '',
-				hoursState(stop, day.date, provisional),
+				hoursState(stop, day.date, provisional, issues),
 				stop.note.trim(),
 			].filter(Boolean)
 			return `- ${parts.join(' · ')}`
@@ -159,7 +172,7 @@ export function planPage({ plan, issues, provisional, madeAt }: KeptPlan): strin
 		...section('Cannot work as written', said('error')),
 		...section('To know', said('warning')),
 		...section('Hours not confirmed', provisional.map(stop => `${stop.name} (${stop.date}, ${stop.start} to ${stop.end})`)),
-		...section('Open by Google Maps alone', googleAlone(plan, provisional)),
+		...section('Open by Google Maps alone', googleAlone(plan, provisional, issues)),
 		...section('Assumed', plan.assumptions),
 		...section('Unknown', plan.unknowns),
 		'',

@@ -70,7 +70,7 @@ function fleetWith(start: () => Promise<unknown>) {
 function plan(mastra: unknown, abortSignal?: AbortSignal, traveler: Traveler = inPost) {
 	const requestContext = new RequestContext()
 	setTraveler(requestContext, traveler)
-	return planTripTool.execute!(input, { mastra, requestContext, abortSignal } as never) as Promise<{ status: string, errorMessage?: string, result?: { planId: string | null, plan: string, hoursNotConfirmed: string[], openByGoogleOnly: string[] } }>
+	return planTripTool.execute!(input, { mastra, requestContext, abortSignal } as never) as Promise<{ status: string, errorMessage?: string, result?: { planId: string | null, plan: string, hoursNotConfirmed: string[], openByGoogleOnly: string[], cannotWork: string[] } }>
 }
 
 /** The working notes of every agent a run asks: research, the planner and the costs. */
@@ -386,10 +386,23 @@ describe('plan_trip', () => {
 								rossio,
 								stop('Museu do Carmo', '11:30', '12:30'),
 								stop('Torre', '14:00', '15:00'),
+								// Google found the palace closed, and the one repair left it where it was.
+								stop('Palácio', '16:00', '17:00'),
 							],
 						},
 					],
 				},
+				issues: [
+					...checked.issues,
+					{
+						severity: 'error',
+						kind: 'closed',
+						date: '2027-03-13',
+						name: 'Palácio',
+						start: '16:00',
+						message: '"Palácio" is closed for some or all of 16:00 to 17:00 on Saturday 2027-03-13, by Google Maps. place_details gives its hours.',
+					},
+				],
 				provisional: [
 					...checked.provisional,
 					{
@@ -408,7 +421,8 @@ describe('plan_trip', () => {
 		expect(result!.openByGoogleOnly).toEqual([
 			expect.stringContaining('Museu do Carmo'),
 		])
-		expect(result!.openByGoogleOnly.join()).not.toMatch(/Rossio|Torre/)
+		expect(result!.openByGoogleOnly.join()).not.toMatch(/Rossio|Torre|Palácio/)
+		expect(result!.cannotWork.join()).toContain('Palácio')
 		expect(result!.hoursNotConfirmed).toEqual([
 			expect.stringContaining('Rossio'),
 			expect.stringContaining('Torre'),

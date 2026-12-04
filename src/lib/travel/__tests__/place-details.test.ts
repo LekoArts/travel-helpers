@@ -142,7 +142,7 @@ describe('placeDetails', () => {
 		expect(detailsUrl).toBe('https://places.googleapis.com/v1/places/ChIJramiro')
 		expect(detailsInit.method).toBeUndefined()
 		expect(new Headers(detailsInit.headers).get('X-Goog-Api-Key')).toBe('test-key')
-		expect(mask(detailsInit)).toBe('id,displayName,rating,userRatingCount,regularOpeningHours,websiteUri,googleMapsUri')
+		expect(mask(detailsInit)).toBe('id,displayName,rating,userRatingCount,regularOpeningHours,websiteUri,googleMapsUri,location')
 		expect(JSON.parse(String(init.body))).toEqual({
 			textQuery: 'Cervejaria Ramiro, Lisbon',
 			pageSize: 1,
@@ -200,7 +200,7 @@ describe('placeDetails', () => {
 
 		expect(count(fetched, 'details')).toBe(0)
 		expect(count(fetched, 'search')).toBe(1)
-		expect(mask(fetched.mock.calls.find(call => kind(call) === 'search')![1])).toBe('places.id,places.displayName,places.rating,places.userRatingCount,places.regularOpeningHours,places.websiteUri,places.googleMapsUri')
+		expect(mask(fetched.mock.calls.find(call => kind(call) === 'search')![1])).toBe('places.id,places.displayName,places.rating,places.userRatingCount,places.regularOpeningHours,places.websiteUri,places.googleMapsUri,places.location')
 	})
 
 	it('searches again when Google no longer knows the id it gave', async () => {
@@ -452,6 +452,7 @@ describe('googleHours', () => {
 			{
 				id: 'ChIJmuseum',
 				displayName: { text: 'Museu' },
+				location: { latitude: 38.7, longitude: -9.1 },
 				regularOpeningHours: {
 					periods: [
 						{
@@ -486,6 +487,24 @@ describe('googleHours', () => {
 		expect(count(fetched, 'details')).toBe(2)
 		expect(count(fetched, 'id')).toBe(1)
 		expect(await stored()).toBe(0)
+	})
+
+	it('takes hours only from a place Google puts within reach of the stop', async () => {
+		google(museum)
+		// About 250 m north of Google's place, then about 400 m.
+		expect(await googleHours({ name: 'Museu Near', lat: 38.70225, lon: -9.1 }, 1)).toBe('Tu 10:00-18:00')
+		expect(await googleHours({ name: 'Museu Far', lat: 38.7036, lon: -9.1 }, 1)).toBeUndefined()
+	})
+
+	it('takes no hours from a place Google gives no position for', async () => {
+		const [place] = museum.places
+		google({
+			places: [
+				{ id: place!.id, displayName: place!.displayName, regularOpeningHours: place!.regularOpeningHours },
+			],
+		})
+
+		expect(await googleHours({ name: 'Museu Unplaced', lat: 38.7, lon: -9.1 }, 1)).toBeUndefined()
 	})
 
 	it('remembers that Google had no hours, too', async () => {

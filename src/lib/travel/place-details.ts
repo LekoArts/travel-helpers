@@ -2,6 +2,7 @@ import type { Point } from './places'
 import process from 'node:process'
 import { z } from 'zod'
 import { DAY_MS, httpFailure, LookupError, lookups } from '../cache'
+import { distanceKm } from './airports'
 
 /**
  * The most requests a month to each of the two billed kinds of request.
@@ -22,6 +23,7 @@ const FIELDS = [
 	'regularOpeningHours',
 	'websiteUri',
 	'googleMapsUri',
+	'location',
 ]
 
 /** A moment of Google's week: day 0 is Sunday. */
@@ -99,6 +101,10 @@ const placeSchema = z.object({
 	}).optional(),
 	websiteUri: z.string().optional(),
 	googleMapsUri: z.string().optional(),
+	location: z.object({
+		latitude: z.number().min(-90).max(90),
+		longitude: z.number().min(-180).max(180),
+	}).optional(),
 })
 type GooglePlace = z.infer<typeof placeSchema>
 /** A Text Search (New) answer. Nothing found is an empty object. */
@@ -167,7 +173,12 @@ const SEARCH = 'https://places.googleapis.com/v1/places:searchText'
  * Google forbids keeping what it says about a place, so details are never
  * stored: every call is a request, counted against the day and the month.
  */
-export async function placeDetails({ name, near }: { name: string, near?: Point }): Promise<PlaceDetails | undefined> {
+export async function placeDetails(asked: { name: string, near?: Point }): Promise<PlaceDetails | undefined> {
+	const found = await lookUp(asked)
+	return found && told(found)
+}
+
+async function lookUp({ name, near }: { name: string, near?: Point }): Promise<GooglePlace | undefined> {
 	if (!process.env.GOOGLE_MAPS_API_KEY)
 		throw new LookupError('not-configured', 'google-places', 'GOOGLE_MAPS_API_KEY is not set')
 	const question = {
@@ -213,8 +224,10 @@ export async function placeDetails({ name, near }: { name: string, near?: Point 
 		})
 		found = answer.places?.[0]
 	}
-	if (!found)
-		return undefined
+	return found
+}
+
+function told(found: GooglePlace): PlaceDetails {
 	const hours = found.regularOpeningHours?.weekdayDescriptions
 	const openingHours = asOpeningHours(found.regularOpeningHours?.periods)
 	return {
@@ -233,6 +246,8 @@ export async function placeDetails({ name, near }: { name: string, near?: Point 
 
 /** How long a plan's check remembers what Google said: a little longer than a plan may run. */
 const REMEMBER_MS = 15 * 60 * 1000
+/** How far Google's place may lie from a stop and still be taken for it. A stop may stand at a gate or a square's edge. */
+export const SAME_PLACE_M = 300
 const remembered = new Map<string, { at: number, hours: string | undefined }>()
 
 /**
@@ -240,6 +255,10 @@ const remembered = new Map<string, { at: number, hours: string | undefined }>()
  * day plan. A plan is checked twice, before and after its repair, and asks
  * for the same stops both times: the answer is remembered in this process for
  * as long as a plan may run, and written nowhere.
+ *
+ * The search is only biased towards the stop, so its first answer may be a
+ * namesake or another branch across town. Hours count for the stop only when
+ * Google puts the place within reach of it; otherwise there are none.
  */
 export async function googleHours({ name, lat, lon }: Point & { name: string }, now: number = Date.now()): Promise<string | undefined> {
 	const key = `${name.trim().toLowerCase()}@${lat.toFixed(4)},${lon.toFixed(4)}`
@@ -250,10 +269,14 @@ export async function googleHours({ name, lat, lon }: Point & { name: string }, 
 	const known = remembered.get(key)
 	if (known)
 		return known.hours
-	const hours = (await placeDetails({
+	const found = await lookUp({
 		name,
 		near: { lat, lon },
-	}))?.openingHours
+	})
+	const at = found?.location
+	const hours = found && at && distanceKm({ lat, lon }, { lat: at.latitude, lon: at.longitude }) * 1000 <= SAME_PLACE_M
+		? told(found).openingHours
+		: undefined
 	remembered.set(key, { at: now, hours })
 	return hours
 }

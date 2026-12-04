@@ -191,6 +191,7 @@ describe('stopHours', () => {
 			{
 				id: 'ChIJcafe',
 				displayName: { text: 'Cafe Azul' },
+				location: { latitude: 0, longitude: 0 },
 				regularOpeningHours: {
 					periods: [
 						{
@@ -242,11 +243,25 @@ describe('stopHours', () => {
 	it('asks Google first when it is set up, marks the answer as not to be kept, and leaves the map alone', async () => {
 		vi.stubEnv('GOOGLE_MAPS_API_KEY', 'test-key')
 		const fetched = web()
+		const stop = somewhere()
+		google.places[0]!.location = { latitude: stop.lat, longitude: stop.lon }
 
-		expect(await stopHours(somewhere(), 'missing')).toEqual({ text: 'Mo 08:00-20:00', by: 'Google Maps' })
+		expect(await stopHours(stop, 'missing')).toEqual({ text: 'Mo 08:00-20:00', by: 'Google Maps' })
 		expect(asked(fetched, 'googleapis.com/v1/places:searchText')).toBe(1)
 		expect(asked(fetched, 'googleapis.com/v1/places/ChIJcafe')).toBe(1)
 		expect(asked(fetched, 'overpass')).toBe(0)
+	})
+
+	it('does not take the hours of a namesake across town for the stop\'s, and asks the map', async () => {
+		vi.stubEnv('GOOGLE_MAPS_API_KEY', 'test-key')
+		const fetched = web()
+		const stop = somewhere()
+		// Google's first answer is a place of that name four kilometres south.
+		google.places[0]!.location = { latitude: stop.lat - 0.036, longitude: stop.lon }
+
+		expect(await stopHours(stop, 'missing')).toBe('Mo-Fr 09:00-19:00')
+		expect(asked(fetched, 'googleapis.com/v1/places/ChIJcafe')).toBe(1)
+		expect(asked(fetched, 'overpass')).toBe(1)
 	})
 
 	it('falls back to the map when Google cannot be asked', async () => {

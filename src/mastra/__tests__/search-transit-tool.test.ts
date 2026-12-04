@@ -104,7 +104,7 @@ describe('search_transit', () => {
 			expect(answer.status).toBe('success')
 			expect(answer.result!.connections).toHaveLength(3)
 			expect(answer.result).toMatchObject({
-				from: { name: 'Humberto Delgado Airport', at: `the station "Aeroporto", 1.1 km from ${from.lat}, ${from.lon}` },
+				from: { name: 'Humberto Delgado Airport', at: `the station "Aeroporto", 1.1 km from ${from.lat}, ${from.lon}; the times are to and from the station, the way between it and the place comes on top` },
 				to: { name: 'Rossio', at: `${to.lat}, ${to.lon}` },
 			})
 			expect(asked.filter(ask => ask.startsWith('plan'))).toEqual([

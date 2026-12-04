@@ -316,6 +316,8 @@ describe('opening hours in the check', () => {
 				severity: 'error',
 				kind: 'closed',
 				date: '2027-03-15',
+				name: 'Museu do Azulejo',
+				start: '10:30',
 				message: '"Museu do Azulejo" is closed for some or all of 10:30 to 12:00 on Monday 2027-03-15. Its opening hours (from the map): Tu-Su 10:00-18:00.',
 			},
 		])

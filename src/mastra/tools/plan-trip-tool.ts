@@ -125,7 +125,7 @@ export const planTripTool = createTool({
 					// Opening hours missing or not settled for the planned time. Not wrong, but not confirmed either.
 					hoursNotConfirmed: provisional.map(stop => `${stop.name} (${stop.date}, ${stop.start} to ${stop.end})`),
 					// Open by Google Maps' hours alone, which are not kept and are not the venue's own word. place_details shows them.
-					openByGoogleOnly: googleAlone(plan, provisional),
+					openByGoogleOnly: googleAlone(plan, provisional, issues),
 					assumptions: plan.assumptions,
 					unknowns: plan.unknowns,
 					repaired,

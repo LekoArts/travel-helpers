@@ -34,7 +34,7 @@ async function atStation(end: End): Promise<End | undefined> {
 				lat: station.lat,
 				lon: station.lon,
 				timezone: end.timezone,
-				address: `the station "${station.name}", ${station.km} km from ${put(end)}`,
+				address: `the station "${station.name}", ${station.km} km from ${put(end)}; the times are to and from the station, the way between it and the place comes on top`,
 			}
 		: undefined
 }

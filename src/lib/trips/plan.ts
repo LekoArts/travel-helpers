@@ -151,6 +151,9 @@ export const issueSchema = z.object({
 	/** Set on what the opening hours, the ways between stops and the walking limit found, so a caller can tell them from the rest. */
 	kind: z.enum(['closed', 'travel-time', 'walk-limit']).optional(),
 	date: z.string().optional(),
+	/** On `closed`: the stop it is about, by its name and start, so nothing later calls that stop open. */
+	name: z.string().optional(),
+	start: z.string().optional(),
 	message: z.string(),
 })
 export type Issue = z.infer<typeof issueSchema>
@@ -504,6 +507,8 @@ export function checkPlan(plan: Plan, limits: PlanLimits, legs: Leg[], mapSays?:
 						severity: 'error',
 						kind: 'closed',
 						date: day.date,
+						name: stop.name,
+						start: stop.start,
 						// Without the hours themselves: this message is kept with the plan, and these hours may not be.
 						message: `"${stop.name}" is closed for some or all of ${stop.start} to ${stop.end} on ${weekday(day.date)} ${day.date}, by ${unkept.by}. place_details gives its hours.`,
 					})
@@ -536,6 +541,8 @@ export function checkPlan(plan: Plan, limits: PlanLimits, legs: Leg[], mapSays?:
 					severity: 'error',
 					kind: 'closed',
 					date: day.date,
+					name: stop.name,
+					start: stop.start,
 					message: `"${stop.name}" is closed for some or all of ${stop.start} to ${stop.end} on ${weekday(day.date)} ${day.date}. Its opening hours (${stop.hoursSource === 'official'
 						? 'from its own page'
 						: 'from the map'}): ${text!.trim()}.${differs}`,
