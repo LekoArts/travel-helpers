@@ -6,22 +6,22 @@ How it works is in [`docs/architecture/agent-fleet.html`](docs/architecture/agen
 
 ## What it does
 
-- **Concierge**: the agent you talk to. Answers quick questions with its tools: country basics, exchange rates, German Foreign Office advice, public holidays, typical weather, web search.
-- **Specialists**: flights, destination research, transport, accommodation, food and budget. The concierge asks only the ones a question needs and passes on the answer a few minutes later.
-- **Day plans**: an itinerary agent writes the plan, and code measures the ways between stops and checks times, walking and bookings before you see it.
-- **Event scout** and **deal watch**: watch a trip when a traveler asks for it, and what is new is posted into the trip's forum post.
-- **Lookups**: places and travel times from the map, the forecast, travel guides, country facts and exchange rates come from free services, not from the model.
+- **Concierge**: the agent you talk to. Answers quick questions with its tools: country basics, exchange rates, German Foreign Office advice, public holidays, typical weather, sunrise and sunset, web search.
+- **Specialists**: flights, destination research, transport, accommodation, food, budget, entry requirements and safety, and light and the outdoors. The concierge asks only the ones a question needs and passes on the answer a few minutes later.
+- **Day plans**: places are researched, merged and ranked, an itinerary agent writes the plan, and code measures the ways between stops (public transport from real timetables) and checks times, walking, opening hours and bookings before you see it. A stop whose hours nobody could confirm is marked as such. A plan you agree to is saved to the trip as it was checked.
+- **Watches**: an event scout and a deal watch search the web for a trip when a traveler asks for it; a weather and a hazard watch are rules in code that ask no model when nothing changed. What is new is posted into the trip's forum post.
+- **Lookups**: places and how well known they are, travel times, public transport timetables, opening hours, the forecast, air and sea, natural hazards, travel guides, country facts and exchange rates come from free services, not from the model. When the map or the routing service is out of quota or down, a second keyless source answers.
 - **Airports**: the list of airports with scheduled flights is kept in this repository (`src/lib/travel/data/airports.json`), reduced from [OurAirports](https://ourairports.com/data/) (public domain), list of 2026-12-04. `node scripts/build-airports.mjs` refreshes it.
-- **Optional keys**: events from Ticketmaster and indicative fares from Travelpayouts answer only when their key is in `.env`; without one the agents search the web instead.
-- **Knowledge**: what the fleet remembers. Trip facts are visible only to runs for that trip, and each person has a private area.
+- **Optional keys**: ratings from Google Places (`GOOGLE_MAPS_API_KEY`), events from Ticketmaster (`TICKETMASTER_API_KEY`) and indicative fares from Travelpayouts (`TRAVELPAYOUTS_TOKEN`) answer only when their key is in `.env`; without one the agents search the web instead. `TRAVEL_CONTACT` is sent to the volunteer-run timetable service so it can reach you.
+- **Knowledge**: what the fleet remembers. Trip facts are visible only to runs for that trip, and each person has a private area. Specialists keep what stays true about a place on the place's page, with source and date.
 
 Each forum post in Discord is one trip. Only people listed in `TRAVEL_ROSTER` are answered.
 
-## Scouts
+## Watches
 
-Nothing is watched until a traveler asks the concierge in a trip's post. Each watch is one schedule for one trip and one scout. It runs at 07:00 Europe/Berlin, daily or on Mondays, and ends on the trip's last day.
+Nothing is watched until a traveler asks the concierge in a trip's post. Each watch is one schedule for one trip and one kind: `event-scout`, `deal-watch`, `weather` or `hazards`. It runs at 07:00 Europe/Berlin, daily or on Mondays, and ends on the trip's last day.
 
-- Each run of a watch is one web-searching agent run, plus a short concierge run when it found something. Ask the concierge to stop a watch, or pause it in Studio under Schedules.
+- Each run of a scout is one web-searching agent run. A weather or hazard watch is a few free lookups and no model. Either adds a short concierge run when it found something. Ask the concierge to stop a watch, or pause it in Studio under Schedules.
 - A finding is posted once. In two rare cases that fails: Discord takes a message but reports an error (the finding is posted again the next day), or the server stops while a message is on its way (the finding is not posted again).
 
 ## Run it
@@ -49,3 +49,7 @@ Discord runs through [Mastra Connect](https://mastra.ai/docs/mastra-platform/con
 ## Who can call it
 
 Studio and every API route require a member of the Mastra organization that owns the project, locally and when deployed. Sign in to Studio, or send `Authorization: Bearer <token>` with a token from `mastra auth tokens create <name>`. Only `/health` is open. Discord's webhook route is not behind this sign-in because Discord signs its own requests.
+
+## Testing in production
+
+The checks to run by hand after a deploy are in [`docs/testing/e2e-test-plan.md`](docs/testing/e2e-test-plan.md).
