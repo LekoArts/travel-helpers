@@ -75,10 +75,27 @@ export interface Leg {
 	from: string
 	to: string
 	mode: Stop['arriveBy']
-	/** Measured minutes, or null when it could not be measured. For transit this is the driving time, for comparison: not a timetable. */
+	/**
+	 * Minutes on the streets, or null when it could not be measured. For public
+	 * transport: from leaving the stop before until getting there by the
+	 * timetable, the wait included, or null without a timetable. Never a
+	 * driving time.
+	 */
 	minutes: number | null
 	km: number | null
+	/** Set when the minutes come from a published timetable. */
+	measured?: 'timetable'
+	/** The connection the minutes are from, in words. */
+	via?: string
+	/** Set on a way by public transport that was not looked up, because the plan has more of them than one check asks for. */
+	unasked?: true
 }
+
+/** How many ways by public transport one check looks up in the timetable. */
+export const MAX_TRANSIT_LOOKUPS = 8
+
+/** The connection for one way by public transport, leaving at a local time. Nothing when no timetable has one. */
+export type Connect = (way: { from: Point, to: Point, at: string }) => Promise<{ minutes: number, via: string } | undefined>
 
 export const issueSchema = z.object({
 	/** An `error` makes the plan impossible as written. A `warning` is for the travelers to know. */
@@ -146,13 +163,13 @@ export async function addHours(plan: Plan, findHours: (stop: Point & { name: str
  * `findHours`, stops without opening hours get the map's first; the plan
  * that comes back is the one that was checked.
  */
-export async function measureAndCheck(plan: Plan, limits: PlanLimits, measure: Parameters<typeof measurePlan>[1], signal?: AbortSignal, findHours?: Parameters<typeof addHours>[1]): Promise<Checked & { plan: Plan }> {
+export async function measureAndCheck(plan: Plan, limits: PlanLimits, measure: Parameters<typeof measurePlan>[1], signal?: AbortSignal, findHours?: Parameters<typeof addHours>[1], connect?: Connect): Promise<Checked & { plan: Plan }> {
 	const timed = findHours
 		? await addHours(plan, findHours, signal)
 		: plan
 	return {
 		plan: timed,
-		...checkPlan(timed, limits, await measurePlan(timed, measure, signal)),
+		...checkPlan(timed, limits, await measurePlan(timed, measure, signal, connect)),
 	}
 }
 
@@ -176,21 +193,18 @@ export function repairRequest(asked: string, plan: Plan, issues: Issue[]): strin
 const minutesOf = (clock: string): number => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3))
 const weekday = (day: string): string => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' })
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase()
-/** Transit has no timetable here. The driving time is measured for comparison only: a fast train beats it. */
-function measuredAs(mode: NonNullable<Stop['arriveBy']>): TravelMode {
-	return mode === 'transit'
-		? 'drive'
-		: mode
-}
-
 /**
  * Measure every way between two stops of a day that follow each other and
- * both have a position. One request per day and way of moving. A day whose
- * measurement fails keeps its legs, unmeasured. Once called off, no further
- * request is made and the measuring fails.
+ * both have a position. One request per day and way of moving on the
+ * streets. A way by public transport is looked up in the timetable with
+ * `connect`, leaving when the stop before ends, for the first
+ * `MAX_TRANSIT_LOOKUPS` of the plan; it is never measured as a drive. A way
+ * whose measurement or lookup fails stays, unmeasured. Once called off, no
+ * further request is made and the measuring fails.
  */
-export async function measurePlan(plan: Plan, measure: (points: Point[], mode: TravelMode) => Promise<TravelTimes>, signal?: AbortSignal): Promise<Leg[]> {
+export async function measurePlan(plan: Plan, measure: (points: Point[], mode: TravelMode) => Promise<TravelTimes>, signal?: AbortSignal, connect?: Connect): Promise<Leg[]> {
 	const legs: Leg[] = []
+	let asked = 0
 	for (const day of plan.days) {
 		const stops = day.stops.filter(located)
 		const index = new Map(stops.map((stop, i) => [stop, i]))
@@ -203,23 +217,57 @@ export async function measurePlan(plan: Plan, measure: (points: Point[], mode: T
 				: []
 		})
 		const matrices = new Map<TravelMode, TravelTimes | undefined>()
-		for (const mode of new Set(pairs.map(pair => measuredAs(pair.mode)))) {
+		for (const mode of new Set(pairs.flatMap(pair => pair.mode === 'transit'
+			? []
+			: [pair.mode]))) {
 			signal?.throwIfAborted()
 			matrices.set(mode, await measure(stops.map(({ lat, lon }) => ({ lat, lon })), mode).catch(() => undefined))
 			// The request under way is not cut short, but nothing is made of it.
 			signal?.throwIfAborted()
 		}
 		for (const { from, to, mode, stop } of pairs) {
-			const matrix = matrices.get(measuredAs(mode))
-			legs.push({
+			const way = {
 				date: day.date,
 				stop,
 				from: from.name,
 				to: to.name,
 				mode,
-				minutes: matrix?.minutes[index.get(from)!]?.[index.get(to)!] ?? null,
-				km: matrix?.km[index.get(from)!]?.[index.get(to)!] ?? null,
-			})
+			}
+			if (mode !== 'transit') {
+				const matrix = matrices.get(mode)
+				legs.push({
+					...way,
+					minutes: matrix?.minutes[index.get(from)!]?.[index.get(to)!] ?? null,
+					km: matrix?.km[index.get(from)!]?.[index.get(to)!] ?? null,
+				})
+				continue
+			}
+			if (!connect || asked >= MAX_TRANSIT_LOOKUPS) {
+				legs.push({
+					...way,
+					minutes: null,
+					km: null,
+					...(connect && { unasked: true as const }),
+				})
+				continue
+			}
+			signal?.throwIfAborted()
+			asked++
+			const found = await connect({
+				from: { lat: from.lat, lon: from.lon },
+				to: { lat: to.lat, lon: to.lon },
+				at: `${day.date}T${from.end}`,
+			}).catch(() => undefined)
+			signal?.throwIfAborted()
+			legs.push(found
+				? {
+						...way,
+						minutes: found.minutes,
+						km: null,
+						measured: 'timetable',
+						via: found.via,
+					}
+				: { ...way, minutes: null, km: null })
 		}
 	}
 	return legs
@@ -276,15 +324,25 @@ export function checkPlan(plan: Plan, limits: PlanLimits, legs: Leg[]): Checked 
 				return
 			}
 			const leg = legs.find(l => l.date === day.date && l.stop === i)
+			if (stop.arriveBy === 'transit') {
+				if (leg?.measured === 'timetable' && leg.minutes !== null) {
+					if (leg.minutes > gap)
+						error(`"${before.name}" to "${stop.name}" by public transport takes ${leg.minutes} minutes from ${before.end} by the timetable (${leg.via}), but the plan leaves ${gap}.`, day.date)
+				}
+				else {
+					warning(`"${before.name}" to "${stop.name}" by public transport is not checked against a timetable (${leg?.unasked
+						? `only the first ${MAX_TRANSIT_LOOKUPS} such ways of a plan are looked up`
+						: 'none was found for it'}), so its ${gap} minutes are unchecked.`, day.date)
+				}
+				return
+			}
 			if (!leg || leg.minutes === null) {
 				warning(`The way from "${before.name}" to "${stop.name}" could not be measured, so its ${gap} minutes are unchecked.`, day.date)
 				return
 			}
 			if (stop.arriveBy === 'walk' && leg.km !== null)
 				walkedKm += leg.km
-			if (stop.arriveBy === 'transit')
-				warning(`"${before.name}" to "${stop.name}" by public transport is not checked against a timetable: ${gap} minutes planned for ${leg.km} km, which takes ${leg.minutes} by car.`, day.date)
-			else if (leg.minutes > gap)
+			if (leg.minutes > gap)
 				error(`"${before.name}" to "${stop.name}" takes ${leg.minutes} minutes by ${stop.arriveBy} (${leg.km} km), but the plan leaves ${gap}.`, day.date)
 		})
 		if (limits.maxWalkKmPerDay !== undefined && walkedKm > limits.maxWalkKmPerDay)

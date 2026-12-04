@@ -5,6 +5,7 @@ import { createStep, createWorkflow } from '@mastra/core/workflows'
 import { z } from 'zod'
 import { hoursNear } from '../../lib/travel/hours'
 import { travelTimes } from '../../lib/travel/routes'
+import { connectionFor } from '../../lib/travel/transit'
 import { memoryOwner } from '../../lib/trips/access'
 import { issueSchema, limitsSchema, measureAndCheck, planRequest, planSchema, provisionalSchema, repairRequest } from '../../lib/trips/plan'
 import { currentTraveler } from '../traveler'
@@ -73,7 +74,7 @@ const check = createStep({
 	inputSchema: draftSchema,
 	outputSchema: checkedSchema,
 	execute: async ({ inputData: { plan }, getInitData, abortSignal }) =>
-		measureAndCheck(plan, getInitData<z.infer<typeof inputSchema>>().limits, travelTimes, abortSignal, hoursNear),
+		measureAndCheck(plan, getInitData<z.infer<typeof inputSchema>>().limits, travelTimes, abortSignal, hoursNear, connectionFor),
 })
 
 /** One way back to the planner, and no more: what is still wrong after it goes to the travelers as it is. */
@@ -100,7 +101,7 @@ const repair = createStep({
 				abortSignal,
 			}, repairRequest(planRequest(request, limits), plan, issues))
 			return {
-				...await measureAndCheck(mended, limits, travelTimes, abortSignal, hoursNear),
+				...await measureAndCheck(mended, limits, travelTimes, abortSignal, hoursNear, connectionFor),
 				repaired: true,
 			}
 		}

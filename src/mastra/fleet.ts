@@ -34,7 +34,7 @@ export const fleet = {
 	},
 	'transport': {
 		role: 'specialist',
-		description: 'Works out how to get there without flying and how to get around: trains, buses, ferries, cars, airport transfers, passes. Measures walking, cycling and driving times.',
+		description: 'Works out how to get there without flying and how to get around: trains, buses, ferries, cars, airport transfers, passes. Looks up public transport in published timetables and measures walking, cycling and driving times.',
 	},
 	'itinerary': {
 		role: 'specialist',

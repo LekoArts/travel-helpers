@@ -9,7 +9,7 @@ const modes = Object.keys(TRAVEL_MODES) as [TravelMode, ...TravelMode[]]
 
 export const travelTimesTool = createTool({
 	id: 'travel-times-tool',
-	description: 'Measured time and distance between every pair of up to 12 places, on foot, hiking, by bike or by car, over the real street network without traffic. There is no public transport here: for a train, metro or bus, a walking or driving time is not the answer, so look the connection up and say which one it is.',
+	description: 'Measured time and distance between every pair of up to 12 places, on foot, hiking, by bike or by car, over the real street network without traffic. There is no public transport here: for a train, metro or bus, a walking or driving time is not the answer, so ask search_transit when you hold it, or look the connection up, and say which one it is.',
 	inputSchema: z.object({
 		places: z.array(z.object({
 			name: z.string().describe('Name or address, with the city, for example "Senso-ji, Tokyo"'),

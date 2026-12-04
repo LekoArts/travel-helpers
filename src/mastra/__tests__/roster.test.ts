@@ -51,6 +51,16 @@ describe('the fleet', () => {
 		expect(await concierge.getInstructions()).toContain('one call to solar_times and no other agent')
 	})
 
+	it('gives the timetable to those who plan ways by public transport', async () => {
+		const holders = []
+		for (const agent of agents) {
+			if ('search_transit' in await agent.listTools())
+				holders.push(agent.id)
+		}
+
+		expect(holders.sort()).toEqual(['accommodation', 'itinerary', 'transport'])
+	})
+
 	it('keeps the planner behind plan_trip, where its plan is checked', async () => {
 		const check = (agent: string) => askAgentTool.inputSchema!['~standard'].validate({ agent, request: 'Plan Lisbon' })
 

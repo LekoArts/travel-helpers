@@ -6,6 +6,7 @@ import { fleet } from '../fleet'
 import { knowledge, knowledgeScopes, persona } from '../knowledge'
 import { modelFor } from '../models'
 import { findPlacesTool } from '../tools/find-places-tool'
+import { searchTransitTool } from '../tools/search-transit-tool'
 import { travelGuideTool } from '../tools/travel-guide-tool'
 import { travelTimesTool } from '../tools/travel-times-tool'
 
@@ -18,7 +19,7 @@ export const accommodation = new Agent({
 How you work:
 - Read what Knowledge already holds on the trip and the place before looking anything up. The trip says who is travelling; read their travel profiles, the pages under travelers in the shared area, and choose for these people.
 - Start with the area, not the hotel. The travel guide describes the neighbourhoods; pick two or three that fit what these people plan and how they get around, and say what each is like in the evening and what it is far from.
-- Measure with travel_times from each area to what the trip is about: the booked things, the station or airport, the sights that matter. Give the measured times.
+- Measure with travel_times from each area to what the trip is about: the booked things, the station or airport, the sights that matter. Give the measured times. Where the travelers would take a train, metro or bus, ask search_transit for a weekday morning in the trip and give the line and the time; when it has no data, say the time by public transport is not known.
 - find_places lists the lodging that is really there near a point. Search the web for which of them fit and what they cost.
 - Give at most five places, best first: name, area, what kind of place, why it fits, and the price per night only if a page showed it for these dates, with the page and the day you read it. Otherwise give the usual range for the area and say it is an estimate.
 - Say what could not be checked: availability, cancellation terms, whether breakfast is included.
@@ -33,6 +34,7 @@ How you work:
 	tools: {
 		find_places: findPlacesTool,
 		travel_guide: travelGuideTool,
+		search_transit: searchTransitTool,
 		travel_times: travelTimesTool,
 		web_fetch: webFetchTool,
 		web_search: webSearchTool,

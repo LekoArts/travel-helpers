@@ -1,0 +1,451 @@
+{
+	"from": {
+		"name": "START",
+		"lat": 38.7139,
+		"lon": -9.1394
+	},
+	"to": {
+		"name": "END",
+		"lat": 38.6916,
+		"lon": -9.216
+	},
+	"direct": [],
+	"itineraries": [
+		{
+			"duration": 2520,
+			"startTime": "2026-12-08T10:01:00Z",
+			"endTime": "2026-12-08T10:43:00Z",
+			"transfers": 1,
+			"legs": [
+				{
+					"mode": "WALK",
+					"duration": 60,
+					"startTime": "2026-12-08T10:01:00Z",
+					"endTime": "2026-12-08T10:02:00Z",
+					"distance": 47.0,
+					"from": {
+						"name": "START",
+						"lat": 38.7139,
+						"lon": -9.1394,
+						"tz": "Europe/Lisbon"
+					},
+					"to": {
+						"name": "Rossio",
+						"lat": 38.71384,
+						"lon": -9.138956999999998,
+						"tz": "Europe/Lisbon"
+					}
+				},
+				{
+					"mode": "SUBWAY",
+					"duration": 180,
+					"startTime": "2026-12-08T10:02:00Z",
+					"endTime": "2026-12-08T10:05:00Z",
+					"headsign": "Cais Do Sodré",
+					"agencyName": "Metropolitano de Lisboa, E.P.E.",
+					"routeShortName": "Vd",
+					"displayName": "Vd",
+					"from": {
+						"name": "Rossio",
+						"lat": 38.71384,
+						"lon": -9.138956999999998,
+						"tz": "Europe/Lisbon"
+					},
+					"to": {
+						"name": "Cais do Sodré",
+						"lat": 38.706154000000005,
+						"lon": -9.145029,
+						"tz": "Europe/Lisbon"
+					}
+				},
+				{
+					"mode": "WALK",
+					"duration": 120,
+					"startTime": "2026-12-08T10:05:00Z",
+					"endTime": "2026-12-08T10:07:00Z",
+					"distance": 97.0,
+					"from": {
+						"name": "Cais do Sodré",
+						"lat": 38.706154000000005,
+						"lon": -9.145029,
+						"tz": "Europe/Lisbon"
+					},
+					"to": {
+						"name": "Cais Sodré",
+						"lat": 38.70633300000001,
+						"lon": -9.1453905,
+						"tz": "Europe/Lisbon"
+					}
+				},
+				{
+					"mode": "BUS",
+					"duration": 1620,
+					"startTime": "2026-12-08T10:08:00Z",
+					"endTime": "2026-12-08T10:35:00Z",
+					"headsign": "Algés (Jardim)",
+					"agencyName": "Carris",
+					"routeShortName": "15E",
+					"displayName": "15E",
+					"from": {
+						"name": "Cais Sodré",
+						"lat": 38.70633300000001,
+						"lon": -9.1453905,
+						"tz": "Europe/Lisbon"
+					},
+					"to": {
+						"name": "Lg. Princesa",
+						"lat": 38.69505000000001,
+						"lon": -9.214566999999999,
+						"tz": "Europe/Lisbon"
+					}
+				},
+				{
+					"mode": "WALK",
+					"duration": 480,
+					"startTime": "2026-12-08T10:35:00Z",
+					"endTime": "2026-12-08T10:43:00Z",
+					"distance": 547.0,
+					"from": {
+						"name": "Lg. Princesa",
+						"lat": 38.69505000000001,
+						"lon": -9.214566999999999,
+						"tz": "Europe/Lisbon"
+					},
+					"to": {
+						"name": "END",
+						"lat": 38.6916,
+						"lon": -9.216,
+						"tz": "Europe/Lisbon"
+					}
+				}
+			]
+		},
+		{
+			"duration": 2400,
+			"startTime": "2026-12-08T10:01:00Z",
+			"endTime": "2026-12-08T10:41:00Z",
+			"transfers": 2,
+			"legs": [
+				{
+					"mode": "WALK",
+					"duration": 60,
+					"startTime": "2026-12-08T10:01:00Z",
+					"endTime": "2026-12-08T10:02:00Z",
+					"distance": 47.0,
+					"from": {
+						"name": "START",
+						"lat": 38.7139,
+						"lon": -9.1394,
+						"tz": "Europe/Lisbon"
+					},
+					"to": {
+						"name": "Rossio",
+						"lat": 38.71384,
+						"lon": -9.138956999999998,
+						"tz": "Europe/Lisbon"
+					}
+				},
+				{
+					"mode": "SUBWAY",
+					"duration": 180,
+					"startTime": "2026-12-08T10:02:00Z",
+					"endTime": "2026-12-08T10:05:00Z",
+					"headsign": "Cais Do Sodré",
+					"agencyName": "Metropolitano de Lisboa, E.P.E.",
+					"routeShortName": "Vd",
+					"displayName": "Vd",
+					"from": {
+						"name": "Rossio",
+						"lat": 38.71384,
+						"lon": -9.138956999999998,
+						"tz": "Europe/Lisbon"
+					},
+					"to": {
+						"name": "Cais do Sodré",
+						"lat": 38.706154000000005,
+						"lon": -9.145029,
+						"tz": "Europe/Lisbon"
+					}
+				},
+				{
+					"mode": "WALK",
+					"duration": 120,
+					"startTime": "2026-12-08T10:05:00Z",
+					"endTime": "2026-12-08T10:07:00Z",
+					"distance": 97.0,
+					"from": {
+						"name": "Cais do Sodré",
+						"lat": 38.706154000000005,
+						"lon": -9.145029,
+						"tz": "Europe/Lisbon"
+					},
+					"to": {
+						"name": "Cais Sodré",
+						"lat": 38.70633300000001,
+						"lon": -9.1453905,
+						"tz": "Europe/Lisbon"
+					}
+				},
+				{
+					"mode": "BUS",
+					"duration": 960,
+					"startTime": "2026-12-08T10:11:00Z",
+					"endTime": "2026-12-08T10:27:00Z",
+					"headsign": "Mosteiro Jerónimos",
+					"agencyName": "Carris",
+					"routeShortName": "728",
+					"displayName": "728",
+					"from": {
+						"name": "Cais Sodré",
+						"lat": 38.70633300000001,
+						"lon": -9.1453905,
+						"tz": "Europe/Lisbon"
+					},
+					"to": {
+						"name": "Mosteiro Jerónimos",
+						"lat": 38.69795200000001,
+						"lon": -9.204514,
+						"tz": "Europe/Lisbon"
+					}
+				},
+				{
+					"mode": "WALK",
+					"duration": 120,
+					"startTime": "2026-12-08T10:27:00Z",
+					"endTime": "2026-12-08T10:29:00Z",
+					"distance": 187.0,
+					"from": {
+						"name": "Mosteiro Jerónimos",
+						"lat": 38.69795200000001,
+						"lon": -9.204514,
+						"tz": "Europe/Lisbon"
+					},
+					"to": {
+						"name": "Mosteiro Jerónimos",
+						"lat": 38.697227,
+						"lon": -9.20506,
+						"tz": "Europe/Lisbon"
+					}
+				},
+				{
+					"mode": "BUS",
+					"duration": 180,
+					"startTime": "2026-12-08T10:30:00Z",
+					"endTime": "2026-12-08T10:33:00Z",
+					"headsign": "Algés (Jardim)",
+					"agencyName": "Carris",
+					"routeShortName": "15E",
+					"displayName": "15E",
+					"from": {
+						"name": "Mosteiro Jerónimos",
+						"lat": 38.697227,
+						"lon": -9.20506,
+						"tz": "Europe/Lisbon"
+					},
+					"to": {
+						"name": "Lg. Princesa",
+						"lat": 38.69505000000001,
+						"lon": -9.214566999999999,
+						"tz": "Europe/Lisbon"
+					}
+				},
+				{
+					"mode": "WALK",
+					"duration": 480,
+					"startTime": "2026-12-08T10:33:00Z",
+					"endTime": "2026-12-08T10:41:00Z",
+					"distance": 547.0,
+					"from": {
+						"name": "Lg. Princesa",
+						"lat": 38.69505000000001,
+						"lon": -9.214566999999999,
+						"tz": "Europe/Lisbon"
+					},
+					"to": {
+						"name": "END",
+						"lat": 38.6916,
+						"lon": -9.216,
+						"tz": "Europe/Lisbon"
+					}
+				}
+			]
+		},
+		{
+			"duration": 3000,
+			"startTime": "2026-12-08T10:07:00Z",
+			"endTime": "2026-12-08T10:57:00Z",
+			"transfers": 0,
+			"legs": [
+				{
+					"mode": "WALK",
+					"duration": 240,
+					"startTime": "2026-12-08T10:07:00Z",
+					"endTime": "2026-12-08T10:11:00Z",
+					"distance": 236.0,
+					"from": {
+						"name": "START",
+						"lat": 38.7139,
+						"lon": -9.1394,
+						"tz": "Europe/Lisbon"
+					},
+					"to": {
+						"name": "Pç. Figueira",
+						"lat": 38.713100000000004,
+						"lon": -9.137699,
+						"tz": "Europe/Lisbon"
+					}
+				},
+				{
+					"mode": "BUS",
+					"duration": 2280,
+					"startTime": "2026-12-08T10:11:00Z",
+					"endTime": "2026-12-08T10:49:00Z",
+					"headsign": "Algés (Jardim)",
+					"agencyName": "Carris",
+					"routeShortName": "15E",
+					"displayName": "15E",
+					"from": {
+						"name": "Pç. Figueira",
+						"lat": 38.713100000000004,
+						"lon": -9.137699,
+						"tz": "Europe/Lisbon"
+					},
+					"to": {
+						"name": "Lg. Princesa",
+						"lat": 38.69505000000001,
+						"lon": -9.214566999999999,
+						"tz": "Europe/Lisbon"
+					}
+				},
+				{
+					"mode": "WALK",
+					"duration": 480,
+					"startTime": "2026-12-08T10:49:00Z",
+					"endTime": "2026-12-08T10:57:00Z",
+					"distance": 547.0,
+					"from": {
+						"name": "Lg. Princesa",
+						"lat": 38.69505000000001,
+						"lon": -9.214566999999999,
+						"tz": "Europe/Lisbon"
+					},
+					"to": {
+						"name": "END",
+						"lat": 38.6916,
+						"lon": -9.216,
+						"tz": "Europe/Lisbon"
+					}
+				}
+			]
+		},
+		{
+			"duration": 2640,
+			"startTime": "2026-12-08T10:07:00Z",
+			"endTime": "2026-12-08T10:51:00Z",
+			"transfers": 1,
+			"legs": [
+				{
+					"mode": "WALK",
+					"duration": 60,
+					"startTime": "2026-12-08T10:07:00Z",
+					"endTime": "2026-12-08T10:08:00Z",
+					"distance": 47.0,
+					"from": {
+						"name": "START",
+						"lat": 38.7139,
+						"lon": -9.1394,
+						"tz": "Europe/Lisbon"
+					},
+					"to": {
+						"name": "Rossio",
+						"lat": 38.71384,
+						"lon": -9.138956999999998,
+						"tz": "Europe/Lisbon"
+					}
+				},
+				{
+					"mode": "SUBWAY",
+					"duration": 120,
+					"startTime": "2026-12-08T10:08:00Z",
+					"endTime": "2026-12-08T10:10:00Z",
+					"headsign": "Cais Do Sodré",
+					"agencyName": "Metropolitano de Lisboa, E.P.E.",
+					"routeShortName": "Vd",
+					"displayName": "Vd",
+					"from": {
+						"name": "Rossio",
+						"lat": 38.71384,
+						"lon": -9.138956999999998,
+						"tz": "Europe/Lisbon"
+					},
+					"to": {
+						"name": "Cais do Sodré",
+						"lat": 38.706154000000005,
+						"lon": -9.145029,
+						"tz": "Europe/Lisbon"
+					}
+				},
+				{
+					"mode": "WALK",
+					"duration": 120,
+					"startTime": "2026-12-08T10:10:00Z",
+					"endTime": "2026-12-08T10:12:00Z",
+					"distance": 97.0,
+					"from": {
+						"name": "Cais do Sodré",
+						"lat": 38.706154000000005,
+						"lon": -9.145029,
+						"tz": "Europe/Lisbon"
+					},
+					"to": {
+						"name": "Cais Sodré",
+						"lat": 38.70633300000001,
+						"lon": -9.1453905,
+						"tz": "Europe/Lisbon"
+					}
+				},
+				{
+					"mode": "BUS",
+					"duration": 1860,
+					"startTime": "2026-12-08T10:12:00Z",
+					"endTime": "2026-12-08T10:43:00Z",
+					"headsign": "Algés (Jardim)",
+					"agencyName": "Carris",
+					"routeShortName": "15E",
+					"displayName": "15E",
+					"from": {
+						"name": "Cais Sodré",
+						"lat": 38.70633300000001,
+						"lon": -9.1453905,
+						"tz": "Europe/Lisbon"
+					},
+					"to": {
+						"name": "Lg. Princesa",
+						"lat": 38.69505000000001,
+						"lon": -9.214566999999999,
+						"tz": "Europe/Lisbon"
+					}
+				},
+				{
+					"mode": "WALK",
+					"duration": 480,
+					"startTime": "2026-12-08T10:43:00Z",
+					"endTime": "2026-12-08T10:51:00Z",
+					"distance": 547.0,
+					"from": {
+						"name": "Lg. Princesa",
+						"lat": 38.69505000000001,
+						"lon": -9.214566999999999,
+						"tz": "Europe/Lisbon"
+					},
+					"to": {
+						"name": "END",
+						"lat": 38.6916,
+						"lon": -9.216,
+						"tz": "Europe/Lisbon"
+					}
+				}
+			]
+		}
+	]
+}

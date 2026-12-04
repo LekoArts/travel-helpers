@@ -1,7 +1,7 @@
 import type { TravelTimes } from '../../travel/routes'
 import type { Leg, Plan, PlanLimits, Stop } from '../plan'
 import { describe, expect, it, vi } from 'vitest'
-import { checkPlan, measureAndCheck, measurePlan, planRequest, planSchema, planText, repairRequest } from '../plan'
+import { checkPlan, MAX_TRANSIT_LOOKUPS, measureAndCheck, measurePlan, planRequest, planSchema, planText, repairRequest } from '../plan'
 
 function stop(name: string, start: string, end: string, extra: Partial<Stop> = {}): Stop {
 	return {
@@ -76,18 +76,52 @@ describe('checkPlan', () => {
 		])
 	})
 
-	it('does not judge public transport, only says what a car takes', () => {
+	it('holds a way by public transport to the timetable, the wait included', () => {
+		const day = plan([
+			'2027-05-01',
+			stop('Rossio', '09:00', '10:00'),
+			stop('Belém', '10:30', '12:00', { arriveBy: 'transit' }),
+		])
+		const timetable = (minutes: number): Leg => ({
+			...leg(1, minutes, null, 'transit'),
+			measured: 'timetable',
+			via: '10:01 to 10:41 on Vd, then 15E',
+		})
+
+		expect(checkPlan(day, trip, [
+			timetable(30),
+		]).issues).toEqual([])
+		expect(errors(checkPlan(day, trip, [
+			timetable(41),
+		]))).toEqual([
+			'"Rossio" to "Belém" by public transport takes 41 minutes from 10:00 by the timetable (10:01 to 10:41 on Vd, then 15E), but the plan leaves 30.',
+		])
+	})
+
+	it('does not judge public transport without a timetable, and says why it has none', () => {
 		const day = plan([
 			'2027-05-01',
 			stop('Tokyo', '09:00', '10:00'),
 			stop('Kyoto', '12:30', '15:00', { arriveBy: 'transit' }),
+			stop('Nara', '16:00', '17:00', { arriveBy: 'transit' }),
+			stop('Osaka', '18:00', '19:00', { arriveBy: 'transit' }),
 		])
 		const checked = checkPlan(day, trip, [
-			leg(1, 330, 460, 'transit'),
+			leg(1, null, null, 'transit'),
+			{
+				...leg(2, null, null, 'transit'),
+				unasked: true,
+			},
+			// Minutes that are not from a timetable are never held against a way by public transport.
+			leg(3, 330, 460, 'transit'),
 		])
 
 		expect(errors(checked)).toEqual([])
-		expect(warnings(checked)).toEqual(['"Tokyo" to "Kyoto" by public transport is not checked against a timetable: 150 minutes planned for 460 km, which takes 330 by car.'])
+		expect(warnings(checked)).toEqual([
+			'"Tokyo" to "Kyoto" by public transport is not checked against a timetable (none was found for it), so its 150 minutes are unchecked.',
+			'"Kyoto" to "Nara" by public transport is not checked against a timetable (only the first 8 such ways of a plan are looked up), so its 60 minutes are unchecked.',
+			'"Nara" to "Osaka" by public transport is not checked against a timetable (none was found for it), so its 60 minutes are unchecked.',
+		])
 	})
 
 	it('says when stops overlap, run backwards or do not say how to get there', () => {
@@ -536,7 +570,7 @@ describe('measurePlan', () => {
 		expect(measure).toHaveBeenCalledTimes(1)
 	})
 
-	it('measures each day once per way of moving, transit as driving', async () => {
+	it('measures each day once per way of moving on the streets, and never public transport as a drive', async () => {
 		const measure = vi.fn(async (points: unknown[], mode: TravelTimes['mode']) => matrix(mode, points.length))
 		const day = plan([
 			'2027-05-01',
@@ -574,18 +608,132 @@ describe('measurePlan', () => {
 		])
 	})
 
-	it('measures transit between two stops with positions as driving', async () => {
+	it('looks a way by public transport up in the timetable, leaving when the stop before ends', async () => {
+		const measure = vi.fn(async (points: unknown[], mode: TravelTimes['mode']) => matrix(mode, points.length))
+		const connect = vi.fn(async () => ({ minutes: 41, via: '10:01 to 10:41 on 15E' }))
+		const day = plan([
+			'2027-05-01',
+			stop('A', '09:00', '10:00', { lat: 38.7, lon: -9.1 }),
+			stop('B', '11:00', '12:00', { arriveBy: 'transit', lat: 38.6, lon: -9.2 }),
+		])
+
+		const legs = await measurePlan(day, measure, undefined, connect)
+
+		expect(measure).not.toHaveBeenCalled()
+		expect(connect.mock.calls).toEqual([
+			[
+				{
+					from: { lat: 38.7, lon: -9.1 },
+					to: { lat: 38.6, lon: -9.2 },
+					at: '2027-05-01T10:00',
+				},
+			],
+		])
+		expect(legs).toEqual([
+			{
+				date: '2027-05-01',
+				stop: 1,
+				from: 'A',
+				to: 'B',
+				mode: 'transit',
+				minutes: 41,
+				km: null,
+				measured: 'timetable',
+				via: '10:01 to 10:41 on 15E',
+			},
+		])
+	})
+
+	it('leaves a way by public transport unmeasured without a timetable, with none found or when the lookup fails', async () => {
 		const measure = vi.fn(async (points: unknown[], mode: TravelTimes['mode']) => matrix(mode, points.length))
 		const day = plan([
 			'2027-05-01',
 			stop('A', '09:00', '10:00'),
 			stop('B', '11:00', '12:00', { arriveBy: 'transit' }),
 		])
+		const unmeasured = [
+			{
+				date: '2027-05-01',
+				stop: 1,
+				from: 'A',
+				to: 'B',
+				mode: 'transit',
+				minutes: null,
+				km: null,
+			},
+		]
 
-		const legs = await measurePlan(day, measure)
+		expect(await measurePlan(day, measure)).toEqual(unmeasured)
+		expect(await measurePlan(day, measure, undefined, async () => undefined)).toEqual(unmeasured)
+		expect(await measurePlan(day, measure, undefined, async () => {
+			throw new Error('no data')
+		})).toEqual(unmeasured)
+		expect(measure).not.toHaveBeenCalled()
+	})
 
-		expect(measure).toHaveBeenCalledWith(expect.anything(), 'drive')
-		expect(legs[0]).toMatchObject({ mode: 'transit', minutes: 1 })
+	it('looks up the first eight ways by public transport of a plan and names the rest as not asked', async () => {
+		const connect = vi.fn(async () => ({ minutes: 20, via: 'U1' }))
+		const stops = (date: string): [string, ...Stop[]] => [
+			date,
+			stop('Hotel', '08:00', '09:00'),
+			...Array.from({ length: 5 }, (_, i) => stop(`Stop ${i}`, `${10 + i}:00`, `${10 + i}:30`, { arriveBy: 'transit' })),
+		]
+		const days = plan(stops('2027-05-01'), stops('2027-05-02'))
+
+		const legs = await measurePlan(days, async (points, mode) => matrix(mode, points.length), undefined, connect)
+
+		expect(connect).toHaveBeenCalledTimes(MAX_TRANSIT_LOOKUPS)
+		expect(legs.map(l => l.measured ?? (l.unasked
+			? 'unasked'
+			: 'none'))).toEqual([
+			...Array.from({ length: 8 }).fill('timetable'),
+			'unasked',
+			'unasked',
+		])
+		expect(legs.slice(8)).toEqual([
+			{
+				date: '2027-05-02',
+				stop: 4,
+				from: 'Stop 2',
+				to: 'Stop 3',
+				mode: 'transit',
+				minutes: null,
+				km: null,
+				unasked: true,
+			},
+			{
+				date: '2027-05-02',
+				stop: 5,
+				from: 'Stop 3',
+				to: 'Stop 4',
+				mode: 'transit',
+				minutes: null,
+				km: null,
+				unasked: true,
+			},
+		])
+		expect(errors(checkPlan(days, { ...trip, endDate: '2027-05-02' }, legs))).toEqual([])
+		expect(warnings(checkPlan(days, { ...trip, endDate: '2027-05-02' }, legs)).filter(message => message.includes('public transport'))).toEqual([
+			'"Stop 2" to "Stop 3" by public transport is not checked against a timetable (only the first 8 such ways of a plan are looked up), so its 30 minutes are unchecked.',
+			'"Stop 3" to "Stop 4" by public transport is not checked against a timetable (only the first 8 such ways of a plan are looked up), so its 30 minutes are unchecked.',
+		])
+	})
+
+	it('asks no timetable once the plan is called off', async () => {
+		const calledOff = new AbortController()
+		const connect = vi.fn(async () => {
+			calledOff.abort(new Error('canceled'))
+			return { minutes: 20, via: 'U1' }
+		})
+		const day = plan([
+			'2027-05-01',
+			stop('A', '09:00', '10:00'),
+			stop('B', '11:00', '12:00', { arriveBy: 'transit' }),
+			stop('C', '13:00', '14:00', { arriveBy: 'transit' }),
+		])
+
+		await expect(measurePlan(day, async (points, mode) => matrix(mode, points.length), calledOff.signal, connect)).rejects.toThrow('canceled')
+		expect(connect).toHaveBeenCalledTimes(1)
 	})
 
 	it('leaves a day unmeasured when the measuring fails', async () => {
