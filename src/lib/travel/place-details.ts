@@ -3,7 +3,7 @@ import process from 'node:process'
 import { z } from 'zod'
 import { DAY_MS, httpFailure, LookupError, lookups } from '../cache'
 import { distanceKm } from './airports'
-import { namesIn, plain } from './names'
+import { isNamed } from './names'
 
 /**
  * The most requests a month to each of the two billed kinds of request.
@@ -279,7 +279,7 @@ export async function googleHours({ name, lat, lon }: Point & { name: string }, 
 	})
 	const at = found?.location
 	const hours = found && at && distanceKm({ lat, lon }, { lat: at.latitude, lon: at.longitude }) * 1000 <= SAME_PLACE_M
-		&& namesIn(name).some(written => plain(written) !== '' && plain(written) === plain(found.displayName.text))
+		&& isNamed(name, found.displayName.text)
 		? told(found).openingHours
 		: undefined
 	remembered.set(key, { at: now, hours })

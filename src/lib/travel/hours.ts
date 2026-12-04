@@ -3,7 +3,7 @@ import process from 'node:process'
 import OpeningHours from 'opening_hours'
 import { z } from 'zod'
 import { DAY_MS, httpFailure, LookupError, lookups } from '../cache'
-import { sameName } from './names'
+import { isNamed } from './names'
 import { googleHours } from './place-details'
 import { USER_AGENT } from './places'
 
@@ -131,7 +131,7 @@ export async function hoursNear({ name, lat, lon }: Point & { name: string }): P
 			throw httpFailure('overpass', res.status, `Overpass request failed (${res.status})`)
 		return fromOverpass(await res.json().catch(() => undefined))
 	})
-	return mapped.find(place => place.names.some(known => sameName(known, name)))?.openingHours
+	return mapped.find(place => place.names.some(known => isNamed(name, known)))?.openingHours
 }
 
 /**

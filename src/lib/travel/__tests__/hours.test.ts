@@ -156,12 +156,15 @@ describe('hoursNear', () => {
 		])
 	})
 
-	it('matches a name without its accents, and a short form of a longer name, but not a fragment', async () => {
+	it('matches a name without its accents, by either name in brackets, and never a shorter or longer one', async () => {
 		overpass(answer)
 		const at = spot()
 
 		expect(await hoursNear({ name: 'Cafe a Brasileira', ...at })).toBe('Mo-Su 08:00-24:00')
-		expect(await hoursNear({ name: 'A Brasileira', ...at })).toBe('Mo-Su 08:00-24:00')
+		expect(await hoursNear({ name: 'Tile Museum (Museu Nacional do Azulejo)', ...at })).toBe('Tu-Su 10:00-18:00')
+		// One name holding the other whole is another place: "Café do Museu Nacional do Azulejo" is not the museum.
+		expect(await hoursNear({ name: 'A Brasileira', ...at })).toBeUndefined()
+		expect(await hoursNear({ name: 'Café do Museu Nacional do Azulejo', ...at })).toBeUndefined()
 		expect(await hoursNear({ name: 'Museu', ...at })).toBeUndefined()
 		expect(await hoursNear({ name: 'Cafe', ...at })).toBeUndefined()
 	})

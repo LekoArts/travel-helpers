@@ -30,7 +30,7 @@ export function toUtc(local: string, zone: string): Date | undefined {
 		return undefined
 	const [year, month, day, hour, minute] = match.slice(1).map(Number)
 	const wall = Date.UTC(year!, month! - 1, day!, hour!, minute!)
-	if (new Date(wall).getUTCDate() !== day || hour! > 23 || minute! > 59)
+	if (new Date(wall).getUTCDate() !== day || new Date(wall).getUTCMonth() !== month! - 1 || hour! > 23 || minute! > 59)
 		return undefined
 	try {
 		// The zone's offset a day before and a day after: the two it can have around a clock change.

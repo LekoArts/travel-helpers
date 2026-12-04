@@ -44,6 +44,8 @@ describe('toUtc and toLocal', () => {
 
 	it('gives nothing for a time or a zone that does not exist', () => {
 		expect(toUtc('2027-02-30T10:00', 'Europe/Berlin')).toBeUndefined()
+		expect(toUtc('2027-13-01T10:00', 'Europe/Berlin')).toBeUndefined()
+		expect(toUtc('2027-00-10T10:00', 'Europe/Berlin')).toBeUndefined()
 		expect(toUtc('2027-03-01T24:00', 'Europe/Berlin')).toBeUndefined()
 		expect(toUtc('2027-03-01 10:00', 'Europe/Berlin')).toBeUndefined()
 		expect(toUtc('2027-03-01T10:00', 'Europe/Nowhere')).toBeUndefined()
