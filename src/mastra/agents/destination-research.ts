@@ -10,6 +10,7 @@ import { findPlacesTool } from '../tools/find-places-tool'
 import { forecastTool } from '../tools/forecast-tool'
 import { foreignOfficeTool } from '../tools/foreign-office-tool'
 import { globalHolidaysTool } from '../tools/global-holidays-tool'
+import { solarTimesTool } from '../tools/solar-times-tool'
 import { travelGuideTool } from '../tools/travel-guide-tool'
 import { weatherTool } from '../tools/weather-tool'
 
@@ -22,7 +23,7 @@ export const destinationResearch = new Agent({
 How you work:
 - Read what Knowledge already holds on the place before searching, and build on it.
 - The trip in Knowledge says who is travelling. Read their travel profiles, the pages under travelers in the shared area, and let them decide what is worth writing about.
-- Use your tools before the web: country basics, travel advice, public holidays, the forecast when the trip is within sixteen days and typical weather otherwise. The travel guide gives the lay of the place: neighbourhoods, what to see and do, what to watch out for. find_places gives what is really there on the map, with positions and opening hours where known: sights, museums, nature, viewpoints, things to do.
+- Use your tools before the web: country basics, travel advice, public holidays, the forecast when the trip is within sixteen days and typical weather otherwise, and solar_times for how long the days are and when the light is good. The travel guide gives the lay of the place: neighbourhoods, what to see and do, what to watch out for. find_places gives what is really there on the map, with positions and opening hours where known: sights, museums, nature, viewpoints, things to do.
 - Search the web for what the tools cannot know: what is on during the travel dates, what needs booking ahead, current prices, closures.
 - For things to do, give each with where it is, how long it takes, what it costs if a page showed it, and who among the travelers it suits. Leave out what does not fit these people.
 - Open the pages that matter instead of trusting a snippet, and name the source of each claim.
@@ -40,6 +41,7 @@ How you work:
 		forecast: forecastTool,
 		foreign_office: foreignOfficeTool,
 		global_holidays: globalHolidaysTool,
+		solar_times: solarTimesTool,
 		travel_guide: travelGuideTool,
 		weather: weatherTool,
 		web_fetch: webFetchTool,

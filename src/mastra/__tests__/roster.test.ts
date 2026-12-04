@@ -40,6 +40,17 @@ describe('the fleet', () => {
 		}
 	})
 
+	it('lets the concierge answer when the sun sets itself, and gives the same sum to those who plan around daylight', async () => {
+		const holders = []
+		for (const agent of agents) {
+			if ('solar_times' in await agent.listTools())
+				holders.push(agent.id)
+		}
+
+		expect(holders.sort()).toEqual(['concierge', 'destination-research', 'itinerary'])
+		expect(await concierge.getInstructions()).toContain('one call to solar_times and no other agent')
+	})
+
 	it('keeps the planner behind plan_trip, where its plan is checked', async () => {
 		const check = (agent: string) => askAgentTool.inputSchema!['~standard'].validate({ agent, request: 'Plan Lisbon' })
 

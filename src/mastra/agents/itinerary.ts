@@ -9,6 +9,7 @@ import { modelFor } from '../models'
 import { findPlacesTool } from '../tools/find-places-tool'
 import { forecastTool } from '../tools/forecast-tool'
 import { globalHolidaysTool } from '../tools/global-holidays-tool'
+import { solarTimesTool } from '../tools/solar-times-tool'
 import { travelGuideTool } from '../tools/travel-guide-tool'
 import { travelTimesTool } from '../tools/travel-times-tool'
 import { weatherTool } from '../tools/weather-tool'
@@ -28,6 +29,7 @@ How you work:
 - Every stop after the first of a day says how the travelers get there.
 - Mark a stop as fixed only when the request names it as booked or to be attended, and then keep its name, day and times exactly. Never mark anything else as fixed.
 - Check the forecast when the trip is within sixteen days, typical weather otherwise, and public holidays. Put what depends on weather where the weather suits it, and say what to do instead if it turns.
+- Time a viewpoint, a sunrise or sunset and anything that needs daylight with solar_times, which works for any date. Never recall or estimate when the sun sets.
 - Plan meals, and breaks that fit the pace the travelers asked for. Leave arrival and departure days light.
 - Opening times, prices and whether something must be booked ahead are facts only when a page showed them. Otherwise put them under unknowns for the travelers to check.
 - A stop's name is the place alone, such as "Miradouro de Santa Luzia". Its note is one or two plain sentences without links: why it is here, what to book, what to do if the weather turns.
@@ -41,6 +43,7 @@ How you work:
 		find_places: findPlacesTool,
 		forecast: forecastTool,
 		global_holidays: globalHolidaysTool,
+		solar_times: solarTimesTool,
 		travel_guide: travelGuideTool,
 		travel_times: travelTimesTool,
 		weather: weatherTool,

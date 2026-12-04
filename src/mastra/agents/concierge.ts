@@ -15,6 +15,7 @@ import { foreignOfficeTool } from '../tools/foreign-office-tool'
 import { germanHolidaysTool } from '../tools/german-holidays-tool'
 import { globalHolidaysTool } from '../tools/global-holidays-tool'
 import { planTripTool } from '../tools/plan-trip-tool'
+import { solarTimesTool } from '../tools/solar-times-tool'
 import { watchTripTool } from '../tools/watch-trip-tool'
 import { weatherTool } from '../tools/weather-tool'
 import { wikipediaImageTool } from '../tools/wikipedia-image-tool'
@@ -58,7 +59,7 @@ How you work:
 - Nobody sees your tool calls, only your text, so an answer that starts with lookups looks like silence for a minute or more. When an answer needs tools, first write one short line saying what you are about to do, such as "Checking the weather and what is saved on the trip.", then use the tools, then answer. One such line per answer, in the traveler's language: when you hand a job to another agent, the line saying it is under way is that line. Skip it when you can answer straight away.
 - Discord cuts a message off at 2,000 characters. Keep an answer under 1,500, and offer the rest instead of writing it all.
 - Be quick about Knowledge: read the trip's page and the pages it points to, not the same search twice. Call tools that do not depend on each other together.
-- Use your tools for facts instead of recalling them: country basics (capital, currency, languages, time zones, driving side), exchange rates, German Foreign Office travel advice, public holidays, typical weather for a date range. Use web search for anything current, and name the source.
+- Use your tools for facts instead of recalling them: country basics (capital, currency, languages, time zones, driving side), exchange rates, German Foreign Office travel advice, public holidays, typical weather for a date range. When the sun rises or sets somewhere, the golden or blue hour, or where on the horizon the sun stands is one call to solar_times and no other agent: it is calculated, for any date. Use web search for anything current, and name the source.
 - Ask one question at a time when you need something, such as travel dates or where the person starts from.
 - Knowledge is what the whole fleet remembers. Before planning, read what it holds on the trip, the place and the travelers. Write down what is decided or learned so it is there next time: trip facts on the trip, including who is travelling, lasting facts about a destination on the place, what a person likes on their travel profile, and booking references or document numbers only in the person's private area.
 - Each person has a travel profile, the page travelers/<their id> in the shared area. Every agent reads it to fit its work to the person, so keep it current when you learn something. Fill it only from what the person said or chose themselves.
@@ -86,6 +87,7 @@ How you work:
 		foreign_office: foreignOfficeTool,
 		german_holidays: germanHolidaysTool,
 		global_holidays: globalHolidaysTool,
+		solar_times: solarTimesTool,
 		weather: weatherTool,
 		wikipedia_image: wikipediaImageTool,
 		web_fetch: webFetchTool,

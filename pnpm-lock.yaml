@@ -41,6 +41,9 @@ importers:
       '@mastra/platform':
         specifier: ^0.3.0
         version: 0.3.0(@mastra/core@1.87.0(@bufbuild/protobuf@2.17.0)(@opentelemetry/api@1.10.0)(ai@7.0.189(zod@4.6.7))(bufferutil@4.2.0)(express@5.3.0)(zod-to-json-schema@3.25.2(zod@4.6.7))(zod@4.6.7))(zod@4.6.7)
+      suncalc:
+        specifier: ^2.1.4
+        version: 2.1.4
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -4808,6 +4811,9 @@ packages:
   strip-json-comments@5.1.0:
     resolution: {integrity: sha512-ErcwpJBYr8EfX/Br7JauOIGXoRE92w0hVtuS9j92UFgbATxA+WRSIZksSUDzEeItfWB/0QCEprTZT55RSINUHQ==}
     engines: {node: '>=22'}
+
+  suncalc@2.1.4:
+    resolution: {integrity: sha512-V7oSdbSezigEpbqnNWKujDlZaE/QA/0w5IbP/vXX+eIF+EtiE8e9BkSapsOFZc84jJkI3QlklYTWtMqzj9tZQg==}
 
   supports-preserve-symlinks-flag@1.0.0:
     resolution: {integrity: sha512-ot0WnXS9fgdkgIcePe6RHNk1WA8+muPa6cSjeR3V8K27q9BB1rTE3R1p7Hv0z1ZyAc8s6Vvv8DIyWf681MAt0w==}
@@ -10621,6 +10627,8 @@ snapshots:
   strip-indent@4.1.1: {}
 
   strip-json-comments@5.1.0: {}
+
+  suncalc@2.1.4: {}
 
   supports-preserve-symlinks-flag@1.0.0: {}
 
