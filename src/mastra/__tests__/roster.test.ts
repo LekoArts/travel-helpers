@@ -81,6 +81,28 @@ describe('the fleet', () => {
 		])
 	})
 
+	it('gives events, airports and cached fares to those who ask data before the web', async () => {
+		const holders = async (tool: string) => {
+			const ids = []
+			for (const agent of agents) {
+				if (tool in await agent.listTools())
+					ids.push(agent.id)
+			}
+			return ids.sort()
+		}
+
+		expect(await holders('search_events')).toEqual(['destination-research', 'event-scout'])
+		expect(await holders('find_airports')).toEqual(['flights', 'transport'])
+		expect(await holders('indicative_fares')).toEqual(['deal-watch', 'flights'])
+
+		expect(await eventScout.getInstructions()).toContain('Ask search_events first')
+		expect(await eventScout.getInstructions()).toContain('Then search the web for what it does not cover')
+		const flying = await flights.getInstructions()
+		expect(flying).toContain('Name the airports you searched from and to')
+		expect(flying).toContain('Label every fare from it as cached and indicative, with the day it was found')
+		expect(await dealWatch.getInstructions()).toContain('it is never the price you compare or report')
+	})
+
 	it('keeps the planner behind plan_trip, where its plan is checked', async () => {
 		const check = (agent: string) => askAgentTool.inputSchema!['~standard'].validate({ agent, request: 'Plan Lisbon' })
 

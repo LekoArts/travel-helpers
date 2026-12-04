@@ -12,6 +12,8 @@ const LOOKS_UP: Record<string, string> = {
 	'overpass': 'opening hours',
 	'wikidata': 'place notability',
 	'google-places': 'place ratings',
+	'ticketmaster': 'events',
+	'travelpayouts': 'fares',
 }
 
 /** One plain sentence on why a lookup failed, for a tool's `errorMessage`. */

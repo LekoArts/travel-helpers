@@ -24,6 +24,10 @@ export const DAILY_LIMITS: Record<string, number> = {
 	'wikidata': 200,
 	// Billed past a free allowance, see `place-details.ts`, which also caps the month.
 	'google-places': 50,
+	// Ticketmaster's free key allows 5,000 a day.
+	'ticketmaster': 1000,
+	// Cached fares. Travelpayouts names no daily number, only a limit per minute.
+	'travelpayouts': 200,
 }
 
 export const HOUR_MS = 60 * 60 * 1000

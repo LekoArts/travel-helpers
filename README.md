@@ -11,6 +11,8 @@ How it works is in [`docs/architecture/agent-fleet.html`](docs/architecture/agen
 - **Day plans**: an itinerary agent writes the plan, and code measures the ways between stops and checks times, walking and bookings before you see it.
 - **Event scout** and **deal watch**: watch a trip when a traveler asks for it, and what is new is posted into the trip's forum post.
 - **Lookups**: places and travel times from the map, the forecast, travel guides, country facts and exchange rates come from free services, not from the model.
+- **Airports**: the list of airports with scheduled flights is kept in this repository (`src/lib/travel/data/airports.json`), reduced from [OurAirports](https://ourairports.com/data/) (public domain), list of 2026-12-04. `node scripts/build-airports.mjs` refreshes it.
+- **Optional keys**: events from Ticketmaster and indicative fares from Travelpayouts answer only when their key is in `.env`; without one the agents search the web instead.
 - **Knowledge**: what the fleet remembers. Trip facts are visible only to runs for that trip, and each person has a private area.
 
 Each forum post in Discord is one trip. Only people listed in `TRAVEL_ROSTER` are answered.
