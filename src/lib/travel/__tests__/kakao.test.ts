@@ -86,6 +86,7 @@ const routes = {
 						],
 						vehicles: [
 							{ name: '76', type: '마을' },
+							{ name: '76', type: '마을' },
 							{ name: '330' },
 						],
 					},

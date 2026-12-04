@@ -261,11 +261,14 @@ export function toKakaoRoutes(answer: unknown, retrievedAt: string): KakaoRoutes
 					minutes: step.time === undefined
 						? null
 						: Math.round(step.time / 60),
-					lines: (step.vehicles ?? []).flatMap(vehicle => vehicle.name
-						? `${vehicle.name}${vehicle.type
-							? ` (${vehicle.type})`
-							: ''}`
-						: []),
+					// Kakao names a line once for each train it could be; once is enough.
+					lines: [
+						...new Set((step.vehicles ?? []).flatMap(vehicle => vehicle.name
+							? `${vehicle.name}${vehicle.type
+								? ` (${vehicle.type})`
+								: ''}`
+							: [])),
+					],
 					from: step.stops?.[0]?.name ?? null,
 					to: step.stops?.at(-1)?.name ?? null,
 				})),
