@@ -13,6 +13,12 @@ vi.mock('../../lib/db', async () => {
 	}
 })
 
+const findLocation = vi.hoisted(() => vi.fn())
+vi.mock('../../lib/travel/places', async original => ({
+	...await original<typeof import('../../lib/travel/places')>(),
+	findLocation,
+}))
+
 const inPost: Traveler = {
 	personId: 'alice',
 	name: 'Alice',
@@ -117,6 +123,107 @@ describe('plan_trip', () => {
 		expect(await ask('2027-04-29')).not.toMatchObject({
 			errorMessage: expect.stringContaining('60 days'),
 		})
+		expect(fleet.createRun).toHaveBeenCalledTimes(1)
+	})
+
+	it('turns hours on the clock at home into the destination\'s before the run sees them, and drops what falls outside the trip', async () => {
+		findLocation.mockResolvedValue({ timezone: 'Asia/Taipei' })
+		const fleet = fleetWith(async () => ({ status: 'success' }))
+		fleet.ready()
+		const requestContext = new RequestContext()
+		setTraveler(requestContext, inPost)
+		const at = (date: string, name: string, timezone?: string) => ({
+			name,
+			date,
+			start: '12:00',
+			end: '20:00',
+			...(timezone && { timezone }),
+		})
+		await planTripTool.execute!({
+			...input,
+			destination: 'Taipei, Taiwan',
+			limits: {
+				startDate: '2027-03-13',
+				endDate: '2027-03-14',
+				fixed: [
+					at('2027-03-13', 'Work', 'Europe/Berlin'),
+					at('2027-03-14', 'Work', 'Europe/Berlin'),
+					at('2027-03-14', 'Dinner'),
+				],
+			},
+		}, { mastra: fleet.mastra, requestContext } as never)
+
+		expect(findLocation).toHaveBeenCalledWith('Taipei, Taiwan')
+		const [started] = fleet.run.start.mock.calls[0] as unknown as [{ inputData: { limits: { fixed: unknown[] } } }]
+		expect(started.inputData.limits.fixed).toEqual([
+			{
+				name: 'Work',
+				date: '2027-03-13',
+				start: '19:00',
+				end: '23:59',
+			},
+			{
+				name: 'Work',
+				date: '2027-03-14',
+				start: '00:00',
+				end: '03:00',
+			},
+			{
+				name: 'Work',
+				date: '2027-03-14',
+				start: '19:00',
+				end: '23:59',
+			},
+			{
+				name: 'Dinner',
+				date: '2027-03-14',
+				start: '12:00',
+				end: '20:00',
+			},
+		])
+	})
+
+	it('starts nothing when a clock cannot be read, and asks for no place when every time is the destination\'s', async () => {
+		const fleet = fleetWith(async () => ({ status: 'success' }))
+		fleet.ready()
+		const requestContext = new RequestContext()
+		setTraveler(requestContext, inPost)
+		const ask = (timezone: string) => planTripTool.execute!({
+			...input,
+			limits: {
+				...input.limits,
+				fixed: [
+					{
+						name: 'Work',
+						date: '2027-03-13',
+						start: '09:00',
+						end: '17:00',
+						timezone,
+					},
+				],
+			},
+		}, { mastra: fleet.mastra, requestContext } as never)
+
+		findLocation.mockResolvedValue({ timezone: 'Europe/Lisbon' })
+		expect(await ask('Europe/Nowhere')).toMatchObject({
+			status: 'error',
+			errorMessage: expect.stringContaining('another clock'),
+		})
+		findLocation.mockRejectedValue(new Error('down'))
+		expect(await ask('Europe/Berlin')).toMatchObject({
+			status: 'error',
+			errorMessage: expect.stringContaining('another clock'),
+		})
+		findLocation.mockResolvedValue({ timezone: '' })
+		expect(await ask('Europe/Berlin')).toMatchObject({
+			status: 'error',
+			errorMessage: expect.stringContaining('another clock'),
+		})
+		expect(fleet.createRun).not.toHaveBeenCalled()
+
+		findLocation.mockClear()
+		await plan(fleet.mastra)
+		expect(findLocation).not.toHaveBeenCalled()
 		expect(fleet.createRun).toHaveBeenCalledTimes(1)
 	})
 

@@ -1,8 +1,9 @@
 import { RequestContext } from '@mastra/core/request-context'
 import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
+import { findLocation } from '../../lib/travel/places'
 import { narrowTraveler, setTraveler } from '../../lib/trips/access'
-import { limitsSchema, planText } from '../../lib/trips/plan'
+import { limitsSchema, onPlaceClock, planText } from '../../lib/trips/plan'
 import { MAX_DAYS, PLAN_TIME_MS } from '../../lib/trips/planning'
 import { plans } from '../../lib/trips/plans'
 import { currentTraveler } from '../traveler'
@@ -29,18 +30,33 @@ export const planTripTool = createTool({
 		}).optional().describe('What the travelers want to spend on the days themselves, when they named a sum. The plan then comes back with its costs added up'),
 	}),
 	background: { enabled: true, timeoutMs: 900_000 },
-	execute: async ({ request, destination, limits, interests, visited, wantNew, budget }, { mastra, requestContext, abortSignal }) => {
+	execute: async ({ request, destination, limits: asked, interests, visited, wantNew, budget }, { mastra, requestContext, abortSignal }) => {
 		const asker = requestContext && currentTraveler(requestContext)
 		if (!asker || !mastra)
 			return { status: 'error' as const, errorMessage: 'Planning only works in a conversation with a traveler.' }
-		if (limits.endDate < limits.startDate)
+		if (asked.endDate < asked.startDate)
 			return { status: 'error' as const, errorMessage: 'The trip ends before it starts.' }
-		if ((Date.parse(limits.endDate) - Date.parse(limits.startDate)) / 86_400_000 >= MAX_DAYS)
+		if ((Date.parse(asked.endDate) - Date.parse(asked.startDate)) / 86_400_000 >= MAX_DAYS)
 			return { status: 'error' as const, errorMessage: `One plan covers ${MAX_DAYS} days at most. Ask for a part of the trip.` }
 		// As with ask_agent: the planner works on the asker's trip and no other.
 		const traveler = narrowTraveler(asker, asker.tripId)
 		if (!traveler)
 			return { status: 'error' as const, errorMessage: 'This conversation is not allowed to work on its trip.' }
+
+		// Hours given on another clock are turned into the destination's here, by code, before anything plans around them.
+		let limits = asked
+		if (asked.fixed.some(booking => booking.timezone)) {
+			const zone = (await findLocation(destination).catch(() => undefined))?.timezone
+			const fixed = zone
+				? asked.fixed.map(booking => onPlaceClock(booking, zone))
+				: []
+			if (!zone || fixed.includes(undefined))
+				return { status: 'error' as const, errorMessage: 'The times given on another clock could not be turned into the destination\'s. Check the time zone names and the destination, or give the times as they are there.' }
+			limits = {
+				...asked,
+				fixed: fixed.flatMap(parts => parts ?? []).filter(part => part.date >= asked.startDate && part.date <= asked.endDate),
+			}
+		}
 
 		const calledOff = { status: 'error' as const, errorMessage: 'The plan was called off before it was started.' }
 		if (abortSignal?.aborted)

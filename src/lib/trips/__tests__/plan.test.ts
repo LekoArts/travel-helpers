@@ -1,7 +1,7 @@
 import type { TravelTimes } from '../../travel/routes'
 import type { Leg, Plan, PlanLimits, Stop } from '../plan'
 import { describe, expect, it, vi } from 'vitest'
-import { checkPlan, MAX_TRANSIT_LOOKUPS, measureAndCheck, measurePlan, planRequest, planSchema, planText, repairRequest } from '../plan'
+import { checkPlan, MAX_TRANSIT_LOOKUPS, measureAndCheck, measurePlan, onPlaceClock, planRequest, planSchema, planText, repairRequest } from '../plan'
 
 function stop(name: string, start: string, end: string, extra: Partial<Stop> = {}): Stop {
 	return {
@@ -863,5 +863,124 @@ describe('sending a plan back', () => {
 		expect(text).toContain('At most 8 km')
 		expect(text).toContain(JSON.stringify(booked))
 		expect(planRequest('A day.', { startDate: '2027-05-01', endDate: '2027-05-01', fixed: [] })).toContain('nothing')
+	})
+})
+
+describe('onPlaceClock', () => {
+	const work = {
+		name: 'Work',
+		date: '2027-01-11',
+		start: '09:00',
+		end: '17:00',
+	}
+
+	it('leaves a booking that names no clock as it is', () => {
+		expect(onPlaceClock(work, 'Asia/Taipei')).toEqual([work])
+	})
+
+	it('ends a block at the day\'s last minute when it runs to midnight there', () => {
+		expect(onPlaceClock({ ...work, timezone: 'Europe/Berlin' }, 'Asia/Taipei')).toEqual([
+			{
+				name: 'Work',
+				date: '2027-01-11',
+				start: '16:00',
+				end: '23:59',
+			},
+		])
+	})
+
+	it('makes two of a block that runs over midnight there, a day each', () => {
+		expect(onPlaceClock({
+			...work,
+			start: '12:00',
+			end: '20:00',
+			timezone: 'Europe/Berlin',
+		}, 'Asia/Taipei')).toEqual([
+			{
+				name: 'Work',
+				date: '2027-01-11',
+				start: '19:00',
+				end: '23:59',
+			},
+			{
+				name: 'Work',
+				date: '2027-01-12',
+				start: '00:00',
+				end: '03:00',
+			},
+		])
+	})
+
+	it('puts a block on the day before when the place is behind', () => {
+		expect(onPlaceClock({
+			...work,
+			start: '02:00',
+			end: '05:00',
+			timezone: 'Europe/Berlin',
+		}, 'America/New_York')).toEqual([
+			{
+				name: 'Work',
+				date: '2027-01-10',
+				start: '20:00',
+				end: '23:00',
+			},
+		])
+	})
+
+	it('answers nothing for a zone that does not exist, here or there, or a block that ends before it starts', () => {
+		expect(onPlaceClock({ ...work, timezone: 'Europe/Nowhere' }, 'Asia/Taipei')).toBeUndefined()
+		expect(onPlaceClock({ ...work, timezone: 'Europe/Berlin' }, 'Asia/Nowhere')).toBeUndefined()
+		expect(onPlaceClock({
+			...work,
+			start: '17:00',
+			end: '09:00',
+			timezone: 'Europe/Berlin',
+		}, 'Asia/Taipei')).toBeUndefined()
+	})
+})
+
+describe('working time in a plan', () => {
+	it('holds two blocks of work on one day, each to its own hours', () => {
+		const blocks = [
+			{
+				name: 'Work',
+				date: '2027-05-01',
+				start: '00:00',
+				end: '03:00',
+			},
+			{
+				name: 'Work',
+				date: '2027-05-01',
+				start: '19:00',
+				end: '23:59',
+			},
+		]
+		const day = (late: string) => plan([
+			'2027-05-01',
+			stop('Work', '00:00', '03:00', { kind: 'work' }),
+			stop('Temple', '10:00', '11:00'),
+			stop('Work', late, '23:59', { kind: 'work' }),
+		])
+		const ways = [
+			leg(1, 20, 1.5),
+			leg(2, 20, 1.5),
+		]
+
+		expect(checkPlan(day('19:00'), { ...trip, fixed: blocks }, ways).issues).toEqual([])
+		expect(errors(checkPlan(day('20:00'), { ...trip, fixed: blocks }, ways))).not.toEqual([])
+	})
+
+	it('warns about working time nobody gave hours for, and finds nothing wrong with it otherwise', () => {
+		const day = plan([
+			'2027-05-01',
+			stop('Temple', '09:00', '10:00'),
+			stop('Work', '13:00', '17:00', { kind: 'work' }),
+		])
+		const checked = checkPlan(day, trip, [
+			leg(1, 20, 1.5),
+		])
+
+		expect(errors(checked)).toEqual([])
+		expect(warnings(checked)).toEqual(['"Work" is working time that was not given with its hours, so nothing holds it to 13:00 to 17:00.'])
 	})
 })
