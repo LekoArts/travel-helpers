@@ -3,6 +3,7 @@ import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
 import { LookupError } from '../../lib/cache'
 import { explain } from '../../lib/travel/errors'
+import { inKorea, kakaoRoutes, kakaoSetUp } from '../../lib/travel/kakao'
 import { findLocation } from '../../lib/travel/places'
 import { findConnections, NO_CONNECTION, stationNear } from '../../lib/travel/transit'
 
@@ -40,7 +41,7 @@ async function atStation(end: End): Promise<End | undefined> {
 
 export const searchTransitTool = createTool({
 	id: 'search-transit-tool',
-	description: 'Public transport connections between two places from the operators\' published timetables: train, metro, tram, bus, ferry, with the walk to and from the stops. Up to three, each with its lines, times on the local clock and changes. These are planned times: no delays, no cancellations, no prices and no seats. Timetables are published a few weeks to months ahead, so a date further out, or an area no operator publishes for, gets no connection as the answer: then say so and look at the operator\'s own page. The kind of vehicle is what the operator\'s data says and is sometimes wrong: buses in South Korea come labelled as trams. Name a line by its number and its stops, and the vehicle only where the line\'s name makes it plain. The answer says where it put each end on the map; check that it is the place you meant. A name can land beside the place: an airport on its airfield or on a hotel named after it. When nothing goes from where an end was put, the search is run once more from the nearest train or metro station within 3 km, and the answer names that station. For an airport or a big station, name the terminal or the station itself ("Incheon International Airport Terminal 1 Station, South Korea") or give its position.',
+	description: 'Public transport connections between two places from the operators\' published timetables: train, metro, tram, bus, ferry, with the walk to and from the stops. Up to three, each with its lines, times on the local clock and changes. These are planned times: no delays, no cancellations, no prices and no seats. Timetables are published a few weeks to months ahead, so a date further out, or an area no operator publishes for, gets no connection as the answer: then say so and look at the operator\'s own page. The kind of vehicle is what the operator\'s data says and is sometimes wrong: buses in South Korea come labelled as trams. Name a line by its number and its stops, and the vehicle only where the line\'s name makes it plain. The answer says where it put each end on the map; check that it is the place you meant. A name can land beside the place: an airport on its airfield or on a hotel named after it. When nothing goes from where an end was put, the search is run once more from the nearest train or metro station within 3 km, and the answer names that station. In South Korea, when Kakao Map is set up and no timetable has a connection, the answer holds Kakao Map\'s routes in place of connections: lines, minutes, changes and the fare in won, for no date and no time, with a link to the departures. For an airport or a big station, name the terminal or the station itself ("Incheon International Airport Terminal 1 Station, South Korea") or give its position.',
 	inputSchema: z.object({
 		from: place,
 		to: place,
@@ -50,6 +51,7 @@ export const searchTransitTool = createTool({
 	}),
 	execute: async ({ from, to, date, time, arriveBy }) => {
 		let ends = ''
+		let korea: { from: End, to: End } | undefined
 		try {
 			const [start, end] = await Promise.all([
 				locate(from),
@@ -59,6 +61,8 @@ export const searchTransitTool = createTool({
 				const missing = [from, to].filter((_, i) => ![start, end][i]).map(({ name }) => name)
 				return { status: 'error' as const, errorMessage: `Could not find on the map: ${missing.join(', ')}` }
 			}
+			if (kakaoSetUp() && inKorea(start) && inKorea(end))
+				korea = { from: start, to: end }
 			const look = async (first: End, last: End) => {
 				ends = ` Looked from "${put(first)}" to "${put(last)}".`
 				return {
@@ -99,11 +103,35 @@ export const searchTransitTool = createTool({
 			}
 		}
 		catch (error) {
+			const noTimetable = error instanceof LookupError && error.kind === 'unsupported-region' && error.provider === 'transitous'
+				? error.message
+				: undefined
+			// In South Korea Kakao Map knows the routes where no timetable has a connection. Routes, not departures.
+			const routes = noTimetable && korea
+				? await kakaoRoutes(korea).catch(() => undefined)
+				: undefined
+			if (routes && korea) {
+				return {
+					status: 'success' as const,
+					result: {
+						from: {
+							name: from.name,
+							at: put(korea.from),
+						},
+						to: {
+							name: to.name,
+							at: put(korea.to),
+						},
+						timetable: `${noTimetable} What follows are Kakao Map's routes for this way: which lines, how long, what it costs. They are for no date and no time: say that the departures are on the link.`,
+						...routes,
+					},
+				}
+			}
 			return {
 				status: 'error' as const,
 				// No connection or no timetable is said as it is, with where the ends were put: a wrong place on the map looks the same.
-				errorMessage: error instanceof LookupError && error.kind === 'unsupported-region' && error.provider === 'transitous'
-					? `${error.message}${ends}`
+				errorMessage: noTimetable
+					? `${noTimetable}${ends}`
 					: explain(error),
 			}
 		}

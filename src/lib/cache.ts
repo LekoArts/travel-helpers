@@ -28,6 +28,10 @@ export const DAILY_LIMITS: Record<string, number> = {
 	// The second is asked only when the first is used up.
 	'google-place-details': 150,
 	'google-places': 50,
+	// Kakao Map, for South Korea, see `kakao.ts`. Free: 100,000 place searches of each kind and 1,000 routes a day.
+	'kakao-keyword': 1000,
+	'kakao-category': 1000,
+	'kakao-transit': 300,
 	// Ticketmaster's free key allows 5,000 a day.
 	'ticketmaster': 1000,
 	// Cached fares. Travelpayouts names no daily number, only a limit per minute.

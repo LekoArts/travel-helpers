@@ -441,6 +441,7 @@
 		<tr><td><code>conditions</code></td><td>Open-Meteo: air quality, sea, elevation</td><td>none</td><td>1 hour, elevation 30 days</td></tr>
 		<tr><td><code>solar_times</code></td><td>Calculated: sunrise, sunset, golden and blue hour, the sun's bearing</td><td>none</td><td>no limit</td><td>not kept</td></tr>
 		<tr><td><code>travel_guide</code></td><td>Wikivoyage: a guide by section</td><td>none</td><td>2,000</td><td>7 days</td></tr>
+		<tr><td><code>find_places</code>, <code>search_transit</code> in South Korea</td><td>Kakao Map: places by category or name, nearest first, in Korean, without hours or ratings; routes with lines, minutes and fare where no timetable has a connection, for no date and no time</td><td><code>KAKAO_REST_API_KEY</code>, optional</td><td>1,000 per kind of place search, 300 routes</td><td>not kept</td></tr>
 		<tr><td><code>search_events</code></td><td>Ticketmaster: ticketed events near a point in a date range</td><td><code>TICKETMASTER_API_KEY</code>, optional</td><td>1,000</td><td>6 hours</td></tr>
 		<tr><td><code>find_airports</code></td><td>OurAirports, reduced and kept in the repository: airports with scheduled service</td><td>none</td><td>no request</td><td>in the repository</td></tr>
 		<tr><td><code>indicative_fares</code></td><td>Travelpayouts: cached fares for a route and month, never an offer</td><td><code>TRAVELPAYOUTS_TOKEN</code>, optional</td><td>200</td><td>1 day</td></tr>
@@ -536,7 +537,7 @@
 	</tbody>
 </table>
 </div>
-<p>Not proven live, only locally or in tests: a profile update from what a person wrote in a trip post; a rule watch on its schedule and its post in Discord; a specialist's line on a place's page; <code>save_plan</code> against the platform's Knowledge; the Ticketmaster and Travelpayouts lookups against a real answer (no keys yet; Google's was read live on 2026-12-04); the Overpass lookup (the public server was busy); any of the new agents on Claude. The checks are in <a href="../testing/e2e-test-plan.md"><code>docs/testing/e2e-test-plan.md</code></a>.</p>
+<p>Not proven live, only locally or in tests: a profile update from what a person wrote in a trip post; a rule watch on its schedule and its post in Discord; a specialist's line on a place's page; <code>save_plan</code> against the platform's Knowledge; the Ticketmaster, Travelpayouts and Kakao lookups against a real answer (no keys yet; Google's was read live on 2026-12-04); the Overpass lookup (the public server was busy); any of the new agents on Claude. The checks are in <a href="../testing/e2e-test-plan.md"><code>docs/testing/e2e-test-plan.md</code></a>.</p>
 <p>Left out on purpose:</p>
 <ul>
 	<li><b>Approving a change before it happens.</b> Nothing books, pays or writes outside Knowledge, so there is nothing to approve yet.</li>

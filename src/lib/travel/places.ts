@@ -1,6 +1,7 @@
 import process from 'node:process'
 import { z } from 'zod'
 import { DAY_MS, httpFailure, LookupError, lookups } from '../cache'
+import { inKorea, KAKAO_CATEGORIES, kakaoPlaces, kakaoSetUp } from './kakao'
 import { sitelinks } from './notability'
 
 /** A point on the map. */
@@ -368,25 +369,60 @@ export function byNotability(places: Place[], counts: Record<string, number>): P
  * Places of the given kinds around a point, nearest first. Ranked by
  * `notable`, the nearest 40 are fetched whatever the limit, counted at
  * Wikidata and put best known first; the limit cuts after that.
+ *
+ * In South Korea, with Kakao set up, the kinds Kakao has a category for come
+ * from Kakao Map and the rest from Geoapify. Not for `notable`: Kakao has no
+ * Wikidata entries to count. When Kakao fails or finds nothing, Geoapify
+ * answers for every kind as it does elsewhere.
  */
 export async function findPlaces({ around, kinds, radiusM, limit, rank = 'near', name }: PlaceSearch): Promise<Place[]> {
 	const most = Math.min(Math.max(Math.round(limit), 1), MOST)
 	const point = `${around.lon.toFixed(4)},${around.lat.toFixed(4)}`
-	const { features, retrievedAt } = await geoapify('/v2/places', {
-		categories: [
-			...new Set(kinds.flatMap(kind => PLACE_KINDS[kind])),
-		].join(','),
-		filter: `circle:${point},${Math.min(Math.max(Math.round(radiusM), 100), 20_000)}`,
-		bias: `proximity:${point}`,
-		limit: String(rank === 'notable'
-			? MOST
-			: most),
-		lang: 'en',
-		...(name?.trim() && {
-			name: name.trim(),
-		}),
-	}, placesSchema, PLACES_MAX_AGE_MS)
-	const places = features.flatMap(feature => toPlace(feature.properties, retrievedAt) ?? [])
+	const mapped = async (wanted: PlaceKind[]): Promise<Place[]> => {
+		const { features, retrievedAt } = await geoapify('/v2/places', {
+			categories: [
+				...new Set(wanted.flatMap(kind => PLACE_KINDS[kind])),
+			].join(','),
+			filter: `circle:${point},${Math.min(Math.max(Math.round(radiusM), 100), 20_000)}`,
+			bias: `proximity:${point}`,
+			limit: String(rank === 'notable'
+				? MOST
+				: most),
+			lang: 'en',
+			...(name?.trim() && {
+				name: name.trim(),
+			}),
+		}, placesSchema, PLACES_MAX_AGE_MS)
+		return features.flatMap(feature => toPlace(feature.properties, retrievedAt) ?? [])
+	}
+	const atKakao = kinds.filter(kind => KAKAO_CATEGORIES[kind])
+	if (rank === 'near' && atKakao.length > 0 && kakaoSetUp() && inKorea(around)) {
+		const found = await kakaoPlaces({
+			around,
+			kinds: atKakao,
+			radiusM,
+			limit: most,
+			name,
+		}).catch((error: unknown) => {
+			if (error instanceof LookupError)
+				return []
+			throw error
+		})
+		if (found.length > 0) {
+			const others = kinds.filter(kind => !KAKAO_CATEGORIES[kind])
+			// What Kakao found is an answer on its own when the other map fails.
+			const rest = others.length > 0
+				? await mapped(others).catch(() => [])
+				: []
+			return [
+				...found,
+				...rest,
+			]
+				.sort((a, b) => (a.distanceM ?? Infinity) - (b.distanceM ?? Infinity))
+				.slice(0, most)
+		}
+	}
+	const places = await mapped(kinds)
 	if (rank === 'near')
 		return places
 	return byNotability(places, await sitelinks(places.flatMap(place => place.wikidata ?? []))).slice(0, most)

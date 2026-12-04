@@ -26,7 +26,7 @@ For every check, unless it says otherwise:
 |---|---|---|
 | P1 | `pnpm check && pnpm lint:fix && pnpm test` on the merged branch | All pass |
 | P2 | Keys in `.env.production`: `MASTRA_GATEWAY_API_KEY`, `RESTCOUNTRIES_API_KEY`, `GEOAPIFY_API_KEY`, `ORS_API_KEY`, `TRAVELER_SIGNING_KEY`, `SUBSCRIPTION_SECRET_KEY`, `TRAVEL_ROSTER`, the platform and Knowledge variables | Each has a value. `TRAVELER_SIGNING_KEY` and `SUBSCRIPTION_SECRET_KEY` are the ones production already uses, not new ones |
-| P3 | Optional keys you decided on: `GOOGLE_MAPS_API_KEY`, `TICKETMASTER_API_KEY`, `TRAVELPAYOUTS_TOKEN`, `TRAVEL_CONTACT` | Present or left out on purpose. Write down which, for section 9 |
+| P3 | Optional keys you decided on: `GOOGLE_MAPS_API_KEY`, `KAKAO_REST_API_KEY`, `TICKETMASTER_API_KEY`, `TRAVELPAYOUTS_TOKEN`, `TRAVEL_CONTACT` | Present or left out on purpose. Write down which, for section 9 |
 | P4 | Schedules in Studio, before the deploy | No schedule for `concert-scout`. That scout was renamed to `event-scout`; an old schedule would run a kind that no longer exists. Delete any you find |
 | P5 | `node scripts/claude-login.mjs status` | `signedIn: true` with an expiry in the future. If not, `login` |
 | P6 | `node scripts/knowledge-mcp.mjs pages kn_21f293f7-50bc-4373-b08b-cd0bfb1835ed` (no `write`) | Lists twelve entries: eight personas, `fleet`, `place-page`, `lookups`, the specialist role rules. Read them once |
@@ -165,6 +165,7 @@ Do each line in the state you chose in P3, and the other state only if you want 
 | X2 | `search_events` (Ticketmaster) | W7 or "What's on in Lisbon on 13 March 2027?" lists ticketed events with date, venue and link | The agent says it searched the web instead |
 | X3 | `indicative_fares` (Travelpayouts) | A1 shows fares labelled cached and indicative with the date they were found | A1 shows web fares only |
 | X4 | Google's monthly cap | Do not test by spending it. Check that the month's count in `provider_calls` is far below 800 for `google-place-details` and for `google-places` after all tests, and that Google's billing report shows "Place Details Enterprise" and "Text Search Essentials (IDs Only)", not "Text Search Enterprise" | |
+| X5 | Kakao Map (`KAKAO_REST_API_KEY`) | "Korean barbecue near Seoul Station" lists places with Korean names, a translation and a `place.map.kakao.com` link; the trace shows `find_places` with source Kakao Map. "How do I get from Seoul Station to Gangnam Station by public transport on <a date two months out>?" gives Kakao's routes with lines, minutes and the fare in won, and says they are for no date and no time | The same questions are answered from OpenStreetMap and the web; no request to `dapi.kakao.com` |
 
 ## 10. Failures
 
@@ -271,6 +272,7 @@ These were left out of the build, so there is nothing to test: approvals, bookin
 | X2 | | | |
 | X3 | | | |
 | X4 | | | |
+| X5 | | | |
 | F1a | | | |
 | F1b | | | |
 | F2 | | | |
