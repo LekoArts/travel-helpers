@@ -14,6 +14,8 @@ const LOOKS_UP: Record<string, string> = {
 	'google-places': 'place ratings',
 	'ticketmaster': 'events',
 	'travelpayouts': 'fares',
+	'gdacs': 'natural hazards',
+	'usgs': 'earthquake',
 }
 
 /** One plain sentence on why a lookup failed, for a tool's `errorMessage`. */

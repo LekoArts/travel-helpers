@@ -28,6 +28,9 @@ export const DAILY_LIMITS: Record<string, number> = {
 	'ticketmaster': 1000,
 	// Cached fares. Travelpayouts names no daily number, only a limit per minute.
 	'travelpayouts': 200,
+	// Natural hazards, both public and without a key. GDACS is one answer for the whole world.
+	'gdacs': 200,
+	'usgs': 500,
 }
 
 export const HOUR_MS = 60 * 60 * 1000

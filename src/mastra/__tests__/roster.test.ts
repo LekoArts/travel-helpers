@@ -8,8 +8,10 @@ import { eventScout } from '../agents/event-scout'
 import { flights } from '../agents/flights'
 import { food } from '../agents/food'
 import { itinerary } from '../agents/itinerary'
+import { photography } from '../agents/photography'
+import { requirements } from '../agents/requirements'
 import { transport } from '../agents/transport'
-import { fleet } from '../fleet'
+import { fleet, runScopes } from '../fleet'
 import { askAgentTool } from '../tools/ask-agent-tool'
 
 const agents = [
@@ -21,6 +23,8 @@ const agents = [
 	accommodation,
 	food,
 	budget,
+	requirements,
+	photography,
 	eventScout,
 	dealWatch,
 ]
@@ -28,6 +32,15 @@ const agents = [
 describe('the fleet', () => {
 	it('has an agent for every entry of the roster and no other', () => {
 		expect(agents.map(agent => agent.id).sort()).toEqual(Object.keys(fleet).sort())
+		expect(agents).toHaveLength(12)
+	})
+
+	it('registers every agent of the roster at the top level, under its id', async () => {
+		const { mastra } = await import('../index')
+
+		expect(Object.keys(mastra.listAgents()).sort()).toEqual(Object.keys(fleet).sort())
+		for (const id of Object.keys(fleet))
+			expect(mastra.getAgent(id as keyof typeof fleet).id).toBe(id)
 	})
 
 	it('lets only the concierge start other agents, so no agent calls back or onward', async () => {
@@ -47,7 +60,12 @@ describe('the fleet', () => {
 				holders.push(agent.id)
 		}
 
-		expect(holders.sort()).toEqual(['concierge', 'destination-research', 'itinerary'])
+		expect(holders.sort()).toEqual([
+			'concierge',
+			'destination-research',
+			'itinerary',
+			'photography',
+		])
 		expect(await concierge.getInstructions()).toContain('one call to solar_times and no other agent')
 	})
 
@@ -92,7 +110,7 @@ describe('the fleet', () => {
 		}
 
 		expect(await holders('search_events')).toEqual(['destination-research', 'event-scout'])
-		expect(await holders('conditions')).toEqual(['destination-research', 'itinerary'])
+		expect(await holders('conditions')).toEqual(['destination-research', 'itinerary', 'photography'])
 		expect(await holders('find_airports')).toEqual(['flights', 'transport'])
 		expect(await holders('indicative_fares')).toEqual(['deal-watch', 'flights'])
 
@@ -110,5 +128,68 @@ describe('the fleet', () => {
 
 		expect(await check('itinerary')).toHaveProperty('issues')
 		expect(await check('transport')).not.toHaveProperty('issues')
+	})
+
+	it('lets the concierge ask about entry rules and about light, and tells it what each needs', async () => {
+		const check = (agent: string) => askAgentTool.inputSchema!['~standard'].validate({ agent, request: 'Taiwan in May' })
+
+		expect(await check('requirements')).not.toHaveProperty('issues')
+		expect(await check('photography')).not.toHaveProperty('issues')
+		expect(askAgentTool.description).toContain('- requirements: ')
+		expect(askAgentTool.description).toContain('- photography: ')
+
+		const instructions = await concierge.getInstructions()
+		expect(instructions).toContain('to requirements; viewpoints, the light for a picture and trails to photography')
+		expect(instructions).toContain('requirements needs the nationality in the question')
+		expect(instructions).toContain('In a trip\'s post ask each traveler for theirs')
+		expect(instructions).toContain('Never read out what a profile or a private area holds about a person\'s documents')
+	})
+
+	it('gives the two new specialists their lookups and nothing that edits, plans, watches or asks', async () => {
+		expect(Object.keys(await requirements.listTools()).sort()).toEqual([
+			'country',
+			'foreign_office',
+			'hazards',
+			'web_fetch',
+			'web_search',
+		])
+		expect(Object.keys(await photography.listTools()).sort()).toEqual([
+			'conditions',
+			'find_places',
+			'forecast',
+			'solar_times',
+			'travel_times',
+			'web_fetch',
+			'web_search',
+		])
+		expect(fleet.requirements.role).toBe('specialist')
+		expect(fleet.photography.role).toBe('specialist')
+
+		const entry = await requirements.getInstructions()
+		expect(entry).toContain('When the question names no nationality, give no answer on who may enter')
+		expect(entry).toContain('Entry rules come only from official pages')
+		expect(entry).toContain('check the official pages again shortly before departure')
+		expect(entry).toContain('Never promise that someone will be let in, and never say a place is safe')
+
+		const light = await photography.getInstructions()
+		expect(light).toContain('Work out the direction of the light from the bearing')
+		expect(light).toContain('come only from the official page of the park, the trail or the authority')
+		expect(light).toContain('Never promise that a place can be reached or entered')
+	})
+
+	it('gives no specialist or scout the scopes to edit Knowledge or reach a private area', () => {
+		const subject = {
+			orgId: 'org',
+			userId: 'alice',
+			tripIds: ['lisbon'],
+		}
+
+		for (const id of Object.keys(fleet) as (keyof typeof fleet)[]) {
+			const scopes = runScopes(id, subject)
+			const edits = scopes.filter(scope => scope.endsWith(':edit') || scope.startsWith('private:'))
+			expect(edits, id).toEqual(id === 'concierge'
+				? ['org:org:edit', 'trip:org:lisbon:edit', 'private:org:alice']
+				: [])
+		}
 	})
 })

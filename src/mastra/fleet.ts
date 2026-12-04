@@ -52,6 +52,14 @@ export const fleet = {
 		role: 'specialist',
 		description: 'Works out what the trip costs from found prices and estimates, and adds it up per person, day and category.',
 	},
+	'requirements': {
+		role: 'specialist',
+		description: 'Works out what a traveler needs to enter a country and stay safe there: visas, entry forms, passport validity, customs, permits, advisories, recent natural hazards, emergency numbers. Needs the nationality in the question.',
+	},
+	'photography': {
+		role: 'specialist',
+		description: 'Works out where and when the light is good and what a walk outdoors takes: viewpoints, sunrise and sunset spots, the direction of the light, trails.',
+	},
 	'event-scout': {
 		role: 'scout',
 		description: 'Looks for what is on during a trip that fits its travelers: concerts, festivals, exhibitions, sports, markets.',

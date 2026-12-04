@@ -15,6 +15,8 @@ import { eventScout } from './agents/event-scout'
 import { flights } from './agents/flights'
 import { food } from './agents/food'
 import { itinerary } from './agents/itinerary'
+import { photography } from './agents/photography'
+import { requirements } from './agents/requirements'
 import { transport } from './agents/transport'
 import { forumChannelIds, handlers, resolveResourceId, rosterSize } from './channels'
 import { knowledge } from './knowledge'
@@ -42,6 +44,8 @@ export const mastra = new Mastra({
 		accommodation,
 		food,
 		budget,
+		requirements,
+		photography,
 		'event-scout': eventScout,
 		'deal-watch': dealWatch,
 	},
