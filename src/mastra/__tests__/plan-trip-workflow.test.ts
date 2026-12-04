@@ -273,6 +273,33 @@ describe('plan-trip', () => {
 		expect(result.notConsidered).toEqual(['The weather could not be looked up.', 'Public holidays could not be looked up.'])
 	})
 
+	it('takes the country for the holidays from the map when the travelers named none', async () => {
+		const { mastra } = fleet({
+			'destination-research': async () => ({ candidates: [] }),
+			'itinerary': async () => good,
+		})
+		const result = await planned(mastra, {
+			...input,
+			limits: { ...far, countryCode: undefined },
+		})
+		expect(getGlobalHolidays).toHaveBeenCalledWith('PT', 2099)
+		expect(result.notConsidered).toEqual([])
+	})
+
+	it('says that holidays are not in the plan when no country is known', async () => {
+		vi.mocked(findLocation).mockResolvedValue(undefined)
+		const { mastra } = fleet({
+			'destination-research': async () => ({ candidates: [] }),
+			'itinerary': async () => good,
+		})
+		const result = await planned(mastra, {
+			...input,
+			limits: { ...far, countryCode: undefined },
+		})
+		expect(getGlobalHolidays).not.toHaveBeenCalled()
+		expect(result.notConsidered).toContain('The country of "Lisbon, Portugal" is not known, so public holidays are not in the plan.')
+	})
+
 	it('uses what past years had for dates far out, and asks for no forecast', async () => {
 		const { mastra, asked } = fleet({
 			'destination-research': async () => ({ candidates: [] }),
@@ -542,6 +569,7 @@ describe('plan-trip', () => {
 		async function endsCalledOff(answers: (cancel: () => Promise<unknown>) => Parameters<typeof fleet>[0], extra: Record<string, unknown> = {}) {
 			let run!: { cancel: () => Promise<unknown> }
 			const { mastra, asked } = fleet(answers(() => run.cancel()))
+			const warn = vi.spyOn(mastra.getLogger(), 'warn')
 			const started = await start(mastra, {
 				...input,
 				...extra,
@@ -550,6 +578,8 @@ describe('plan-trip', () => {
 			const ended = await started.done
 			expect(ended.status).not.toBe('success')
 			expect(ended).not.toHaveProperty('result.plan')
+			// Called off is not a lookup that failed: no branch went on without its part.
+			expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('goes without'), expect.anything())
 			return asked
 		}
 

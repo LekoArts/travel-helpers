@@ -126,6 +126,18 @@ describe('mergeCandidates', () => {
 		])
 		expect(merged).toMatchObject({ openingHours: 'Tu-Su 10:00-13:00,14:00-18:00', hoursSource: 'official', source: 'knowledge' })
 	})
+
+	it('takes the hours of the second entry when the first has none, though both are from the map', () => {
+		const [merged] = mergeCandidates([
+			[
+				place({ name: 'Museu Nacional do Azulejo', openingHours: null, hoursSource: 'map' }),
+			],
+			[
+				place({ name: 'Museu Nacional do Azulejo', openingHours: 'Mo-Su 10:00-18:00', hoursSource: 'map' }),
+			],
+		])
+		expect(merged).toMatchObject({ openingHours: 'Mo-Su 10:00-18:00', hoursSource: 'map' })
+	})
 })
 
 describe('rankCandidates', () => {

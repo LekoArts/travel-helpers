@@ -117,9 +117,6 @@ interface Run { mastra: Mastra, requestContext: RequestContext, runId: string, a
 const ASKED = ['itinerary', 'destination-research', 'budget'] as const
 type Asked = typeof ASKED[number]
 
-/** The thread a run's planner writes in. Removed when the run is over. */
-export const planThread = (runId: string): string => `itinerary:${runId}`
-
 /** Every thread a run may have made, with the agent whose memory holds it. */
 export function planThreads(runId: string): { agent: Asked, thread: string }[] {
 	return ASKED.map(agent => ({ agent, thread: `${agent}:${runId}` }))
@@ -227,17 +224,19 @@ const holidays = createStep({
 	id: 'holidays',
 	inputSchema: planInputSchema,
 	outputSchema: holidaysSchema,
-	execute: async ({ inputData: { limits }, mastra, requestContext, runId, abortSignal }) => {
+	execute: async ({ inputData: { destination, limits }, mastra, requestContext, runId, abortSignal }) => {
 		const run = {
 			mastra,
 			requestContext,
 			runId,
 			abortSignal,
 		}
-		const country = limits.countryCode?.toUpperCase()
-		if (!country)
-			return { holidays: [], note: null }
 		return branch<z.infer<typeof holidaysSchema>>(run, { holidays: [], note: 'Public holidays could not be looked up.' }, async () => {
+			// The country the travelers named, else the one the map puts the destination in.
+			const country = (limits.countryCode ?? (await findLocation(destination))?.countryCode)?.toUpperCase()
+			if (!country)
+				return { holidays: [], note: `The country of "${destination}" is not known, so public holidays are not in the plan.` }
+			abortSignal.throwIfAborted()
 			const years = [
 				...new Set([limits.startDate, limits.endDate].map(day => Number(day.slice(0, 4)))),
 			]

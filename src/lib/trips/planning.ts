@@ -10,10 +10,13 @@ import { planRequest } from './plan'
 /** How long a whole plan may take, from research to costs. */
 export const PLAN_TIME_MS = 12 * 60_000
 
-/** The trip's days, first to last. Sixty at most: a plan for more is not one plan. */
+/** The most days one plan covers. The plan tool refuses a longer trip, so no day is dropped unsaid. */
+export const MAX_DAYS = 60
+
+/** The trip's days, first to last. */
 export function tripDays({ startDate, endDate }: Pick<PlanLimits, 'startDate' | 'endDate'>): string[] {
 	const days: string[] = []
-	for (let day = Date.parse(`${startDate}T00:00:00Z`); day <= Date.parse(`${endDate}T00:00:00Z`) && days.length < 60; day += 86_400_000)
+	for (let day = Date.parse(`${startDate}T00:00:00Z`); day <= Date.parse(`${endDate}T00:00:00Z`) && days.length < MAX_DAYS; day += 86_400_000)
 		days.push(new Date(day).toISOString().slice(0, 10))
 	return days
 }

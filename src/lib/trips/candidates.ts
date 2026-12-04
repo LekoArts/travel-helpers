@@ -81,7 +81,8 @@ function samePlace(a: Candidate, b: Candidate): boolean {
 
 /** One entry out of two for the same place: the first one's words, and whatever either knows. */
 function join(a: Candidate, b: Candidate): Candidate {
-	const hours = HOURS_RANK[b.hoursSource] > HOURS_RANK[a.hoursSource] && b.openingHours?.trim()
+	// Hours that are there before none, then the better source.
+	const hours = b.openingHours?.trim() && (!a.openingHours?.trim() || HOURS_RANK[b.hoursSource] > HOURS_RANK[a.hoursSource])
 		? b
 		: a
 	const located = a.lat !== null && a.lon !== null

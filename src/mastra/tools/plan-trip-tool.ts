@@ -3,7 +3,7 @@ import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
 import { narrowTraveler, setTraveler } from '../../lib/trips/access'
 import { limitsSchema, planText } from '../../lib/trips/plan'
-import { PLAN_TIME_MS } from '../../lib/trips/planning'
+import { MAX_DAYS, PLAN_TIME_MS } from '../../lib/trips/planning'
 import { plans } from '../../lib/trips/plans'
 import { currentTraveler } from '../traveler'
 import { PLAN_WORKFLOW, plannedSchema, planThreads } from '../workflows/plan-trip'
@@ -35,6 +35,8 @@ export const planTripTool = createTool({
 			return { status: 'error' as const, errorMessage: 'Planning only works in a conversation with a traveler.' }
 		if (limits.endDate < limits.startDate)
 			return { status: 'error' as const, errorMessage: 'The trip ends before it starts.' }
+		if ((Date.parse(limits.endDate) - Date.parse(limits.startDate)) / 86_400_000 >= MAX_DAYS)
+			return { status: 'error' as const, errorMessage: `One plan covers ${MAX_DAYS} days at most. Ask for a part of the trip.` }
 		// As with ask_agent: the planner works on the asker's trip and no other.
 		const traveler = narrowTraveler(asker, asker.tripId)
 		if (!traveler)

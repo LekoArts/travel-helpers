@@ -1,9 +1,9 @@
 import type { Traveler } from '../../lib/trips/access'
 import { RequestContext } from '@mastra/core/request-context'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setTraveler } from '../../lib/trips/access'
 import { planTripTool } from '../tools/plan-trip-tool'
-import { planThread } from '../workflows/plan-trip'
+import { planThreads } from '../workflows/plan-trip'
 
 // The checked plans of a test file are its own, in memory: files run side by side, and one on disk gets locked.
 vi.mock('../../lib/db', async () => {
@@ -67,7 +67,59 @@ function plan(mastra: unknown, abortSignal?: AbortSignal, traveler: Traveler = i
 	return planTripTool.execute!(input, { mastra, requestContext, abortSignal } as never) as Promise<{ status: string, errorMessage?: string, result?: { planId: string | null, plan: string } }>
 }
 
+/** The working notes of every agent a run asks: research, the planner and the costs. */
+const notes = planThreads('run-1').map(({ thread }) => thread).sort()
+const removed = (fleet: ReturnType<typeof fleetWith>) => fleet.deleteThread.mock.calls.map(([thread]) => thread).sort()
+
 describe('plan_trip', () => {
+	afterEach(() => {
+		vi.useRealTimers()
+	})
+
+	it('stops a run that takes longer than twelve minutes, says so, and removes its notes', async () => {
+		vi.useFakeTimers()
+		let end!: (done: unknown) => void
+		const fleet = fleetWith(() => new Promise(resolve => (end = resolve)))
+		// As a run does: it ends once it was told to stop, and not before.
+		fleet.run.cancel.mockImplementation(async () => end({ status: 'canceled' }))
+		const answer = plan(fleet.mastra)
+		fleet.ready()
+		// No waiting on the clock here: it would move the time the run was started at.
+		await vi.advanceTimersByTimeAsync(0)
+		expect(fleet.run.start).toHaveBeenCalled()
+
+		await vi.advanceTimersByTimeAsync(12 * 60_000 - 1)
+		expect(fleet.run.cancel).not.toHaveBeenCalled()
+		await vi.advanceTimersByTimeAsync(1)
+		expect(fleet.run.cancel).toHaveBeenCalledTimes(1)
+
+		expect(await answer).toMatchObject({
+			status: 'error',
+			errorMessage: expect.stringContaining('longer than 12 minutes'),
+		})
+		expect(removed(fleet)).toEqual(notes)
+	})
+
+	it('refuses a trip of more days than one plan covers, and starts nothing', async () => {
+		const fleet = fleetWith(async () => ({ status: 'success' }))
+		const requestContext = new RequestContext()
+		setTraveler(requestContext, inPost)
+		const ask = (endDate: string) => planTripTool.execute!({
+			...input,
+			limits: { ...input.limits, startDate: '2027-03-01', endDate },
+		}, { mastra: fleet.mastra, requestContext } as never)
+		expect(await ask('2027-04-30')).toMatchObject({
+			status: 'error',
+			errorMessage: expect.stringContaining('60 days'),
+		})
+		expect(fleet.createRun).not.toHaveBeenCalled()
+		fleet.ready()
+		expect(await ask('2027-04-29')).not.toMatchObject({
+			errorMessage: expect.stringContaining('60 days'),
+		})
+		expect(fleet.createRun).toHaveBeenCalledTimes(1)
+	})
+
 	it('starts no plan that was called off while its run was being set up', async () => {
 		const fleet = fleetWith(async () => ({ status: 'success' }))
 		const caller = new AbortController()
@@ -81,7 +133,7 @@ describe('plan_trip', () => {
 			errorMessage: expect.stringContaining('called off'),
 		})
 		expect(fleet.run.start).not.toHaveBeenCalled()
-		expect(fleet.deleteThread).toHaveBeenCalledWith(planThread('run-1'))
+		expect(removed(fleet)).toEqual(notes)
 	})
 
 	it('does not ask for a run when it was called off before', async () => {
@@ -105,7 +157,7 @@ describe('plan_trip', () => {
 			status: 'error',
 			errorMessage: expect.stringContaining('canceled'),
 		})
-		expect(fleet.deleteThread).toHaveBeenCalledWith(planThread('run-1'))
+		expect(removed(fleet)).toEqual(notes)
 	})
 
 	it('does not stop a run that ended before it was called off', async () => {
