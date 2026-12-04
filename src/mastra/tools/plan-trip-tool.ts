@@ -3,9 +3,10 @@ import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
 import { narrowTraveler, setTraveler } from '../../lib/trips/access'
 import { limitsSchema, planText } from '../../lib/trips/plan'
+import { PLAN_TIME_MS } from '../../lib/trips/planning'
 import { plans } from '../../lib/trips/plans'
 import { currentTraveler } from '../traveler'
-import { PLAN_WORKFLOW, plannedSchema, planThread } from '../workflows/plan-trip'
+import { PLAN_WORKFLOW, plannedSchema, planThreads } from '../workflows/plan-trip'
 
 /**
  * Have the trip's day plan written and checked. The plan comes back with what
@@ -13,13 +14,22 @@ import { PLAN_WORKFLOW, plannedSchema, planThread } from '../workflows/plan-trip
  */
 export const planTripTool = createTool({
 	id: 'plan-trip-tool',
-	description: 'Have a day-by-day plan written for a trip. The plan is measured and checked by code: dates, order, time to get between stops, walking, opening hours where they are known, and bookings kept as they are. Takes several minutes. Use it for a whole plan or to redo one after the travelers changed something; answer small questions about a day yourself.',
+	description: 'Have a day-by-day plan written for a trip. Places are researched first, with the weather and public holidays of the dates. The plan is measured and checked by code: dates, order, time to get between stops, walking, opening hours where they are known, and bookings kept as they are. Takes several minutes. Use it for a whole plan or to redo one after the travelers changed something; answer small questions about a day yourself.',
 	inputSchema: z.object({
 		request: z.string().min(1).describe('Everything the planner needs: the place, who travels, what they want and do not want, their pace, where they stay, what was already decided. To change an earlier plan, include that plan and what to change. The planner does not see this conversation.'),
+		destination: z.string().min(1).describe('The place the trip goes to, with its country, such as "Lisbon, Portugal". The weather is looked up for it'),
 		limits: limitsSchema,
+		interests: z.array(z.string()).default([]).describe('What the travelers like, one or two words each, such as "street food" or "architecture". Places that match come first'),
+		visited: z.array(z.string()).default([]).describe('Places the travelers said they have been to, by name, from the history in their profiles and from the trip. Empty when they named none; never guess'),
+		wantNew: z.boolean().default(false).describe('True when the travelers want only places new to them. Visited places are then left out'),
+		budget: z.object({
+			amount: z.number().positive(),
+			currency: z.string().length(3).describe('ISO 4217 code, for example "EUR"'),
+			travelers: z.number().int().positive(),
+		}).optional().describe('What the travelers want to spend on the days themselves, when they named a sum. The plan then comes back with its costs added up'),
 	}),
 	background: { enabled: true, timeoutMs: 900_000 },
-	execute: async ({ request, limits }, { mastra, requestContext, abortSignal }) => {
+	execute: async ({ request, destination, limits, interests, visited, wantNew, budget }, { mastra, requestContext, abortSignal }) => {
 		const asker = requestContext && currentTraveler(requestContext)
 		if (!asker || !mastra)
 			return { status: 'error' as const, errorMessage: 'Planning only works in a conversation with a traveler.' }
@@ -36,6 +46,8 @@ export const planTripTool = createTool({
 		const logger = mastra.getLogger()
 		let runId: string | undefined
 		let callOff: (() => void) | undefined
+		let outOfTime: ReturnType<typeof setTimeout> | undefined
+		let tookTooLong = false
 		try {
 			const run = await mastra.getWorkflow(PLAN_WORKFLOW).createRun()
 			runId = run.runId
@@ -45,18 +57,33 @@ export const planTripTool = createTool({
 			// Called off while the run was being set up: the listener came too late to hear it.
 			if (abortSignal?.aborted)
 				return calledOff
+			// The whole run has its time, research to costs. Past it the run is stopped like one called off.
+			outOfTime = setTimeout(() => {
+				tookTooLong = true
+				callOff?.()
+			}, PLAN_TIME_MS)
 			const plannerContext = new RequestContext()
 			setTraveler(plannerContext, traveler)
 			const done = await run.start({
-				inputData: { request, limits },
+				inputData: {
+					request,
+					destination,
+					limits,
+					interests,
+					visited,
+					wantNew,
+					budget,
+				},
 				requestContext: plannerContext,
 			})
+			if (tookTooLong)
+				return { status: 'error' as const, errorMessage: `The plan took longer than ${PLAN_TIME_MS / 60_000} minutes and was stopped. Ask for fewer days at once.` }
 			if (done.status !== 'success') {
 				return { status: 'error' as const, errorMessage: `The plan could not be written: ${done.status === 'failed'
 					? done.error.message
 					: done.status}` }
 			}
-			const { plan, issues, provisional, repaired } = plannedSchema.parse(done.result)
+			const { plan, issues, provisional, repaired, costs, notConsidered } = plannedSchema.parse(done.result)
 			// Kept as checked, so that save_plan can put this plan on the trip and not a retyped one.
 			const planId = traveler.tripId
 				? await plans.keep(traveler.tripId, { plan, issues, provisional }).catch((error) => {
@@ -79,6 +106,10 @@ export const planTripTool = createTool({
 					assumptions: plan.assumptions,
 					unknowns: plan.unknowns,
 					repaired,
+					// Only with a budget. Added up by code from costs the budget agent named.
+					costs,
+					// What a failed lookup kept out of the plan. The travelers should hear it.
+					notConsidered,
 				},
 			}
 		}
@@ -91,13 +122,15 @@ export const planTripTool = createTool({
 			}
 		}
 		finally {
+			clearTimeout(outOfTime)
 			if (callOff)
 				abortSignal?.removeEventListener('abort', callOff)
 			// The drafts are working notes: the plan that counts goes to the concierge, and into Knowledge from there.
 			// Removing them is tried once and can fail without changing the answer.
-			const notes = runId && planThread(runId)
-			if (notes) {
-				await mastra.getAgent('itinerary').getMemory().then(memory => memory?.deleteThread(notes)).catch(error => logger.warn('The notes of a finished plan could not be removed', { error }))
+			for (const { agent, thread } of runId
+				? planThreads(runId)
+				: []) {
+				await mastra.getAgent(agent).getMemory().then(memory => memory?.deleteThread(thread)).catch(error => logger.warn('The notes of a finished plan could not be removed', { error }))
 			}
 		}
 	},

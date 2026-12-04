@@ -1,7 +1,7 @@
 import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
 import { getEuroRates } from '../../lib/travel/apis'
-import { addUp, costSchema } from '../../lib/trips/costs'
+import { addUpAt, costSchema } from '../../lib/trips/costs'
 
 export const addUpCostsTool = createTool({
 	id: 'add-up-costs-tool',
@@ -14,35 +14,10 @@ export const addUpCostsTool = createTool({
 	}),
 	execute: async ({ costs, currency, travelers, days }) => {
 		try {
-			const codes = [
-				...new Set([
-					currency,
-					...costs.map(cost => cost.currency),
-				].map(code => code.toUpperCase())),
-			].filter(code => code !== 'EUR')
 			// One set of rates for the whole sum. A currency without a rate is left out, and the sum says so.
-			const { date, eur } = await getEuroRates()
-			const unitsPerEuro = Object.fromEntries(codes.flatMap((code) => {
-				const rate = eur[code.toLowerCase()]
-				return rate
-					? [
-							[code, rate] as const,
-						]
-					: []
-			}))
 			return {
 				status: 'success' as const,
-				result: {
-					...addUp(costs, {
-						currency,
-						travelers,
-						days,
-						unitsPerEuro,
-					}),
-					unitsPerEuro,
-					ratesFrom: date,
-					rounding: 'Each sum is rounded to cents by itself, so the parts need not add up to the total exactly.',
-				},
+				result: addUpAt(costs, { currency, travelers, days }, await getEuroRates()),
 			}
 		}
 		catch (error) {

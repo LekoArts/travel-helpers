@@ -22,6 +22,10 @@ const inPost: Traveler = {
 }
 const input = {
 	request: 'Two easy days in Lisbon.',
+	destination: 'Lisbon, Portugal',
+	interests: [],
+	visited: [],
+	wantNew: false,
 	limits: { startDate: '2027-03-13', endDate: '2027-03-14', fixed: [] },
 }
 
@@ -176,6 +180,8 @@ describe('plan_trip', () => {
 			},
 		],
 		repaired: false,
+		costs: null,
+		notConsidered: [],
 	}
 
 	it('keeps a checked plan for its trip and hands out the id to save it by', async () => {

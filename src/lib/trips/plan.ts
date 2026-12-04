@@ -100,8 +100,8 @@ export type Connect = (way: { from: Point, to: Point, at: string }) => Promise<{
 export const issueSchema = z.object({
 	/** An `error` makes the plan impossible as written. A `warning` is for the travelers to know. */
 	severity: z.enum(['error', 'warning']),
-	/** Set on what the opening hours found, so a caller can tell it from the rest. */
-	kind: z.enum(['closed']).optional(),
+	/** Set on what the opening hours, the ways between stops and the walking limit found, so a caller can tell them from the rest. */
+	kind: z.enum(['closed', 'travel-time', 'walk-limit']).optional(),
 	date: z.string().optional(),
 	message: z.string(),
 })
@@ -182,12 +182,26 @@ export function planRequest(request: string, limits: PlanLimits): string {
 		: 'nothing'}.`
 }
 
-/** What to tell the planner so it mends a plan: what was asked, the plan as it stands and each thing wrong with it. */
-export function repairRequest(asked: string, plan: Plan, issues: Issue[]): string {
+/** A day's stops in an order that code measured as a shorter walk. */
+export interface ShorterDay {
+	date: string
+	order: string[]
+}
+
+/**
+ * What to tell the planner so it mends a plan: what was asked, the plan as it
+ * stands and each thing wrong with it. `shorter` adds, for a day with too
+ * much way in it, an order of its stops that is a shorter walk; the planner
+ * may take it or not, and the plan is checked again either way.
+ */
+export function repairRequest(asked: string, plan: Plan, issues: Issue[], shorter: ShorterDay[] = []): string {
 	const errors = issues.filter(issue => issue.severity === 'error')
+	const orders = shorter.length > 0
+		? `\n\nA shorter walk, measured by code, would be these orders. They know nothing of opening hours or of what matters most to the travelers; take one where it helps and give each stop new times:\n${shorter.map(day => `- ${day.date}: ${day.order.map(name => `"${name}"`).join(', ')}`).join('\n')}`
+		: ''
 	return `${asked}\n\nYou wrote the plan below for this. It cannot work as written. Code measured the ways between the stops and checked the times and the opening hours. Give the whole plan again with these fixed, and change nothing else. A stop that is closed moves to a time or a day when its hours say it is open, or makes way for something else:\n${errors.map(issue => `- ${issue.date
 		? `${issue.date}: `
-		: ''}${issue.message}`).join('\n')}\n\nThe plan as it stands:\n${JSON.stringify(plan)}`
+		: ''}${issue.message}`).join('\n')}${orders}\n\nThe plan as it stands:\n${JSON.stringify(plan)}`
 }
 
 const minutesOf = (clock: string): number => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3))
@@ -284,8 +298,9 @@ export async function measurePlan(plan: Plan, measure: (points: Point[], mode: T
 export function checkPlan(plan: Plan, limits: PlanLimits, legs: Leg[]): Checked {
 	const issues: Issue[] = []
 	const provisional: Provisional[] = []
-	const error = (message: string, on?: string): void => void issues.push({
+	const error = (message: string, on?: string, kind?: Issue['kind']): void => void issues.push({
 		severity: 'error',
+		...(kind && { kind }),
 		...(on && { date: on }),
 		message,
 	})
@@ -327,7 +342,7 @@ export function checkPlan(plan: Plan, limits: PlanLimits, legs: Leg[]): Checked 
 			if (stop.arriveBy === 'transit') {
 				if (leg?.measured === 'timetable' && leg.minutes !== null) {
 					if (leg.minutes > gap)
-						error(`"${before.name}" to "${stop.name}" by public transport takes ${leg.minutes} minutes from ${before.end} by the timetable (${leg.via}), but the plan leaves ${gap}.`, day.date)
+						error(`"${before.name}" to "${stop.name}" by public transport takes ${leg.minutes} minutes from ${before.end} by the timetable (${leg.via}), but the plan leaves ${gap}.`, day.date, 'travel-time')
 				}
 				else {
 					warning(`"${before.name}" to "${stop.name}" by public transport is not checked against a timetable (${leg?.unasked
@@ -343,10 +358,10 @@ export function checkPlan(plan: Plan, limits: PlanLimits, legs: Leg[]): Checked 
 			if (stop.arriveBy === 'walk' && leg.km !== null)
 				walkedKm += leg.km
 			if (leg.minutes > gap)
-				error(`"${before.name}" to "${stop.name}" takes ${leg.minutes} minutes by ${stop.arriveBy} (${leg.km} km), but the plan leaves ${gap}.`, day.date)
+				error(`"${before.name}" to "${stop.name}" takes ${leg.minutes} minutes by ${stop.arriveBy} (${leg.km} km), but the plan leaves ${gap}.`, day.date, 'travel-time')
 		})
 		if (limits.maxWalkKmPerDay !== undefined && walkedKm > limits.maxWalkKmPerDay)
-			error(`${Math.round(walkedKm * 10) / 10} km of walking between stops, over the limit of ${limits.maxWalkKmPerDay} km.`, day.date)
+			error(`${Math.round(walkedKm * 10) / 10} km of walking between stops, over the limit of ${limits.maxWalkKmPerDay} km.`, day.date, 'walk-limit')
 	}
 
 	// Each booking is one stop and each booked stop one booking, with the same name, day and times.
