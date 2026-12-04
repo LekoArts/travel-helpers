@@ -9,7 +9,7 @@ const LOOKS_UP: Record<string, string> = {
 	'open-meteo': 'weather',
 	'wikivoyage': 'travel guide',
 	'transitous': 'public transport',
-	'overpass': 'opening hours',
+	'nominatim': 'opening hours',
 	'wikidata': 'place notability',
 	'google-places': 'place ratings',
 	'google-place-ids': 'place ratings',

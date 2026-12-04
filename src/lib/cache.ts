@@ -19,7 +19,7 @@ export const DAILY_LIMITS: Record<string, number> = {
 	// Public transport timetables, run by volunteers: keep it low.
 	'transitous': 300,
 	// Opening hours of one named stop. The public server is often busy, so a miss is expected.
-	'overpass': 200,
+	'nominatim': 200,
 	// How many Wikipedia editions write about a place. One question covers a whole search.
 	'wikidata': 200,
 	// Google Places, see `place-details.ts`. Finding a place's id is free.

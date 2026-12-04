@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LookupError } from '../../cache'
-import { fromOverpass, hoursNear, openAt, stopHours } from '../hours'
+import { fromNominatim, hoursNear, openAt, pace, stopHours } from '../hours'
+
+pace.apartMs = 0
 
 // The lookup store of a test file is its own, in memory: files run side by side, and one on disk gets locked.
 vi.mock('../../db', async () => {
@@ -80,35 +82,31 @@ describe('openAt', () => {
 	})
 })
 
-// The shape Overpass documents for `out tags` in JSON. Not recorded live: the public server was at capacity on 2026-12-04.
-const answer = {
-	version: 0.6,
-	elements: [
-		{
-			type: 'node',
-			id: 1,
-			tags: { amenity: 'cafe', name: 'Café A Brasileira', opening_hours: 'Mo-Su 08:00-24:00' },
-		},
-		{
-			type: 'way',
-			id: 2,
-			tags: {
-				'tourism': 'museum',
-				'name': 'Museu Nacional do Azulejo',
-				'name:en': 'National Tile Museum',
-				'opening_hours': 'Tu-Su 10:00-18:00',
-			},
-		},
-		{
-			type: 'node',
-			id: 3,
-			tags: { amenity: 'atm', opening_hours: '24/7' },
-		},
-		{ type: 'node', id: 4 },
-	],
-}
+// The shape of a Nominatim search answer with `extratags` and `namedetails`, cut down from live answers of 2026-12-04.
+const answer = [
+	{
+		name: 'A Brasileira',
+		category: 'amenity',
+		type: 'cafe',
+		extratags: { opening_hours: 'Mo-Su 08:00-24:00' },
+		namedetails: { 'name': 'A Brasileira', 'name:pt': 'A Brasileira' },
+	},
+	{
+		name: 'Museu Nacional do Azulejo',
+		category: 'tourism',
+		type: 'museum',
+		extratags: { opening_hours: 'Tu-Su 10:00-18:00', website: 'https://example.org' },
+		namedetails: { 'name': 'Museu Nacional do Azulejo', 'name:en': 'National Tile Museum' },
+	},
+	{
+		name: 'Multibanco',
+		extratags: { opening_hours: '' },
+		namedetails: { name: 'Multibanco' },
+	},
+	{ name: 'Chafariz', extratags: null, namedetails: null },
+]
 
-// Answers are stored by position, and the store outlives a test run: every run asks about its own spot.
+// Answers are stored by name and position, and the store outlives a test: every test asks about its own spot.
 function spot() {
 	return {
 		lat: Number((Math.random() * 60).toFixed(4)),
@@ -119,29 +117,39 @@ function spot() {
 describe('hoursNear', () => {
 	afterEach(() => vi.unstubAllGlobals())
 
-	const overpass = (body: unknown, status = 200) => {
-		const fetchMock = vi.fn(async () => new Response(JSON.stringify(body), { status }))
+	const nominatim = (body: unknown, status = 200) => {
+		const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify(body), { status }))
 		vi.stubGlobal('fetch', fetchMock)
 		return fetchMock
 	}
 
-	it('finds the hours of the place with that name, in any of its names', async () => {
-		const fetchMock = overpass(answer)
+	it('asks the map for the name around the stop, and finds its hours in any of its names', async () => {
+		const fetchMock = nominatim(answer)
 
 		const at = spot()
 
 		expect(await hoursNear({ name: 'National Tile Museum', ...at })).toBe('Tu-Su 10:00-18:00')
-		expect(await hoursNear({ name: 'museu nacional do azulejo', ...at })).toBe('Tu-Su 10:00-18:00')
+		expect(await hoursNear({ name: 'National Tile Museum', ...at })).toBe('Tu-Su 10:00-18:00')
 		// The second question is answered from the stored answer.
 		expect(fetchMock).toHaveBeenCalledTimes(1)
-		const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
-		expect(url).toBe('https://overpass-api.de/api/interpreter')
-		expect(new URLSearchParams(String(init.body)).get('data')).toContain(`nwr(around:80,${at.lat.toFixed(4)},${at.lon.toFixed(4)})[opening_hours]`)
-		expect(new Headers(init.headers).get('User-Agent')).toContain('travel-helpers')
+		const [url, init] = fetchMock.mock.calls[0]!
+		const asked = new URL(url)
+		expect(asked.origin + asked.pathname).toBe('https://nominatim.openstreetmap.org/search')
+		expect(asked.searchParams.get('q')).toBe('National Tile Museum')
+		expect(asked.searchParams.get('bounded')).toBe('1')
+		expect(asked.searchParams.get('extratags')).toBe('1')
+		// The box is some 300 m to each side of the stop, west, north, east, south.
+		expect(asked.searchParams.get('viewbox')).toBe([
+			at.lon - 0.003,
+			at.lat + 0.003,
+			at.lon + 0.003,
+			at.lat - 0.003,
+		].map(side => side.toFixed(4)).join(','))
+		expect(new Headers(init!.headers).get('User-Agent')).toContain('travel-helpers')
 	})
 
 	it('never takes a neighbour\'s hours', async () => {
-		overpass(answer)
+		nominatim(answer)
 
 		expect(await hoursNear({
 			name: 'Pastelaria Benard',
@@ -150,15 +158,13 @@ describe('hoursNear', () => {
 	})
 
 	it('does not open a museum by the hours of the café named after it', async () => {
-		overpass({
-			elements: [
-				{
-					type: 'node',
-					id: 9,
-					tags: { name: 'Café do Museu Nacional do Azulejo', opening_hours: 'Mo-Su 09:00-19:00' },
-				},
-			],
-		})
+		nominatim([
+			{
+				name: 'Café do Museu Nacional do Azulejo',
+				extratags: { opening_hours: 'Mo-Su 09:00-19:00' },
+				namedetails: { name: 'Café do Museu Nacional do Azulejo' },
+			},
+		])
 
 		expect(await hoursNear({
 			name: 'Museu Nacional do Azulejo',
@@ -167,27 +173,38 @@ describe('hoursNear', () => {
 	})
 
 	it('keeps only named places with hours', () => {
-		expect(fromOverpass(answer).map(place => place.names)).toEqual([
-			['Café A Brasileira'],
+		expect(fromNominatim(answer).map(place => place.names)).toEqual([
+			['A Brasileira'],
 			['Museu Nacional do Azulejo', 'National Tile Museum'],
 		])
 	})
 
-	it('matches a name without its accents, by either name in brackets, and never a shorter or longer one', async () => {
-		overpass(answer)
+	it('matches a name without its accents, and never a shorter or longer one', async () => {
+		nominatim(answer)
 		const at = spot()
 
-		expect(await hoursNear({ name: 'Cafe a Brasileira', ...at })).toBe('Mo-Su 08:00-24:00')
-		expect(await hoursNear({ name: 'Tile Museum (Museu Nacional do Azulejo)', ...at })).toBe('Tu-Su 10:00-18:00')
-		// One name holding the other whole is another place: "Café do Museu Nacional do Azulejo" is not the museum.
-		expect(await hoursNear({ name: 'A Brasileira', ...at })).toBeUndefined()
-		expect(await hoursNear({ name: 'Café do Museu Nacional do Azulejo', ...at })).toBeUndefined()
+		expect(await hoursNear({ name: 'a brasileira', ...at })).toBe('Mo-Su 08:00-24:00')
+		expect(await hoursNear({ name: 'Museu Nacional do Azulejó', ...at })).toBe('Tu-Su 10:00-18:00')
+		// One name holding the other whole is another place.
+		expect(await hoursNear({ name: 'Café A Brasileira', ...at })).toBeUndefined()
 		expect(await hoursNear({ name: 'Museu', ...at })).toBeUndefined()
-		expect(await hoursNear({ name: 'Cafe', ...at })).toBeUndefined()
 	})
 
-	it('refuses an answer that is not Overpass\'s shape, and stores nothing of it', async () => {
-		const fetchMock = overpass({ remark: 'runtime error' })
+	it('asks by the name before the brackets, then by the one inside', async () => {
+		const fetchMock = vi.fn(async (url: string) => new Response(JSON.stringify(new URL(url).searchParams.get('q') === 'Museu Nacional do Azulejo'
+			? answer
+			: [])))
+		vi.stubGlobal('fetch', fetchMock)
+
+		expect(await hoursNear({
+			name: 'Tile Museum (Museu Nacional do Azulejo)',
+			...spot(),
+		})).toBe('Tu-Su 10:00-18:00')
+		expect(fetchMock.mock.calls.map(([url]) => new URL(url).searchParams.get('q'))).toEqual(['Tile Museum', 'Museu Nacional do Azulejo'])
+	})
+
+	it('refuses an answer that is not Nominatim\'s shape, and stores nothing of it', async () => {
+		const fetchMock = nominatim({ error: 'Unable to geocode' })
 		const at = spot()
 
 		await expect(hoursNear({ name: 'X', ...at })).rejects.toMatchObject({ kind: 'upstream-invalid' })
@@ -196,12 +213,39 @@ describe('hoursNear', () => {
 	})
 
 	it('names a busy server as a passing failure', async () => {
-		overpass('at capacity', 502)
+		nominatim('busy', 503)
 
 		await expect(hoursNear({
 			name: 'X',
 			...spot(),
-		})).rejects.toMatchObject({ kind: 'transient', provider: 'overpass' })
+		})).rejects.toMatchObject({ kind: 'transient', provider: 'nominatim' })
+	})
+
+	it('asks one at a time, a pause apart', async () => {
+		pace.apartMs = 40
+		const times: number[] = []
+		vi.stubGlobal('fetch', vi.fn(async () => {
+			times.push(Date.now())
+			return new Response('[]')
+		}))
+		try {
+			await Promise.all([
+				hoursNear({
+					name: 'One',
+					...spot(),
+				}),
+				hoursNear({
+					name: 'Two',
+					...spot(),
+				}),
+			])
+		}
+		finally {
+			pace.apartMs = 0
+		}
+
+		expect(times).toHaveLength(2)
+		expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(35)
 	})
 })
 
@@ -223,15 +267,13 @@ describe('stopHours', () => {
 			},
 		],
 	}
-	const overpass = {
-		elements: [
-			{
-				type: 'node',
-				id: 1,
-				tags: { name: 'Cafe Azul', opening_hours: 'Mo-Fr 09:00-19:00' },
-			},
-		],
-	}
+	const mapped = [
+		{
+			name: 'Cafe Azul',
+			extratags: { opening_hours: 'Mo-Fr 09:00-19:00' },
+			namedetails: { name: 'Cafe Azul' },
+		},
+	]
 	let n = 0
 	/** A spot no other test asked about, so nothing is remembered for it. */
 	const somewhere = () => ({ name: 'Cafe Azul', lat: 41 + (++n) / 1000, lon: -8.6 })
@@ -242,7 +284,7 @@ describe('stopHours', () => {
 			? new Response(JSON.stringify(String(url).endsWith(':searchText')
 					? google
 					: google.places[0]), { status: googleStatus })
-			: new Response(JSON.stringify(overpass)))
+			: new Response(JSON.stringify(mapped)))
 		vi.stubGlobal('fetch', fetched)
 		return fetched
 	}
@@ -269,7 +311,7 @@ describe('stopHours', () => {
 		expect(await stopHours(stop, 'missing')).toEqual({ text: 'Mo 08:00-20:00', by: 'Google Maps' })
 		expect(asked(fetched, 'googleapis.com/v1/places:searchText')).toBe(1)
 		expect(asked(fetched, 'googleapis.com/v1/places/ChIJcafe')).toBe(1)
-		expect(asked(fetched, 'overpass')).toBe(0)
+		expect(asked(fetched, 'nominatim')).toBe(0)
 	})
 
 	it('does not take the hours of a namesake across town for the stop\'s, and asks the map', async () => {
@@ -281,7 +323,7 @@ describe('stopHours', () => {
 
 		expect(await stopHours(stop, 'missing')).toBe('Mo-Fr 09:00-19:00')
 		expect(asked(fetched, 'googleapis.com/v1/places/ChIJcafe')).toBe(1)
-		expect(asked(fetched, 'overpass')).toBe(1)
+		expect(asked(fetched, 'nominatim')).toBe(1)
 	})
 
 	it('falls back to the map when Google cannot be asked', async () => {

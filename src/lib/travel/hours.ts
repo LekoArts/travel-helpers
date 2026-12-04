@@ -3,7 +3,7 @@ import process from 'node:process'
 import OpeningHours from 'opening_hours'
 import { z } from 'zod'
 import { DAY_MS, httpFailure, LookupError, lookups } from '../cache'
-import { isNamed } from './names'
+import { isNamed, namesIn } from './names'
 import { googleHours } from './place-details'
 import { USER_AGENT } from './places'
 
@@ -75,33 +75,29 @@ export function openAt(text: string | null | undefined, { from, until, countryCo
 	}
 }
 
-const overpassSchema = z.object({
-	elements: z.array(z.object({
-		tags: z.record(z.string(), z.unknown()).optional(),
-	})),
-})
+const nominatimSchema = z.array(z.object({
+	name: z.string().optional().catch(undefined),
+	extratags: z.record(z.string(), z.unknown()).nullish().catch(undefined),
+	namedetails: z.record(z.string(), z.unknown()).nullish().catch(undefined),
+}))
 
 interface Mapped { names: string[], openingHours: string }
 
-const NAME_TAGS = [
-	'name',
-	'name:en',
-	'int_name',
-	'official_name',
-	'alt_name',
-	'short_name',
-]
-
-/** What the map has with opening hours within 80 m of a point. Exported for tests. */
-export function fromOverpass(data: unknown): Mapped[] {
-	const parsed = overpassSchema.safeParse(data)
+/** The named places with opening hours in a Nominatim answer. Exported for tests. */
+export function fromNominatim(data: unknown): Mapped[] {
+	const parsed = nominatimSchema.safeParse(data)
 	if (!parsed.success)
-		throw new LookupError('upstream-invalid', 'overpass', 'Overpass gave an answer that cannot be read')
-	return parsed.data.elements.flatMap(({ tags = {} }) => {
-		const openingHours = tags.opening_hours
-		const names = NAME_TAGS.flatMap(tag => typeof tags[tag] === 'string'
-			? (tags[tag] as string).split(';')
-			: [])
+		throw new LookupError('upstream-invalid', 'nominatim', 'Nominatim gave an answer that cannot be read')
+	return parsed.data.flatMap(({ name, extratags, namedetails }) => {
+		const openingHours = extratags?.opening_hours
+		const names = [
+			...new Set([
+				name,
+				...Object.values(namedetails ?? {}),
+			].flatMap(known => typeof known === 'string'
+				? known.split(';')
+				: [])),
+		]
 		return typeof openingHours === 'string' && openingHours.trim() && names.length > 0
 			? [
 					{
@@ -113,25 +109,57 @@ export function fromOverpass(data: unknown): Mapped[] {
 	})
 }
 
+/** Half the side of the box a stop's place is looked for in, in degrees: some 300 m. */
+const REACH_DEG = 0.003
+/** Nominatim's public server asks for one request a second at most. Tests set the wait to nothing. */
+export const pace = { apartMs: 1100 }
+let last = Promise.resolve()
+function inTurn<T>(ask: () => Promise<T>): Promise<T> {
+	const answer = last.then(ask)
+	last = answer.then(() => undefined, () => undefined).then(() => new Promise(resolve => setTimeout(resolve, pace.apartMs)))
+	return answer
+}
+
 /**
  * The opening hours OpenStreetMap has for a named place at a position, as
- * its `opening_hours` text. Nothing when the map has no such place there or
- * no hours for it: a neighbour's hours are never taken instead.
+ * its `opening_hours` text, asked of Nominatim, the map's own search. Nothing
+ * when the map has no place of that name there or no hours for it: a
+ * neighbour's hours are never taken instead. A stop written "English (Local)"
+ * is asked for by the name before the brackets, then by the one inside.
  */
 export async function hoursNear({ name, lat, lon }: Point & { name: string }): Promise<string | undefined> {
-	const at = `${lat.toFixed(4)},${lon.toFixed(4)}`
-	const mapped = await lookups.cached('overpass', `hours:${at}`, 7 * DAY_MS, async () => {
-		const res = await fetch('https://overpass-api.de/api/interpreter', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': USER_AGENT },
-			body: new URLSearchParams({ data: `[out:json][timeout:10];nwr(around:80,${at})[opening_hours];out tags 40;` }),
-			signal: AbortSignal.timeout(15_000),
-		})
-		if (!res.ok)
-			throw httpFailure('overpass', res.status, `Overpass request failed (${res.status})`)
-		return fromOverpass(await res.json().catch(() => undefined))
-	})
-	return mapped.find(place => place.names.some(known => isNamed(name, known)))?.openingHours
+	const box = [
+		lon - REACH_DEG,
+		lat + REACH_DEG,
+		lon + REACH_DEG,
+		lat - REACH_DEG,
+	].map(side => side.toFixed(4)).join(',')
+	const asked = [
+		...new Set(namesIn(name).slice(1).map(written => written.replace(/\s+/g, ' ').trim()).filter(Boolean)),
+	]
+	for (const written of asked) {
+		const mapped = await lookups.cached('nominatim', `hours:${written.toLowerCase()}@${box}`, 7 * DAY_MS, () => inTurn(async () => {
+			const res = await fetch(`https://nominatim.openstreetmap.org/search?${new URLSearchParams({
+				q: written,
+				format: 'jsonv2',
+				extratags: '1',
+				namedetails: '1',
+				limit: '10',
+				bounded: '1',
+				viewbox: box,
+			})}`, {
+				headers: { 'User-Agent': USER_AGENT },
+				signal: AbortSignal.timeout(15_000),
+			})
+			if (!res.ok)
+				throw httpFailure('nominatim', res.status, `Nominatim request failed (${res.status})`)
+			return fromNominatim(await res.json().catch(() => undefined))
+		}))
+		const found = mapped.find(place => place.names.some(known => isNamed(name, known)))?.openingHours
+		if (found)
+			return found
+	}
+	return undefined
 }
 
 /**
