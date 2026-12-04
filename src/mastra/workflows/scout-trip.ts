@@ -120,9 +120,6 @@ async function tellTrip(mastra: Mastra, tripId: string, agentId: string, finding
 
 type Report = z.infer<typeof reportSchema>
 type Tell = (mastra: Mastra, tripId: string, agentId: string, findings: Finding[], receipts: Pick<Handover<Finding>, 'claim' | 'unclaim' | 'settle'>) => Promise<HandedOver | undefined>
-/** How long a change a run stored and did not settle is waited for. No run tells anything this long after it began. */
-const PENDING_KEPT_MS = 24 * 60 * 60 * 1000
-
 interface Log { warn: (message: string, data?: Record<string, unknown>) => void, error: (message: string, data?: Record<string, unknown>) => void }
 
 /** What a run of the workflow works with. Tests hand in their own. */
@@ -155,7 +152,7 @@ export function createScoutTrip({ ledger, states, forecast, hazards, zone, tell,
 	 * and record how each ended. What did not get through is offered again next
 	 * run, at most three times.
 	 */
-	async function offer(mastra: Mastra, log: Log, tripId: string, agentId: string, findings: Finding[]): Promise<{ report: Report, told: string[] }> {
+	async function offer(mastra: Mastra, log: Log, tripId: string, agentId: string, findings: Finding[], mayPost: () => Promise<boolean> = async () => true): Promise<{ report: Report, told: string[] }> {
 		// Holding the findings keeps a second run of this trip from telling them too.
 		const hold = await ledger.hold(tripId, agentId, findings.map(f => f.key))
 		if (hold.keys.length === 0) {
@@ -169,7 +166,8 @@ export function createScoutTrip({ ledger, states, forecast, hazards, zone, tell,
 		let givenUp: string[] = []
 		try {
 			handed = await tell(mastra, tripId, agentId, fresh, {
-				claim: key => ledger.claim(tripId, agentId, hold, key),
+				// A run that lost its watch posts nothing more: the run that has it now decides what the trip hears.
+				claim: async key => await mayPost() && ledger.claim(tripId, agentId, hold, key),
 				unclaim: key => ledger.unclaim(tripId, agentId, hold, key),
 				settle: key => ledger.settle(tripId, agentId, hold, [key], 'told'),
 			})
@@ -265,14 +263,11 @@ export function createScoutTrip({ ledger, states, forecast, hazards, zone, tell,
 				? stored.data.pending ?? []
 				: []
 			// A run that died after telling left its changes behind: the ledger says which of them got through.
-			const done = left.length > 0
-				? await settledOf(tripId, kind, left.map(change => change.key))
-				: []
 			const previous = caughtUp(same
 				? stored.data.items
-				: {}, left, done)
-			// A run that lost the watch may still be telling what it left: that stays until the ledger knows, or a day is over.
-			const waiting = left.filter(change => !done.includes(change.key) && change.at > now() - PENDING_KEPT_MS)
+				: {}, left, left.length > 0
+				? await settledOf(tripId, kind, left.map(change => change.key))
+				: [])
 			const observed = await observe(kind, { lat, lon, from, until })
 			if (!observed) {
 				await states.letGo(tripId, kind, taken)
@@ -283,22 +278,18 @@ export function createScoutTrip({ ledger, states, forecast, hazards, zone, tell,
 			let report: Report = { agent: kind, found: 0, told: 0 }
 			let settled: string[] = []
 			if (changed.length > 0) {
-				const pending = [
-					...waiting.filter(change => !changed.some(c => c.key === change.key)),
-					...changed.map(({ id, key, state }) => ({
-						id,
-						key,
-						state,
-						...seen[id]!.rank !== undefined && { rank: seen[id]!.rank },
-						...seen[id]!.also && { also: seen[id]!.also },
-						at: now(),
-					})),
-				]
+				const pending = changed.map(({ id, key, state }) => ({
+					id,
+					key,
+					state,
+					...seen[id]!.rank !== undefined && { rank: seen[id]!.rank },
+					...seen[id]!.also && { also: seen[id]!.also },
+				}))
 				if (!await states.hold(tripId, kind, taken, JSON.stringify({ place, items: previous, pending }))) {
 					log.warn('A rule watch ran longer than its hold, so nothing was told', { tripId, kind })
 					return report
 				}
-				const offered = await offer(mastra, log, tripId, kind, changed.map(({ key, title, detail, url }) => ({ key, title, detail, url })))
+				const offered = await offer(mastra, log, tripId, kind, changed.map(({ key, title, detail, url }) => ({ key, title, detail, url })), () => states.renew(tripId, kind, taken))
 				report = offered.report
 				for (const change of changed.filter(c => offered.told.includes(c.key))) {
 					// The sentence is this code's own: no words of a provider go into Knowledge.
@@ -317,14 +308,8 @@ export function createScoutTrip({ ledger, states, forecast, hazards, zone, tell,
 				settled = await settledOf(tripId, kind, changed.map(c => c.key))
 			}
 			const next = advance(previous, seen, changed, settled, observed.keep)
-			const still = waiting.filter(change => !changed.some(c => c.key === change.key))
-			if (!await states.put(tripId, kind, taken, JSON.stringify({
-				place,
-				items: next,
-				...still.length > 0 && { pending: still },
-			}))) {
+			if (!await states.put(tripId, kind, taken, JSON.stringify({ place, items: next })))
 				log.warn('A rule watch ran longer than its hold, so its state was not stored', { tripId, kind })
-			}
 			return report
 		}
 		catch (error) {

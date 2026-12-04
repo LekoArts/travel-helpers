@@ -16,6 +16,12 @@ vi.mock('../../lib/db', async () => {
 })
 
 const NOW = Date.parse('2027-03-10T06:00:00Z')
+const storm = {
+	flag: 'storm' as const,
+	value: 70,
+	unit: 'km/h' as const,
+	limit: 62,
+}
 const rain = {
 	flag: 'rain' as const,
 	value: 12,
@@ -542,7 +548,7 @@ describe('a watch by rule', () => {
 		expect(offered).toHaveLength(2)
 	})
 
-	it('catches up on a warning that a run which had lost the watch told late', async () => {
+	it('posts nothing from a run that lost the watch while it stalled', async () => {
 		// The first run stores what it is about to tell and then stalls for longer than its hold.
 		const stalled: { go?: () => void, wait?: Promise<void>, began: boolean } = { began: false }
 		stalled.wait = new Promise<void>((resolve) => {
@@ -555,15 +561,19 @@ describe('a watch by rule', () => {
 				stalled.wait = undefined
 				stalled.began = true
 				await wait
+				const told: string[] = []
 				for (const finding of findings) {
-					await receipts.claim!(finding.key)
+					// As in production: no claim, no post.
+					if (!await receipts.claim!(finding.key))
+						continue
 					await receipts.settle!(finding.key)
 					titles.push(finding.title)
+					told.push(finding.key)
 				}
 				return {
-					told: findings.map(f => f.key),
+					told,
 					skipped: [],
-					failed: [],
+					failed: findings.map(f => f.key).filter(key => !told.includes(key)),
 					stranded: [],
 					forgotten: [],
 				}
@@ -575,21 +585,41 @@ describe('a watch by rule', () => {
 		const slow = run()
 		await vi.waitFor(() => expect(stalled.began).toBe(true))
 
-		// Another server takes the watch over and sees a dry day: nothing to tell, and it does not forget what the first one left.
+		// Another server takes the watch over and sees a storm instead.
 		clock.now += 61 * 60 * 1000
 		world.days = [
-			forecastDay('2027-03-13'),
+			forecastDay('2027-03-13', [storm]),
 		]
-		expect(await run()).toEqual({ agent: 'weather', found: 0, told: 0 })
-
-		// Now the first run tells of rain, and cannot store that it did.
-		stalled.go!()
-		expect(await slow).toMatchObject({ found: 1, told: 1 })
-
-		// The next run reads it from the ledger and takes the warning back.
 		expect(await run()).toMatchObject({ found: 1, told: 1 })
-		expect(titles).toHaveLength(2)
-		expect(titles[1]).toContain('no longer')
+
+		// The first run wakes up: it may not post its rain any more.
+		stalled.go!()
+		expect(await slow).toMatchObject({ told: 0 })
+		expect(titles).toHaveLength(1)
+		expect(titles[0]).toContain('storm')
+
+		// And the trip hears nothing twice afterwards.
+		expect(await run()).toEqual({ agent: 'weather', found: 0, told: 0 })
+		expect(titles).toHaveLength(1)
+	})
+
+	it('keeps its watch through a long telling: each post starts the hold over', async () => {
+		const { run, world, clock, deps } = setup()
+		world.days = [
+			forecastDay('2027-03-13', [rain]),
+			forecastDay('2027-03-14', [rain]),
+		]
+		const claim = deps.ledger.claim
+		const takenOver: boolean[] = []
+		deps.ledger.claim = async (...args) => {
+			// Each post takes most of an hour, and another server tries for the watch meanwhile.
+			clock.now += 50 * 60 * 1000
+			takenOver.push(await deps.states.take('t1', 'weather') !== undefined)
+			return claim(...args)
+		}
+
+		expect(await run()).toMatchObject({ found: 2, told: 2 })
+		expect(takenOver).toEqual([false, false])
 		expect(await run()).toEqual({ agent: 'weather', found: 0, told: 0 })
 	})
 

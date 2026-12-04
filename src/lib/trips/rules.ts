@@ -60,8 +60,6 @@ export const watchStateSchema = z.object({
 		state: z.string(),
 		rank: z.number().optional(),
 		also: z.array(z.string()).optional(),
-		/** When the run stored it. One that is not settled is kept this long: its run may still be telling it. */
-		at: z.number(),
 	})).optional(),
 })
 export type Pending = NonNullable<z.infer<typeof watchStateSchema>['pending']>
