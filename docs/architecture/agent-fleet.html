@@ -190,9 +190,9 @@
 			<li>Read the travelers' profiles and let them decide what is worth offering.</li>
 			<li>Say what is missing instead of guessing. Never invent a flight number, time or price.</li>
 			<li>Add what was found to the trip in Knowledge.</li>
-			<li>Name the airports from <code>find_airports</code>. A fare from <code>indicative_fares</code> is cached and indicative, and is labelled so with its date.</li>
+			<li>Name the airports from <code>find_airports</code>. Search <code>search_flights</code> (Kiwi.com) first. Every price is given with when and where it was read; it is a price seen, not held.</li>
 		</ul></dd>
-		<dt>Tools</dt><dd><code>find_airports</code>, <code>indicative_fares</code>, <code>web_fetch</code>, <code>web_search</code></dd>
+		<dt>Tools</dt><dd><code>find_airports</code>, <code>search_flights</code>, <code>web_fetch</code>, <code>web_search</code></dd>
 		<dt>Knowledge</dt><dd>Reads the shared area. Adds to the one trip it was asked about. No private areas.</dd>
 		<dt>Voice</dt><dd>English, with sources and dates.</dd>
 		<dt>Model setting</dt><dd><code>SPECIALIST_MODEL</code></dd>
@@ -395,9 +395,9 @@
 			<li>A finding is a price that moved enough to act on: both prices, the date of each, and the page. Add today's price to the trip so the next run can compare.</li>
 			<li>A price seen for the first time is written down, not reported.</li>
 			<li>The key is the thing plus today's price in whole euros, so the same price is never told twice and a new price is a new finding.</li>
-			<li>A fare from <code>indicative_fares</code> is cached: it shows a direction, not an offer.</li>
+			<li>Today's price of a held flight comes from <code>search_flights</code> for the same flight, or from its page.</li>
 		</ul></dd>
-		<dt>Tools</dt><dd><code>indicative_fares</code>, <code>web_fetch</code>, <code>web_search</code></dd>
+		<dt>Tools</dt><dd><code>search_flights</code>, <code>web_fetch</code>, <code>web_search</code></dd>
 		<dt>Reports</dt><dd>Findings as data, like the event scout.</dd>
 		<dt>Knowledge</dt><dd>Reads the shared area. Adds to the one trip it runs for.</dd>
 		<dt>Model setting</dt><dd><code>SCOUT_MODEL</code></dd>
@@ -444,7 +444,7 @@
 		<tr><td><code>find_places</code>, <code>search_transit</code> in South Korea</td><td>Kakao Map: places by category or name, nearest first, in Korean, without hours or ratings; routes with lines, minutes and fare where no timetable has a connection, for no date and no time</td><td><code>KAKAO_REST_API_KEY</code>, optional</td><td>1,000 per kind of place search, 300 routes</td><td>not kept</td></tr>
 		<tr><td><code>search_events</code></td><td>Ticketmaster: ticketed events near a point in a date range</td><td><code>TICKETMASTER_API_KEY</code>, optional</td><td>1,000</td><td>6 hours</td></tr>
 		<tr><td><code>find_airports</code></td><td>OurAirports, reduced and kept in the repository: airports with scheduled service</td><td>none</td><td>no request</td><td>in the repository</td></tr>
-		<tr><td><code>indicative_fares</code></td><td>Travelpayouts: cached fares for a route and month, never an offer</td><td><code>TRAVELPAYOUTS_TOKEN</code>, optional</td><td>200</td><td>1 day</td></tr>
+		<tr><td><code>search_flights</code></td><td>Kiwi.com's public flight search (its MCP server): flights on given days with price, bags and a booking link; the price is as read</td><td>none</td><td>100</td><td>1 hour</td></tr>
 		<tr><td><code>hazards</code></td><td>GDACS alerts at orange or red, USGS earthquakes</td><td>none</td><td>200; 500</td><td>1 hour</td></tr>
 		<tr><td><code>weather</code></td><td>Open-Meteo: what is typical for the dates, from past years</td><td>none</td><td></td><td>not kept</td></tr>
 		<tr><td><code>country</code></td><td>REST Countries</td><td><code>RESTCOUNTRIES_API_KEY</code></td><td></td><td>30 days</td></tr>
@@ -537,14 +537,14 @@
 	</tbody>
 </table>
 </div>
-<p>Not proven live, only locally or in tests: a profile update from what a person wrote in a trip post; a rule watch on its schedule and its post in Discord; a specialist's line on a place's page; <code>save_plan</code> against the platform's Knowledge; the Ticketmaster and Travelpayouts lookups against a real answer (no keys yet; Kakao's place and route searches were read live on 2026-12-04, as was Google's); any of the new agents on Claude. The checks are in <a href="../testing/e2e-test-plan.md"><code>docs/testing/e2e-test-plan.md</code></a>.</p>
+<p>Not proven live, only locally or in tests: a profile update from what a person wrote in a trip post; a rule watch on its schedule and its post in Discord; a specialist's line on a place's page; <code>save_plan</code> against the platform's Knowledge; the Ticketmaster lookup against a real answer (no key yet; Kiwi.com flight search was read live on 2026-12-05; Kakao's place and route searches were read live on 2026-12-04, as was Google's); any of the new agents on Claude. The checks are in <a href="../testing/e2e-test-plan.md"><code>docs/testing/e2e-test-plan.md</code></a>.</p>
 <p>Left out on purpose:</p>
 <ul>
 	<li><b>Approving a change before it happens.</b> Nothing books, pays or writes outside Knowledge, so there is nothing to approve yet.</li>
 	<li><b>Tables for reservations, expenses and plan versions.</b> Knowledge is the record, and its pages are versioned.</li>
 	<li><b>Mail, calendar and files.</b> Each needs its own consent and token store.</li>
 	<li><b>Slash commands and calendar or route files.</b> Chat covers the commands.</li>
-	<li><b>Live inventory</b> of flights and rooms. Paid, or a partner approval is needed. Fares are cached and indicative; availability is never known.</li>
+	<li><b>Live inventory</b> of flights and rooms. Paid, or a partner approval is needed. Kiwi.com fares are prices seen at one moment, not held; room availability is never known.</li>
 	<li><b>Regional transit services.</b> One keyless source covers the need first.</li>
 	<li><b>Dashboards</b> for evaluations and provider health. The regression cases are tests.</li>
 	<li><b>A weather agent.</b> The lookups are tools on the agents that plan.</li>

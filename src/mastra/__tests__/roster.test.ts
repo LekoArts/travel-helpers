@@ -109,7 +109,7 @@ describe('the fleet', () => {
 		])
 	})
 
-	it('gives events, airports and cached fares to those who ask data before the web', async () => {
+	it('gives events, airports and flight prices to those who ask data before the web', async () => {
 		const holders = async (tool: string) => {
 			const ids = []
 			for (const agent of agents) {
@@ -122,14 +122,15 @@ describe('the fleet', () => {
 		expect(await holders('search_events')).toEqual(['destination-research', 'event-scout'])
 		expect(await holders('conditions')).toEqual(['destination-research', 'itinerary', 'photography'])
 		expect(await holders('find_airports')).toEqual(['flights', 'transport'])
-		expect(await holders('indicative_fares')).toEqual(['deal-watch', 'flights'])
+		expect(await holders('search_flights')).toEqual(['deal-watch', 'flights'])
+		expect(await holders('indicative_fares')).toEqual([])
 
 		expect(await eventScout.getInstructions()).toContain('Ask search_events first')
 		expect(await eventScout.getInstructions()).toContain('Then search the web for what it does not cover')
 		const flying = await flights.getInstructions()
 		expect(flying).toContain('Name the airports you searched from and to')
-		expect(flying).toContain('Label every fare from it as cached and indicative, with the day it was found')
-		expect(await dealWatch.getInstructions()).toContain('it is never the price you compare or report')
+		expect(flying).toContain('Give every price from it with its "seen" text')
+		expect(await dealWatch.getInstructions()).toContain('compare like with like')
 		expect(await itinerary.getInstructions()).toContain('goes on a day without a rain or storm flag when another day of the trip is free of them')
 	})
 

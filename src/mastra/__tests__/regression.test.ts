@@ -13,7 +13,8 @@ import { solarTimesTool } from '../tools/solar-times-tool'
  * The proposal's regression cases (spec 09), one named test each. No model is
  * asked in any of them. Cases that other files hold in full are named here:
  *
- * - Cached fare: fares.test.ts, "puts the cheapest first and marks every fare as indicative, with the day it was found".
+ * - Cached fare: flights.test.ts, "puts the cheapest first, leaves out what does not read, and says who had the price and when"
+ *   (amendment 11: live Kiwi.com fares replaced the cached Travelpayouts ones; each carries its source and when it was read).
  * - Quota exhausted: cache.test.ts, "stops asking a provider at its daily limit and starts again the next day",
  *   "answers from an old copy when the limit is reached" and "names a used-up day as a quota failure".
  * - Injection in a travel page: delivery.test.ts, "offers the model none of the agent's tools";
