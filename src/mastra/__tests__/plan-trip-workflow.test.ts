@@ -9,7 +9,7 @@ import { findLocation } from '../../lib/travel/places'
 import { travelTimes } from '../../lib/travel/routes'
 import { getWeatherData } from '../../lib/travel/weather'
 import { setTraveler } from '../../lib/trips/access'
-import { plannedSchema, planThreads, planTrip } from '../workflows/plan-trip'
+import { KNOWLEDGE_READS, plannedSchema, planThreads, planTrip } from '../workflows/plan-trip'
 
 vi.mock('../../lib/db', async () => {
 	const { createClient } = await import('@libsql/client')
@@ -109,15 +109,17 @@ function fleet(answers: Partial<Record<'itinerary' | 'destination-research' | 'b
 	const mastra = new Mastra({
 		workflows: { 'plan-trip': planTrip },
 	})
-	const asked: { agent: string, question: string, thread: string, structured: boolean, maxSteps: number }[] = []
+	const asked: { agent: string, question: string, thread: string, structured: boolean, maxSteps: number, activeTools?: string[] }[] = []
 	vi.spyOn(mastra, 'getAgent').mockImplementation(((agent: keyof typeof answers) => ({
-		generate: async (question: string, options: { abortSignal: AbortSignal, memory: { thread: string }, structuredOutput?: unknown, maxSteps: number }) => {
+		listTools: async () => ({ find_places: {}, web_search: {}, web_fetch: {} }),
+		generate: async (question: string, options: { abortSignal: AbortSignal, memory: { thread: string }, structuredOutput?: unknown, maxSteps: number, activeTools?: string[] }) => {
 			asked.push({
 				agent,
 				question,
 				thread: options.memory.thread,
 				structured: Boolean(options.structuredOutput),
 				maxSteps: options.maxSteps,
+				activeTools: options.activeTools,
 			})
 			const answer = answers[agent]
 			if (!answer)
@@ -231,6 +233,27 @@ describe('plan-trip', () => {
 		expect(draft.match(/"name":"Castelo de São Jorge"/g)).toHaveLength(1)
 		expect(draft.indexOf('Castelo de São Jorge')).toBeLessThan(draft.indexOf('Sé de Lisboa'))
 		expect(asked.find(a => a.agent === 'destination-research')!.question).toContain('Read the place\'s page in Knowledge before any lookup')
+	})
+
+	it('lets research read Knowledge but not write it, and leaves the planner its tools', async () => {
+		const { mastra, asked } = fleet({
+			'destination-research': async () => ({
+				candidates: [candidate],
+			}),
+			'itinerary': async () => good,
+		})
+		await planned(mastra, input)
+		const researching = asked.find(a => a.agent === 'destination-research')!
+		expect(researching.activeTools).toEqual([
+			'find_places',
+			'web_search',
+			'web_fetch',
+			...KNOWLEDGE_READS,
+		])
+		expect(researching.activeTools).not.toContain('knowledge_page')
+		expect(researching.activeTools).not.toContain('knowledge_note')
+		expect(researching.question).toContain('Write nothing to Knowledge in this run.')
+		expect(asked.find(a => a.agent === 'itinerary')!.activeTools).toBeUndefined()
 	})
 
 	it('still yields a plan when research fails, and says what it went without', async () => {

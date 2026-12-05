@@ -122,13 +122,33 @@ export function planThreads(runId: string): { agent: Asked, thread: string }[] {
 	return ASKED.map(agent => ({ agent, thread: `${agent}:${runId}` }))
 }
 
-/** Ask one agent for an answer of a given shape, for the traveler the run was started for. */
-async function ask<T>({ mastra, requestContext, runId, abortSignal }: Run, agent: Asked, question: string, schema: z.ZodType<T>): Promise<T> {
+/** The Knowledge tools that only read. A run asked for `readOnly` gets these and none that write. */
+export const KNOWLEDGE_READS = [
+	'knowledge_list',
+	'knowledge_search',
+	'knowledge_read',
+	'knowledge_activity',
+]
+
+/**
+ * Ask one agent for an answer of a given shape, for the traveler the run was started for.
+ * `readOnly` leaves the agent its own tools and Knowledge's reading ones: what it
+ * read on the web while planning cannot reach a page.
+ */
+async function ask<T>({ mastra, requestContext, runId, abortSignal }: Run, agent: Asked, question: string, schema: z.ZodType<T>, { readOnly = false } = {}): Promise<T> {
 	const traveler = currentTraveler(requestContext)
 	if (!traveler)
 		throw new Error('A plan is written for a traveler')
-	const run = await mastra.getAgent(agent).generate(question, {
+	const asked = mastra.getAgent(agent)
+	const activeTools = readOnly
+		? [
+				...Object.keys(await asked.listTools({ requestContext })),
+				...KNOWLEDGE_READS,
+			]
+		: undefined
+	const run = await asked.generate(question, {
 		requestContext,
+		...(activeTools && { activeTools }),
 		// One thread per run: two plans written at once do not read each other's drafts.
 		memory: {
 			resource: memoryOwner(traveler),
@@ -139,7 +159,6 @@ async function ask<T>({ mastra, requestContext, runId, abortSignal }: Run, agent
 		structuredOutput: { schema },
 	})
 	// Checked here as well: of the answer, what an agent read on the web gets no further than these fields.
-	// What the agent wrote to Knowledge on the way is bounded by its scopes, not by this.
 	const answer = schema.safeParse(run.object)
 	if (!answer.success)
 		throw new Error(`The ${agent} agent ended without a usable answer`)
@@ -174,9 +193,9 @@ const research = createStep({
 			const days = tripDays(limits).length
 			const { candidates } = await ask(run, 'destination-research', `Find places worth a visit for a day plan of ${destination}, ${limits.startDate} to ${limits.endDate}. Return candidates only, no write-up: around ${Math.min(MAX_CANDIDATES, days * 15)} of them, sights and activities first, some places to eat.
 
-Read the place's page in Knowledge before any lookup. What it holds comes first: return each place it names with source knowledge, and with the hours under "Hours confirmed" as openingHours with hoursSource official. Then fill what is missing: find_places with rank notable for sights, the travel guide, the web. Take positions, Wikidata ids, opening hours and counts from find_places unchanged; leave a field null when you do not have it.${interests.length > 0
+Read the place's page in Knowledge before any lookup. What it holds comes first: return each place it names with source knowledge, and with the hours under "Hours confirmed" as openingHours with hoursSource official. Then fill what is missing: find_places with rank notable for sights, the travel guide, the web. Take positions, Wikidata ids, opening hours and counts from find_places unchanged; leave a field null when you do not have it. Write nothing to Knowledge in this run.${interests.length > 0
 	? `\n\nThe travelers' interests: ${interests.join(', ')}.`
-	: ''}\n\nWhat the travelers asked for:\n${request}`, researchSchema)
+	: ''}\n\nWhat the travelers asked for:\n${request}`, researchSchema, { readOnly: true })
 			return {
 				candidates: candidates.slice(0, MAX_CANDIDATES),
 				note: null,
