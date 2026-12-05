@@ -25,5 +25,5 @@ Read [`docs/architecture/agent-fleet.html`](docs/architecture/agent-fleet.html) 
 
 ## More detail
 
-- Adding or changing an outside lookup: [`agent_docs/lookups.md`](agent_docs/lookups.md).
+- Adding or changing an outside lookup: [`docs/lookups.md`](docs/lookups.md).
 - Manual checks after a deploy: [`docs/testing/e2e-test-plan.md`](docs/testing/e2e-test-plan.md).

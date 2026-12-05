@@ -12,4 +12,4 @@ Put every provider answer on the shared path, `cachedJson()` in `src/lib/travel/
 
 `src/lib/travel/places.ts` and `foreign-office.ts` are working examples.
 
-`src/lib/travel/countries.ts` predates this path and keeps its own store for failure cooldown, stale retention and atomic list replacement. Do not copy that design into a new provider.
+`src/lib/travel/countries.ts` keeps its own bulk store for failure cooldown, stale retention and atomic list replacement, though each page still goes through `fetchJson()`. Do not copy that store design into a single-answer provider.

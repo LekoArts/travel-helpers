@@ -1,11 +1,31 @@
 # Travel Helpers
 
-Travel Helpers is a fleet of travel agents for Discord. A traveler writes in a trip's forum post. The concierge answers, or asks a specialist and posts the answer back. It runs on [Mastra](https://mastra.ai).
+Travel Helpers is a fleet of travel agents for Discord, built on [Mastra](https://mastra.ai). Each forum post is one trip. The concierge is the only agent a traveler talks to: it answers directly, or asks a specialist and posts the answer back in the same post. People can also write to the concierge in a DM.
 
-- **Ask:** country facts, exchange rates, travel advice, holidays, weather, sunrise and sunset, or a web search.
-- **Plan:** research places, rank them, write a day plan, and check travel times, opening hours and costs in code before the traveler sees it.
-- **Watch:** follow events, deals, weather or hazards for a trip, and post only what changed.
-- **Checked answers:** the agent writes the plan. Code checks times, hours and costs. Outside answers are checked against schemas, cached where allowed, and counted against a daily limit.
+## The fleet
+
+| Agent                | What it covers                                                                                                                           |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Concierge            | Talks to the traveler, asks specialists, and decides what to post.                                                                       |
+| Destination research | Sights, activities, neighbourhoods and practical advice. Uses maps and travel guides before the web.                                     |
+| Flights              | Finds and compares flight options, with prices and bags.                                                                                 |
+| Transport            | Trains, buses, ferries, cars, transfers and passes. Checks timetables and measures walking, cycling and driving times.                   |
+| Accommodation        | Which part of town to stay in and which places, with travel times to the rest of the trip.                                               |
+| Food                 | What and where to eat and drink, fitted to the travelers and the plan.                                                                   |
+| Itinerary            | Writes the day-by-day plan through `plan_trip`, which checks it before anyone sees it.                                                   |
+| Budget               | Works out costs from found prices and estimates, per person, day and category.                                                           |
+| Requirements         | Visas, entry forms, passport validity, customs, permits, travel advice, hazards and emergency numbers. Needs the traveler's nationality. |
+| Photography          | Viewpoints, light direction, sunrise and sunset spots, trails and outdoor walking times.                                                 |
+| Event scout          | Finds concerts, festivals, exhibitions, sports and markets during the trip.                                                              |
+| Deal watch           | Watches the prices that matter for the trip and reports meaningful changes.                                                              |
+
+The concierge can also answer direct questions about countries, exchange rates, public holidays, travel advice, weather, sunrise and sunset, opening hours, or search the web.
+
+A day plan is not posted as the model wrote it. Code checks opening hours, travel times and route order, adds up the costs, and folds in holidays and weather. If it finds an error, the itinerary gets one chance to fix it before the plan is posted.
+
+Watches run daily or weekly until the trip ends. The event scout and deal watch search for changes. Weather and hazard watches are rules in code: they compare each run with the last and call no model when nothing changed. The concierge decides which findings the trip should hear, and the workflow posts them.
+
+Outside answers are checked against schemas, cached where allowed, and counted against a daily limit.
 
 ## Start locally
 
