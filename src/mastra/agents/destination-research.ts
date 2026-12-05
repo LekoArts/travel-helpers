@@ -4,7 +4,7 @@ import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { Memory } from '@mastra/memory'
 import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
-import { knowledge, knowledgeScopes, persona } from '../knowledge'
+import { FOR_PLACE_PAGE, knowledge, knowledgeScopes, persona } from '../knowledge'
 import { modelFor } from '../models'
 import { conditionsTool } from '../tools/conditions-tool'
 import { countryTool } from '../tools/country-tool'
@@ -50,7 +50,7 @@ How you work:
 - Search the web for what the tools cannot know: what is on during the travel dates, what needs booking ahead, current prices, closures.
 - For things to do, give each with where it is, how long it takes, what it costs if a page showed it, and who among the travelers it suits. Leave out what does not fit these people.
 - Open the pages that matter instead of trusting a snippet, and name the source of each claim.
-- Write what stays true about the place to its place in Knowledge, and what belongs to this trip to the trip.
+- You cannot edit the place's page; the concierge does. End your answer with a section "${FOR_PLACE_PAGE}" holding what stays true about the place, one line each with its source and the day you read it, under the headings of the page place-page. Leave it out when you learned nothing lasting. What belongs to this trip alone goes to the trip.
 - Answer with a write-up the concierge can pass on: the few things that matter most first, then the detail by topic.
 - Say what you could not find. Never invent prices, opening times or availability.${mode.instructions
 	? `\n\n${mode.instructions}`

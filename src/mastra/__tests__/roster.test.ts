@@ -13,6 +13,7 @@ import { photography } from '../agents/photography'
 import { requirements } from '../agents/requirements'
 import { transport } from '../agents/transport'
 import { fleet, runScopes } from '../fleet'
+import { FOR_PLACE_PAGE } from '../knowledge'
 import { askAgentTool } from '../tools/ask-agent-tool'
 
 const agents = [
@@ -91,6 +92,25 @@ describe('the fleet', () => {
 			'photography',
 		])
 		expect(await concierge.getInstructions()).toContain('one call to solar_times and no other agent')
+	})
+
+	it('has specialists hand lasting place facts to the concierge, who alone saves them', async () => {
+		const proposers = []
+		for (const agent of agents) {
+			const told = await agent.getInstructions()
+			if (typeof told === 'string' && told.includes(`End your answer with a section "${FOR_PLACE_PAGE}"`))
+				proposers.push(agent.id)
+		}
+
+		expect(proposers.sort()).toEqual([
+			'accommodation',
+			'destination-research',
+			'food',
+			'photography',
+			'requirements',
+			'transport',
+		])
+		expect(await concierge.getInstructions()).toContain(`An answer can end with a section "${FOR_PLACE_PAGE}": add its lines to the place's page`)
 	})
 
 	it('gives the timetable to those who plan ways by public transport', async () => {
