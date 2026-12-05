@@ -29,7 +29,7 @@ For every check, unless it says otherwise:
 | P3 | Optional keys you decided on: `GOOGLE_MAPS_API_KEY`, `KAKAO_REST_API_KEY`, `TICKETMASTER_API_KEY`, `TRAVEL_CONTACT` | Present or left out on purpose. Write down which, for section 9 |
 | P4 | Schedules, before the deploy: Studio, or `GET /api/schedules` with `TRAVEL_API_TOKEN` (also with `?status=paused` and `?status=completed`) | No schedule for `concert-scout`. That scout was renamed to `event-scout`; an old schedule would run a kind that no longer exists. Delete any you find |
 | P5 | `node scripts/claude-login.mjs status` | `signedIn: true` with an expiry in the future. If not, `login` |
-| P6 | `node scripts/knowledge-mcp.mjs pages kn_21f293f7-50bc-4373-b08b-cd0bfb1835ed` (no `write`) | Lists twelve entries: eight personas, `fleet`, `place-page`, `lookups`, the specialist role rules. Read them once |
+| P6 | `node scripts/knowledge-mcp.mjs pages kn_21f293f7-50bc-4373-b08b-cd0bfb1835ed` (no `write`) | Lists sixteen entries: a persona for each of the twelve agents, `fleet`, `place-page`, `lookups`, the specialist role rules. Read them once |
 | P7 | Deploy: `mastra deploy --env-file .env.production`, then open `/health` | 200 |
 | P8 | `node scripts/claude-login.mjs check` and `search` after the deploy | A short answer, and one with a web search |
 | P9 | Studio, Agents | Twelve agents: `concierge`, `flights`, `destination-research`, `transport`, `itinerary`, `accommodation`, `food`, `budget`, `requirements`, `photography`, `event-scout`, `deal-watch`. Workflows: `plan-trip`, `scout-trip` |
@@ -44,7 +44,7 @@ During a deploy two servers run side by side for about three minutes. Do not sen
 |---|---|---|
 | K1 | `node scripts/knowledge-mcp.mjs pages kn_21f293f7-50bc-4373-b08b-cd0bfb1835ed write` | Each entry is reported as written. The script stops at the first one that fails and names it |
 | K2 | If a write answers 403 (it has twice before: once for angle brackets in a body, once for the `traveler-interview` page) | Write that page through the SDK instead: a one-off `.mts` script that imports `knowledge` from `src/mastra/knowledge.ts`, run with production's Knowledge variables, calling `knowledge.upsertPage` with the entry's scope, key, name and body. Then run K1 again; written pages show as unchanged |
-| K3 | Studio, Knowledge: open `agent:transport`, `agent:requirements`, `agent:photography` | Each has a persona page with four parts and the voice lines. The shared area has `fleet` (twelve agents), `place-page` and `lookups` |
+| K3 | Studio, Knowledge: open `agent:transport`, `agent:requirements`, `agent:photography` | Each has a persona page with its priorities, how it judges, its trade-offs, a good answer, what it will not do, and the voice lines. So do `agent:concierge`, `agent:flights`, `agent:destination-research` and `agent:deal-watch`. The shared area has `fleet` (twelve agents), `place-page` and `lookups` |
 | K4 | Ask the concierge in your DM: "Which agents can you ask, and what is each for?" | It names the eight it can ask and says day plans go through a plan, without naming `concert-scout` |
 | K5 | In the trace of any specialist run from section 5 | The persona and the role rules are in the pinned context, and together they fit: nothing was cut |
 
