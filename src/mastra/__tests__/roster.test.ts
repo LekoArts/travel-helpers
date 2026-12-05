@@ -43,6 +43,11 @@ describe('the fleet', () => {
 			expect(mastra.getAgent(id as keyof typeof fleet).id).toBe(id)
 	})
 
+	it('gives no agent code mode without a Platform sandbox', async () => {
+		for (const agent of agents)
+			expect(Object.keys(await agent.listTools()), agent.id).not.toContain('execute_typescript')
+	})
+
 	it('lets only the concierge start other agents, so no agent calls back or onward', async () => {
 		for (const agent of agents) {
 			const tools = Object.keys(await agent.listTools())

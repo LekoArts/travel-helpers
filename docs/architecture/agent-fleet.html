@@ -151,6 +151,7 @@
 
 <h2 id="agents">The agents</h2>
 <p>Each agent is its own top-level agent in <code>src/mastra/agents/</code>, listed in <code>src/mastra/fleet.ts</code> and registered in <code>src/mastra/index.ts</code>. There are no subagents. Every agent has web search and web fetch, Knowledge tools, and its own memory. An agent covers an area of a trip, not one kind of thing, and is only run when a question needs it. The instructions below are a summary; the file has the exact text.</p>
+<p>Every specialist and scout also holds <code>execute_typescript</code>, which lets the model call its own tools from one JavaScript program instead of one round trip per call. The program runs in one shared Mastra Platform sandbox; each nested call comes back to the host, where the real tool still runs with its validation, cache, limit and trace. The direct tools stay, so an agent can always call one directly. The concierge has no code mode: its tools start other agents and workflows, and stay direct. Code mode is off when the deploy has no Platform project, environment and token, so local development keeps the direct tools only.</p>
 
 <div class="card concierge">
 	<h3>Concierge <code>concierge</code></h3>
@@ -508,7 +509,7 @@
 <p>Use this to check a new agent against the ones above.</p>
 <ol>
 	<li>An entry in <code>fleet</code> in <code>src/mastra/fleet.ts</code>: id, role, one-line description.</li>
-	<li>A file in <code>src/mastra/agents/</code> with <code>model: modelFor(…)</code>, <code>knowledge</code>, <code>scopes: knowledgeScopes(id)</code>, <code>metadata: persona(id)</code> and its own <code>Memory</code>.</li>
+	<li>A file in <code>src/mastra/agents/</code> with <code>model: modelFor(…)</code>, <code>knowledge</code>, <code>scopes: knowledgeScopes(id)</code>, <code>metadata: persona(id)</code> and its own <code>Memory</code>. Put its tools in a <code>const tools</code>, pass that through <code>codeMode(tools)</code>, and use the returned tools and instructions.</li>
 	<li>Registered in <code>src/mastra/index.ts</code> under its id. Never as a subagent.</li>
 	<li>Instructions that say who reads its answer, what a valid result needs, and never to invent one.</li>
 	<li>A specialist is reachable through <code>ask_agent</code>, and the concierge's instructions say what to hand it. A scout returns findings as data with stable keys and is listed for <code>watch_trip</code>; it never posts. Only the concierge holds <code>ask_agent</code>: no agent asks another.</li>

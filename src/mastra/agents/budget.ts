@@ -2,12 +2,22 @@ import process from 'node:process'
 import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { Memory } from '@mastra/memory'
+import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
 import { knowledge, knowledgeScopes, persona } from '../knowledge'
 import { modelFor } from '../models'
 import { addUpCostsTool } from '../tools/add-up-costs-tool'
 import { countryTool } from '../tools/country-tool'
 import { travelGuideTool } from '../tools/travel-guide-tool'
+
+const tools = {
+	add_up_costs: addUpCostsTool,
+	country: countryTool,
+	travel_guide: travelGuideTool,
+	web_fetch: webFetchTool,
+	web_search: webSearchTool,
+}
+const mode = codeMode(tools)
 
 export const budget = new Agent({
 	id: 'budget',
@@ -23,17 +33,13 @@ How you work:
 - Never add or convert in your head. Give every cost to add_up_costs and report its sums: the total, per person, per day, per category, and how much of the total is estimated.
 - When the travelers named a budget, say whether the trip fits and what to change first if it does not, largest saving first.
 - Say which costs are missing and which estimate you trust least.
-- When you hold a trip in Knowledge, add the sums and the day you made them so the fleet has them next time.`,
+- When you hold a trip in Knowledge, add the sums and the day you made them so the fleet has them next time.${mode.instructions
+	? `\n\n${mode.instructions}`
+	: ''}`,
 	model: modelFor(process.env.SPECIALIST_MODEL),
 	knowledge,
 	scopes: knowledgeScopes('budget'),
 	metadata: persona('budget'),
 	memory: new Memory(),
-	tools: {
-		add_up_costs: addUpCostsTool,
-		country: countryTool,
-		travel_guide: travelGuideTool,
-		web_fetch: webFetchTool,
-		web_search: webSearchTool,
-	},
+	tools: mode.tools,
 })

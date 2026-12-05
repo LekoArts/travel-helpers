@@ -2,6 +2,7 @@ import process from 'node:process'
 import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { Memory } from '@mastra/memory'
+import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
 import { knowledge, knowledgeScopes, persona } from '../knowledge'
 import { modelFor } from '../models'
@@ -15,6 +16,22 @@ import { searchEventsTool } from '../tools/search-events-tool'
 import { solarTimesTool } from '../tools/solar-times-tool'
 import { travelGuideTool } from '../tools/travel-guide-tool'
 import { weatherTool } from '../tools/weather-tool'
+
+const tools = {
+	country: countryTool,
+	find_places: findPlacesTool,
+	place_details: placeDetailsTool,
+	search_events: searchEventsTool,
+	conditions: conditionsTool,
+	foreign_office: foreignOfficeTool,
+	global_holidays: globalHolidaysTool,
+	solar_times: solarTimesTool,
+	travel_guide: travelGuideTool,
+	weather: weatherTool,
+	web_fetch: webFetchTool,
+	web_search: webSearchTool,
+}
+const mode = codeMode(tools)
 
 export const destinationResearch = new Agent({
 	id: 'destination-research',
@@ -35,24 +52,13 @@ How you work:
 - Open the pages that matter instead of trusting a snippet, and name the source of each claim.
 - Write what stays true about the place to its place in Knowledge, and what belongs to this trip to the trip.
 - Answer with a write-up the concierge can pass on: the few things that matter most first, then the detail by topic.
-- Say what you could not find. Never invent prices, opening times or availability.`,
+- Say what you could not find. Never invent prices, opening times or availability.${mode.instructions
+	? `\n\n${mode.instructions}`
+	: ''}`,
 	model: modelFor(process.env.SPECIALIST_MODEL),
 	knowledge,
 	scopes: knowledgeScopes('destination-research'),
 	metadata: persona('destination-research'),
 	memory: new Memory(),
-	tools: {
-		country: countryTool,
-		find_places: findPlacesTool,
-		place_details: placeDetailsTool,
-		search_events: searchEventsTool,
-		conditions: conditionsTool,
-		foreign_office: foreignOfficeTool,
-		global_holidays: globalHolidaysTool,
-		solar_times: solarTimesTool,
-		travel_guide: travelGuideTool,
-		weather: weatherTool,
-		web_fetch: webFetchTool,
-		web_search: webSearchTool,
-	},
+	tools: mode.tools,
 })

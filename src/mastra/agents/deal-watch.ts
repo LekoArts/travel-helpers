@@ -2,10 +2,18 @@ import process from 'node:process'
 import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { Memory } from '@mastra/memory'
+import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
 import { knowledge, knowledgeScopes, persona } from '../knowledge'
 import { modelFor } from '../models'
 import { searchFlightsTool } from '../tools/search-flights-tool'
+
+const tools = {
+	search_flights: searchFlightsTool,
+	web_fetch: webFetchTool,
+	web_search: webSearchTool,
+}
+const mode = codeMode(tools)
 
 export const dealWatch = new Agent({
 	id: 'deal-watch',
@@ -22,15 +30,13 @@ How you work:
 - A price you see for the first time is not a finding. Write it down and report nothing.
 - Report only what is worth interrupting someone for. No findings is a good result.
 - Give each finding a short key made of the thing and today's price rounded to whole euros, such as "flight-ber-lis-2027-03-12-eur-149". The same price on a later run then has the same key and nobody is told twice, and a new price is a new finding.
-- Never invent an event, a date or a price.`,
+- Never invent an event, a date or a price.${mode.instructions
+	? `\n\n${mode.instructions}`
+	: ''}`,
 	model: modelFor(process.env.SCOUT_MODEL),
 	knowledge,
 	scopes: knowledgeScopes('deal-watch'),
 	metadata: persona('deal-watch'),
 	memory: new Memory(),
-	tools: {
-		search_flights: searchFlightsTool,
-		web_fetch: webFetchTool,
-		web_search: webSearchTool,
-	},
+	tools: mode.tools,
 })

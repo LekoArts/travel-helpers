@@ -3,6 +3,7 @@ import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { Memory } from '@mastra/memory'
 import { MAX_STOPS } from '../../lib/trips/plan'
+import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
 import { knowledge, knowledgeScopes, persona, PLACE_HEADINGS } from '../knowledge'
 import { modelFor } from '../models'
@@ -15,6 +16,21 @@ import { solarTimesTool } from '../tools/solar-times-tool'
 import { travelGuideTool } from '../tools/travel-guide-tool'
 import { travelTimesTool } from '../tools/travel-times-tool'
 import { weatherTool } from '../tools/weather-tool'
+
+const tools = {
+	find_places: findPlacesTool,
+	place_details: placeDetailsTool,
+	conditions: conditionsTool,
+	global_holidays: globalHolidaysTool,
+	solar_times: solarTimesTool,
+	travel_guide: travelGuideTool,
+	search_transit: searchTransitTool,
+	travel_times: travelTimesTool,
+	weather: weatherTool,
+	web_fetch: webFetchTool,
+	web_search: webSearchTool,
+}
+const mode = codeMode(tools)
 
 export const itinerary = new Agent({
 	id: 'itinerary',
@@ -40,23 +56,13 @@ How you work:
 - A stop whose hours stand under "${PLACE_HEADINGS.hours}" on the place's page in Knowledge carries those hours with hoursSource official: an agent read them on the venue's own page and wrote down that page and the day.
 - Prices and whether something must be booked ahead are facts only when a page showed them. Otherwise put them under unknowns for the travelers to check.
 - A stop's name is the place alone, such as "Miradouro de Santa Luzia". Its note is one or two plain sentences without links: why it is here, what to book, what to do if the weather turns.
-- Under assumptions, write what you assumed because nobody said.`,
+- Under assumptions, write what you assumed because nobody said.${mode.instructions
+	? `\n\n${mode.instructions}`
+	: ''}`,
 	model: modelFor(process.env.SPECIALIST_MODEL),
 	knowledge,
 	scopes: knowledgeScopes('itinerary'),
 	metadata: persona('itinerary'),
 	memory: new Memory(),
-	tools: {
-		find_places: findPlacesTool,
-		place_details: placeDetailsTool,
-		conditions: conditionsTool,
-		global_holidays: globalHolidaysTool,
-		solar_times: solarTimesTool,
-		travel_guide: travelGuideTool,
-		search_transit: searchTransitTool,
-		travel_times: travelTimesTool,
-		weather: weatherTool,
-		web_fetch: webFetchTool,
-		web_search: webSearchTool,
-	},
+	tools: mode.tools,
 })

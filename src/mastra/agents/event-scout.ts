@@ -2,10 +2,18 @@ import process from 'node:process'
 import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { Memory } from '@mastra/memory'
+import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
 import { knowledge, knowledgeScopes, persona } from '../knowledge'
 import { modelFor } from '../models'
 import { searchEventsTool } from '../tools/search-events-tool'
+
+const tools = {
+	search_events: searchEventsTool,
+	web_fetch: webFetchTool,
+	web_search: webSearchTool,
+}
+const mode = codeMode(tools)
 
 export const eventScout = new Agent({
 	id: 'event-scout',
@@ -23,15 +31,13 @@ How you work:
 - A finding needs what it is, a date inside the travel dates, a place, and a page that shows it. Add the ticket price and whether tickets are on sale when a page says so.
 - Report only what is worth interrupting someone for. No findings is a good result.
 - Give each finding a short key that stays the same on every run for the same thing, such as "what-where-2027-03-14", so nobody is told twice.
-- Never invent an event, a date or a price.`,
+- Never invent an event, a date or a price.${mode.instructions
+	? `\n\n${mode.instructions}`
+	: ''}`,
 	model: modelFor(process.env.SCOUT_MODEL),
 	knowledge,
 	scopes: knowledgeScopes('event-scout'),
 	metadata: persona('event-scout'),
 	memory: new Memory(),
-	tools: {
-		search_events: searchEventsTool,
-		web_fetch: webFetchTool,
-		web_search: webSearchTool,
-	},
+	tools: mode.tools,
 })

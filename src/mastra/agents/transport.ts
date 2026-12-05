@@ -2,6 +2,7 @@ import process from 'node:process'
 import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { Memory } from '@mastra/memory'
+import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
 import { keepOnPlace, knowledge, knowledgeScopes, persona } from '../knowledge'
 import { modelFor } from '../models'
@@ -10,6 +11,17 @@ import { findPlacesTool } from '../tools/find-places-tool'
 import { searchTransitTool } from '../tools/search-transit-tool'
 import { travelGuideTool } from '../tools/travel-guide-tool'
 import { travelTimesTool } from '../tools/travel-times-tool'
+
+const tools = {
+	find_airports: findAirportsTool,
+	find_places: findPlacesTool,
+	travel_guide: travelGuideTool,
+	search_transit: searchTransitTool,
+	travel_times: travelTimesTool,
+	web_fetch: webFetchTool,
+	web_search: webSearchTool,
+}
+const mode = codeMode(tools)
 
 export const transport = new Agent({
 	id: 'transport',
@@ -26,19 +38,13 @@ How you work:
 - For getting around, say what a day costs and whether a pass pays off for what they plan.
 - Say what you could not find. Never invent a departure time, a fare or a line number.
 - When the request lacks dates or a starting point, say what is missing instead of guessing.
-${keepOnPlace('gettingAround', 'passes and what they cover, the lines that matter, how to get in from the airport and the main station')}`,
+${keepOnPlace('gettingAround', 'passes and what they cover, the lines that matter, how to get in from the airport and the main station')}${mode.instructions
+	? `\n\n${mode.instructions}`
+	: ''}`,
 	model: modelFor(process.env.SPECIALIST_MODEL),
 	knowledge,
 	scopes: knowledgeScopes('transport'),
 	metadata: persona('transport'),
 	memory: new Memory(),
-	tools: {
-		find_airports: findAirportsTool,
-		find_places: findPlacesTool,
-		travel_guide: travelGuideTool,
-		search_transit: searchTransitTool,
-		travel_times: travelTimesTool,
-		web_fetch: webFetchTool,
-		web_search: webSearchTool,
-	},
+	tools: mode.tools,
 })

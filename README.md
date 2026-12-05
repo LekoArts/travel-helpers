@@ -27,6 +27,8 @@ Watches run daily or weekly until the trip ends. The event scout and deal watch 
 
 Outside answers are checked against schemas, cached where allowed, and counted against a daily limit.
 
+Specialists and scouts can also call their tools from one JavaScript program, through Code Mode. That program runs in a Mastra Platform sandbox and needs `MASTRA_PROJECT_ID`, `MASTRA_ENVIRONMENT_ID` and a Platform token; without them it is off and the tools stay direct.
+
 ## Start locally
 
 You need Node.js 22.13 or later and pnpm.

@@ -2,12 +2,22 @@ import process from 'node:process'
 import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { Memory } from '@mastra/memory'
+import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
 import { keepOnPlace, knowledge, knowledgeScopes, persona } from '../knowledge'
 import { modelFor } from '../models'
 import { findPlacesTool } from '../tools/find-places-tool'
 import { placeDetailsTool } from '../tools/place-details-tool'
 import { travelGuideTool } from '../tools/travel-guide-tool'
+
+const tools = {
+	find_places: findPlacesTool,
+	place_details: placeDetailsTool,
+	travel_guide: travelGuideTool,
+	web_fetch: webFetchTool,
+	web_search: webSearchTool,
+}
+const mode = codeMode(tools)
 
 export const food = new Agent({
 	id: 'food',
@@ -25,17 +35,13 @@ How you work:
 - Give each place with where it is, what to order, what a meal costs if a page showed it, and whether it needs a reservation and how far ahead.
 - Say what could not be checked. Never invent a dish, a price, an opening time or a rating.
 - When you hold a trip in Knowledge, add the places worth going to for these travelers to it.
-${keepOnPlace('food', 'what the place is known for, where it is eaten, when kitchens open and close, what to book ahead')}`,
+${keepOnPlace('food', 'what the place is known for, where it is eaten, when kitchens open and close, what to book ahead')}${mode.instructions
+	? `\n\n${mode.instructions}`
+	: ''}`,
 	model: modelFor(process.env.SPECIALIST_MODEL),
 	knowledge,
 	scopes: knowledgeScopes('food'),
 	metadata: persona('food'),
 	memory: new Memory(),
-	tools: {
-		find_places: findPlacesTool,
-		place_details: placeDetailsTool,
-		travel_guide: travelGuideTool,
-		web_fetch: webFetchTool,
-		web_search: webSearchTool,
-	},
+	tools: mode.tools,
 })

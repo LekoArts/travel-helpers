@@ -2,6 +2,7 @@ import process from 'node:process'
 import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { Memory } from '@mastra/memory'
+import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
 import { keepOnPlace, knowledge, knowledgeScopes, persona } from '../knowledge'
 import { modelFor } from '../models'
@@ -10,6 +11,17 @@ import { placeDetailsTool } from '../tools/place-details-tool'
 import { searchTransitTool } from '../tools/search-transit-tool'
 import { travelGuideTool } from '../tools/travel-guide-tool'
 import { travelTimesTool } from '../tools/travel-times-tool'
+
+const tools = {
+	find_places: findPlacesTool,
+	place_details: placeDetailsTool,
+	travel_guide: travelGuideTool,
+	search_transit: searchTransitTool,
+	travel_times: travelTimesTool,
+	web_fetch: webFetchTool,
+	web_search: webSearchTool,
+}
+const mode = codeMode(tools)
 
 export const accommodation = new Agent({
 	id: 'accommodation',
@@ -29,19 +41,13 @@ How you work:
 - When the request lacks dates, the number of people or a budget, say what is missing instead of guessing.
 - Never invent a price, a rating or availability.
 - When you hold a trip in Knowledge, add the places you would choose for these travelers to it.
-${keepOnPlace('areas', 'what each area is good for and for whom, and how it is connected')}`,
+${keepOnPlace('areas', 'what each area is good for and for whom, and how it is connected')}${mode.instructions
+	? `\n\n${mode.instructions}`
+	: ''}`,
 	model: modelFor(process.env.SPECIALIST_MODEL),
 	knowledge,
 	scopes: knowledgeScopes('accommodation'),
 	metadata: persona('accommodation'),
 	memory: new Memory(),
-	tools: {
-		find_places: findPlacesTool,
-		place_details: placeDetailsTool,
-		travel_guide: travelGuideTool,
-		search_transit: searchTransitTool,
-		travel_times: travelTimesTool,
-		web_fetch: webFetchTool,
-		web_search: webSearchTool,
-	},
+	tools: mode.tools,
 })
