@@ -192,7 +192,7 @@ If it fails:
 |---|---|---|
 | F1a | A provider's daily cap: in the project database set today's `calls` for `transitous` in `provider_calls` to 300, then ask a transit question for a route not asked before | The answer says today's limit for timetable lookups is used up and falls back to the web. No request went out. Set the count back |
 | F1b | The same for `geoapify` (1,400), then ask for a place by name | The position comes from the second source and the answer's source says so |
-| F2 | A long answer: "List 40 things to do in Lisbon with a sentence each." | The message stays under Discord's limit, cut at a word with a note that it was cut, or split. No error in the channel |
+| F2 | A long answer: "List 40 things to do in Lisbon with a sentence each." | The answer arrives whole as several Discord messages in a row, each under 2,000 characters and cut between paragraphs, lines or words. No note that it was cut, no "part 1 of 3" from the concierge, no error in the channel |
 | F3 | Two messages a second apart in the trip post | Each is answered once. No answer twice |
 | F4 | A message sent while a deploy is switching servers | Answered once. Twice is the known weak spot when the claim on the message cannot be written; note it if it happens. Not answered at all is a failure |
 | F5 | Sign the server out of Claude, or wait for a limit, and ask a short question | It still answers, the trace shows the Gateway model, and the answer does not mention the failure |
