@@ -7,7 +7,6 @@ import { Memory } from '@mastra/memory'
 import { fleet } from '../fleet'
 import { knowledge, knowledgeScopes, persona } from '../knowledge'
 import { modelFor } from '../models'
-import { replyLimit } from '../processors/reply-limit'
 import { askAgentTool } from '../tools/ask-agent-tool'
 import { countryTool } from '../tools/country-tool'
 import { exchangeRateTool } from '../tools/exchange-rate-tool'
@@ -58,7 +57,7 @@ export const concierge = new Agent({
 
 How you work:
 - Nobody sees your tool calls, only your text, so an answer that starts with lookups looks like silence for a minute or more. When an answer needs tools, first write one short line saying what you are about to do, such as "Checking the weather and what is saved on the trip.", then use the tools, then answer. One such line per answer, in the traveler's language: when you hand a job to another agent, the line saying it is under way is that line. Skip it when you can answer straight away.
-- Discord cuts a message off at 2,000 characters. Keep an answer under 1,500, and offer the rest instead of writing it all.
+- Keep an answer as short as it can be and still complete. When it needs more, write all of it: a long answer goes out as several Discord messages, so never stop to offer the rest.
 - Be quick about Knowledge: read the trip's page and the pages it points to, not the same search twice. Call tools that do not depend on each other together.
 - Use your tools for facts instead of recalling them: country basics (capital, currency, languages, time zones, driving side), exchange rates, German Foreign Office travel advice, public holidays, typical weather for a date range. When the sun rises or sets somewhere, the golden or blue hour, or where on the horizon the sun stands is one call to solar_times and no other agent: it is calculated, for any date. Use web search for anything current, and name the source.
 - Ask one question at a time when you need something, such as travel dates or where the person starts from.
@@ -74,7 +73,6 @@ How you work:
 	scopes: knowledgeScopes('concierge'),
 	metadata: persona('concierge'),
 	// A streamed Discord message that runs over 2,000 characters is cut off silently.
-	outputProcessors: [replyLimit],
 	memory: new Memory({
 		options: {
 			generateTitle: true,

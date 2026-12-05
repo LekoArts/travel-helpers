@@ -19,6 +19,7 @@ import { photography } from './agents/photography'
 import { requirements } from './agents/requirements'
 import { transport } from './agents/transport'
 import { forumChannelIds, handlers, resolveResourceId, rosterSize } from './channels'
+import { splitLongDiscordMessages } from './discord-messages'
 import { knowledge } from './knowledge'
 import { subscriptionRoutes } from './subscription-routes'
 import { PLAN_WORKFLOW, planTrip } from './workflows/plan-trip'
@@ -37,6 +38,8 @@ process.env.DISCORD_RESPOND_TO_CHANNEL_IDS = forumChannelIds.join(',')
 // read_agent_thread unless this is set. Only the concierge may reach other agents, through
 // ask_agent, which holds the asking trip. The deploy wrapper reads it after loading this module.
 process.env.MASTRA_PLATFORM_AGENT_SIGNALS = 'disabled'
+
+splitLongDiscordMessages()
 
 export const mastra = new Mastra({
 	// Keys are the agent ids in `fleet.ts`. Every agent is top-level.
@@ -80,8 +83,10 @@ export const mastra = new Mastra({
 			discord: {
 				providerOptions: {
 					toolDisplay: 'hidden',
-					// Text shows up while it is written, not only once a step is done.
-					streaming: { updateIntervalMs: 1000 },
+					// Each answer is posted once it is written. Streaming edits one message
+					// as it grows, and a message cannot grow past Discord's limit; a posted
+					// answer that is too long goes out as several (`discord-messages.ts`).
+					streaming: false,
 					handlers,
 					resolveResourceId,
 					// Do not read earlier messages of a thread into a run: they were
