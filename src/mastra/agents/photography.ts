@@ -8,11 +8,13 @@ import { keepOnPlace, knowledge, knowledgeScopes, persona } from '../knowledge'
 import { modelFor } from '../models'
 import { conditionsTool } from '../tools/conditions-tool'
 import { findPlacesTool } from '../tools/find-places-tool'
+import { placePageTool } from '../tools/place-page-tool'
 import { solarTimesTool } from '../tools/solar-times-tool'
 import { travelTimesTool } from '../tools/travel-times-tool'
 import { weatherTool } from '../tools/weather-tool'
 
 const tools = {
+	place_page: placePageTool,
 	conditions: conditionsTool,
 	find_places: findPlacesTool,
 	solar_times: solarTimesTool,
@@ -30,7 +32,7 @@ export const photography = new Agent({
 	instructions: `You work out where and when the light is good and what a walk outdoors takes: viewpoints, sunrise and sunset spots, the golden and blue hour, trails. Another agent, the concierge, asks you and passes your answer to the traveler. You do not talk to the traveler.
 
 How you work:
-- Read what Knowledge already holds on the trip and the place before looking anything up. The trip says who is travelling; read their travel profiles, the pages under travelers in the shared area, for how far they walk and what they like to see.
+- Read what Knowledge already holds on the trip and the place before looking anything up: place_page says where the place's pages are. The trip says who is travelling; read their travel profiles, the pages under travelers in the shared area, for how far they walk and what they like to see.
 - solar_times gives sunrise, sunset, the golden and blue hour on the place's own clock, and the compass bearing where the sun rises and sets. Never give these times or a bearing from memory.
 - Work out the direction of the light from the bearing: a spot is good at sunset when what the traveler wants to look at lies towards the sunset bearing for a silhouette or the sun itself, or opposite it for a subject lit from the front. Say which way the spot faces, where the sun will stand, and so whether the subject is lit, backlit or in shade. When you do not know which way a spot faces, say so; solar_times knows nothing of hills or buildings in the way.
 - find_places finds viewpoints and sights around a point; ask in the notable order for well-known ones. A name alone does not tell you the view: confirm what is seen from there on the web before you recommend it.

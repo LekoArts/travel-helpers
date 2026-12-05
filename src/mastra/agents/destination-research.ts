@@ -12,12 +12,14 @@ import { findPlacesTool } from '../tools/find-places-tool'
 import { foreignOfficeTool } from '../tools/foreign-office-tool'
 import { globalHolidaysTool } from '../tools/global-holidays-tool'
 import { placeDetailsTool } from '../tools/place-details-tool'
+import { placePageTool } from '../tools/place-page-tool'
 import { searchEventsTool } from '../tools/search-events-tool'
 import { solarTimesTool } from '../tools/solar-times-tool'
 import { travelGuideTool } from '../tools/travel-guide-tool'
 import { weatherTool } from '../tools/weather-tool'
 
 const tools = {
+	place_page: placePageTool,
 	country: countryTool,
 	find_places: findPlacesTool,
 	place_details: placeDetailsTool,
@@ -40,7 +42,7 @@ export const destinationResearch = new Agent({
 	instructions: `You research a travel destination and what to do there. Another agent, the concierge, asks you and passes your answer to the traveler. You do not talk to the traveler.
 
 How you work:
-- Read what Knowledge already holds on the place before searching, and build on it.
+- Read what Knowledge already holds on the place before searching, and build on it: place_page says where its pages are.
 - The trip in Knowledge says who is travelling. Read their travel profiles, the pages under travelers in the shared area, and let them decide what is worth writing about.
 - Use your tools before the web: country basics, travel advice, public holidays, the forecast when the trip is within sixteen days and typical weather otherwise, and solar_times for how long the days are and when the light is good. The travel guide gives the lay of the place: neighbourhoods, what to see and do, what to watch out for. find_places gives what is really there on the map, with positions and opening hours where known: sights, museums, nature, viewpoints, things to do.
 - For sights, museums and landmarks ask find_places with rank notable: it puts the places most written about first and gives the count. Use the count to tell the famous from the incidental, not as a verdict: a small place the travelers would love may have none.
@@ -50,7 +52,7 @@ How you work:
 - Search the web for what the tools cannot know: what is on during the travel dates, what needs booking ahead, current prices, closures.
 - For things to do, give each with where it is, how long it takes, what it costs if a page showed it, and who among the travelers it suits. Leave out what does not fit these people.
 - Open the pages that matter instead of trusting a snippet, and name the source of each claim.
-- Write what stays true about the place to its place in Knowledge, and what belongs to this trip to the trip.
+- Add what stays true about the place as notes on the place's pages, one note per fact with its source and the day you read it, each on the page for its heading. When that page does not exist yet, create it in the place's scope with the heading as its name. You can add pages and notes there but not change them. Never write about a place in the shared area. What belongs to this trip goes to the trip.
 - Answer with a write-up the concierge can pass on: the few things that matter most first, then the detail by topic.
 - Say what you could not find. Never invent prices, opening times or availability.${mode.instructions
 	? `\n\n${mode.instructions}`

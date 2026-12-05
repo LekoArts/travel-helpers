@@ -16,6 +16,8 @@ export interface FoundLocation extends Point {
 	name: string
 	address: string
 	countryCode: string
+	/** The town or city it is in, in English, when the source says. */
+	city?: string
 	/** IANA name, such as `Europe/Berlin`. Empty when the source does not say. */
 	timezone: string
 	/** Which map service answered. */
@@ -104,6 +106,7 @@ const propertiesSchema = z.object({
 	})),
 	formatted: maybe(z.string()),
 	address_line2: maybe(z.string()),
+	city: maybe(z.string()),
 	country_code: maybe(z.string()),
 	// Without a position an entry is no answer: such an answer is refused whole, and what is stored stays.
 	lat: z.number().min(-90).max(90),
@@ -178,7 +181,7 @@ export function toPlace(properties: GeoapifyProperties, retrievedAt: string): Pl
 	}
 }
 
-async function geoapify<T>(path: string, params: Record<string, string>, schema: z.ZodType<T>, maxAgeMs: number): Promise<T & { retrievedAt: string }> {
+async function geoapify<T>(path: string, params: Record<string, string>, schema: z.ZodType<T>, maxAgeMs: number, version = 'v2'): Promise<T & { retrievedAt: string }> {
 	const apiKey = process.env.GEOAPIFY_API_KEY
 	if (!apiKey)
 		throw new LookupError('not-configured', 'geoapify', 'GEOAPIFY_API_KEY is not set')
@@ -186,7 +189,7 @@ async function geoapify<T>(path: string, params: Record<string, string>, schema:
 	for (const [name, value] of Object.entries(params))
 		url.searchParams.set(name, value)
 	// The key stays out of the cache key and out of error messages.
-	const key = `v2:geoapify:${url}`
+	const key = `${version}:geoapify:${url}`
 	const requestUrl = new URL(url)
 	requestUrl.searchParams.set('apiKey', apiKey)
 	const { data, retrievedAt } = await cachedJson({
@@ -279,6 +282,7 @@ async function photonLocation(text: string): Promise<FoundLocation | undefined> 
 		lat: found.geometry.coordinates[1],
 		lon: found.geometry.coordinates[0],
 		countryCode,
+		...(city && { city }),
 		timezone: city && countryCode
 			? await zoneOf(city, countryCode)
 			: '',
@@ -343,12 +347,13 @@ export async function findLocation(text: string): Promise<FoundLocation | undefi
 	let results: z.infer<typeof locationsSchema>['results'] | undefined
 	let firstFailure: LookupError | undefined
 	try {
+		// v3 keeps the city, which v2 answers did not.
 		({ results } = await geoapify('/v1/geocode/search', {
 			text,
 			limit: '1',
 			format: 'json',
 			lang: 'en',
-		}, locationsSchema, POSITION_MAX_AGE_MS))
+		}, locationsSchema, POSITION_MAX_AGE_MS, 'v3'))
 	}
 	catch (error) {
 		if (!worthAskingElsewhere(error))
@@ -363,6 +368,7 @@ export async function findLocation(text: string): Promise<FoundLocation | undefi
 			lat: found.lat,
 			lon: found.lon,
 			countryCode: (found.country_code ?? '').toUpperCase(),
+			...(found.city && { city: found.city }),
 			timezone: found.timezone?.name ?? '',
 			source: SOURCE,
 		}

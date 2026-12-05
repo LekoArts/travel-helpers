@@ -276,6 +276,7 @@ describe('the proposal\'s regression cases', () => {
 		expect(tools).toEqual([
 			'find_places',
 			'place_details',
+			'place_page',
 			'search_transit',
 			'travel_guide',
 			'travel_times',

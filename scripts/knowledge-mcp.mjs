@@ -243,7 +243,11 @@ else {
 		async function tree(parentId) {
 			const { pages, truncated } = JSON.parse((await rpc('tools/call', {
 				name: 'knowledge_tree',
-				arguments: { instanceId: name, limit: 100, ...(parentId && { parentId }) },
+				arguments: {
+					instanceId: name,
+					limit: 100,
+					...(parentId && { parentId }),
+				},
 			})).content[0].text)
 			if (truncated)
 				throw new Error('The page tree came back cut short, so a page could be missed and made twice.')

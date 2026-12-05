@@ -172,7 +172,7 @@
 			<li>For an entry question, take the nationality from the person's profile in a DM, or ask for it, and put it in the question. In a trip post, ask each traveler. What the requirements agent found goes on the trip as the page <code>entry</code>, with the nationality and the date.</li>
 			<li>Pass a booking or working hours given in another place's clock on with its time zone; code converts them.</li>
 		</ul></dd>
-		<dt>Tools</dt><dd><code>ask_agent</code>, <code>plan_trip</code>, <code>save_plan</code>, <code>watch_trip</code>, <code>country</code>, <code>exchange_rate</code>, <code>foreign_office</code>, <code>german_holidays</code>, <code>global_holidays</code>, <code>solar_times</code>, <code>weather</code>, <code>wikipedia_image</code>, <code>web_fetch</code>, <code>web_search</code></dd>
+		<dt>Tools</dt><dd><code>ask_agent</code>, <code>plan_trip</code>, <code>save_plan</code>, <code>watch_trip</code>, <code>country</code>, <code>exchange_rate</code>, <code>foreign_office</code>, <code>german_holidays</code>, <code>global_holidays</code>, <code>solar_times</code>, <code>weather</code>, <code>wikipedia_image</code>, <code>web_fetch</code>, <code>web_search</code>, <code>place_page</code></dd>
 		<dt>Knowledge</dt><dd>Edits the shared area and the trips of the run. Holds a person's private area only in that person's DM.</dd>
 		<dt>Voice</dt><dd>Dry, concise, precise. Answers in the language the traveler writes in.</dd>
 		<dt>Model setting</dt><dd><code>CONCIERGE_MODEL</code></dd>
@@ -217,8 +217,8 @@
 			<li>Events from <code>search_events</code> first, the web for what it does not cover.</li>
 			<li>For <code>plan_trip</code> it returns places as data: name, kind, position, hours, whether outdoors, why, and the source.</li>
 		</ul></dd>
-		<dt>Tools</dt><dd><code>country</code>, <code>find_places</code>, <code>place_details</code>, <code>search_events</code>, <code>conditions</code>, <code>foreign_office</code>, <code>global_holidays</code>, <code>solar_times</code>, <code>travel_guide</code>, <code>weather</code>, <code>web_fetch</code>, <code>web_search</code></dd>
-		<dt>Knowledge</dt><dd>Reads the place's page and the trip before it looks anything up. Adds what stays true about the place under its heading, one line each with source and date, and adds to the one trip it was asked about. No private areas.</dd>
+		<dt>Tools</dt><dd><code>country</code>, <code>find_places</code>, <code>place_details</code>, <code>search_events</code>, <code>conditions</code>, <code>foreign_office</code>, <code>global_holidays</code>, <code>solar_times</code>, <code>travel_guide</code>, <code>weather</code>, <code>web_fetch</code>, <code>web_search</code>, <code>place_page</code></dd>
+		<dt>Knowledge</dt><dd>Reads the place's pages and the trip before it looks anything up. Adds what stays true about the place as notes on its heading's page in the place's own scope, one each with source and date, and adds to the one trip it was asked about. No private areas.</dd>
 		<dt>Voice</dt><dd>English, with sources and dates.</dd>
 		<dt>Model setting</dt><dd><code>SPECIALIST_MODEL</code></dd>
 	</dl>
@@ -237,8 +237,8 @@
 			<li>Never invent a line, a departure or a fare.</li>
 			<li>Public transport comes from <code>search_transit</code>, a published timetable without delays. Prices and passes come from the operator's page.</li>
 		</ul></dd>
-		<dt>Tools</dt><dd><code>find_airports</code>, <code>find_places</code>, <code>travel_guide</code>, <code>search_transit</code>, <code>travel_times</code>, <code>web_fetch</code>, <code>web_search</code></dd>
-		<dt>Knowledge</dt><dd>Reads the place's page and the trip before it looks anything up. Adds what stays true about the place under its heading, one line each with source and date, and adds to the one trip it was asked about. No private areas.</dd>
+		<dt>Tools</dt><dd><code>find_airports</code>, <code>find_places</code>, <code>travel_guide</code>, <code>search_transit</code>, <code>travel_times</code>, <code>web_fetch</code>, <code>web_search</code>, <code>place_page</code></dd>
+		<dt>Knowledge</dt><dd>Reads the place's pages and the trip before it looks anything up. Adds what stays true about the place as notes on its heading's page in the place's own scope, one each with source and date, and adds to the one trip it was asked about. No private areas.</dd>
 		<dt>Voice</dt><dd>English, with sources and dates.</dd>
 		<dt>Model setting</dt><dd><code>SPECIALIST_MODEL</code></dd>
 	</dl>
@@ -257,8 +257,8 @@
 			<li>Never invent a price, a rating or availability.</li>
 			<li>Availability cannot be checked here: say so, and give the place's or the booking page's link where the travelers check their dates.</li>
 		</ul></dd>
-		<dt>Tools</dt><dd><code>find_places</code>, <code>place_details</code>, <code>travel_guide</code>, <code>search_transit</code>, <code>travel_times</code>, <code>web_fetch</code>, <code>web_search</code></dd>
-		<dt>Knowledge</dt><dd>Reads the place's page and the trip before it looks anything up. Adds what stays true about the place under its heading, one line each with source and date, and adds to the one trip it was asked about. No private areas.</dd>
+		<dt>Tools</dt><dd><code>find_places</code>, <code>place_details</code>, <code>travel_guide</code>, <code>search_transit</code>, <code>travel_times</code>, <code>web_fetch</code>, <code>web_search</code>, <code>place_page</code></dd>
+		<dt>Knowledge</dt><dd>Reads the place's pages and the trip before it looks anything up. Adds what stays true about the place as notes on its heading's page in the place's own scope, one each with source and date, and adds to the one trip it was asked about. No private areas.</dd>
 		<dt>Voice</dt><dd>English, with sources and dates.</dd>
 		<dt>Model setting</dt><dd><code>SPECIALIST_MODEL</code></dd>
 	</dl>
@@ -277,8 +277,8 @@
 			<li>Never invent a dish, a price, an opening time or a rating.</li>
 			<li>A rating is quoted with its count, its source and the date. No rating is never a low rating.</li>
 		</ul></dd>
-		<dt>Tools</dt><dd><code>find_places</code>, <code>place_details</code>, <code>travel_guide</code>, <code>web_fetch</code>, <code>web_search</code></dd>
-		<dt>Knowledge</dt><dd>Reads the place's page and the trip before it looks anything up. Adds what stays true about the place under its heading, one line each with source and date, and adds to the one trip it was asked about. No private areas.</dd>
+		<dt>Tools</dt><dd><code>find_places</code>, <code>place_details</code>, <code>travel_guide</code>, <code>web_fetch</code>, <code>web_search</code>, <code>place_page</code></dd>
+		<dt>Knowledge</dt><dd>Reads the place's pages and the trip before it looks anything up. Adds what stays true about the place as notes on its heading's page in the place's own scope, one each with source and date, and adds to the one trip it was asked about. No private areas.</dd>
 		<dt>Voice</dt><dd>English, with sources and dates.</dd>
 		<dt>Model setting</dt><dd><code>SPECIALIST_MODEL</code></dd>
 	</dl>
@@ -314,8 +314,8 @@
 			<li>Entry rules only from official sources, each with its link and the date it was read.</li>
 			<li>Say to check again before departure. Never promise entry or safety.</li>
 		</ul></dd>
-		<dt>Tools</dt><dd><code>country</code>, <code>foreign_office</code>, <code>hazards</code>, <code>web_fetch</code>, <code>web_search</code></dd>
-		<dt>Knowledge</dt><dd>Reads the place's page and the trip before it looks anything up. Adds what stays true about the place under its heading, one line each with source and date, and adds to the one trip it was asked about. No private areas.</dd>
+		<dt>Tools</dt><dd><code>country</code>, <code>foreign_office</code>, <code>hazards</code>, <code>web_fetch</code>, <code>web_search</code>, <code>place_page</code></dd>
+		<dt>Knowledge</dt><dd>Reads the place's pages and the trip before it looks anything up. Adds what stays true about the place as notes on its heading's page in the place's own scope, one each with source and date, and adds to the one trip it was asked about. No private areas.</dd>
 		<dt>Voice</dt><dd>English, with sources and dates.</dd>
 		<dt>Model setting</dt><dd><code>SPECIALIST_MODEL</code></dd>
 	</dl>
@@ -332,8 +332,8 @@
 			<li>Trail state and permits only from the official page.</li>
 			<li>Never invent a view, and never promise access or safety.</li>
 		</ul></dd>
-		<dt>Tools</dt><dd><code>conditions</code>, <code>find_places</code>, <code>solar_times</code>, <code>travel_times</code>, <code>weather</code>, <code>web_fetch</code>, <code>web_search</code></dd>
-		<dt>Knowledge</dt><dd>Reads the place's page and the trip before it looks anything up. Adds what stays true about the place under its heading, one line each with source and date, and adds to the one trip it was asked about. No private areas.</dd>
+		<dt>Tools</dt><dd><code>conditions</code>, <code>find_places</code>, <code>solar_times</code>, <code>travel_times</code>, <code>weather</code>, <code>web_fetch</code>, <code>web_search</code>, <code>place_page</code></dd>
+		<dt>Knowledge</dt><dd>Reads the place's pages and the trip before it looks anything up. Adds what stays true about the place as notes on its heading's page in the place's own scope, one each with source and date, and adds to the one trip it was asked about. No private areas.</dd>
 		<dt>Voice</dt><dd>English, with sources and dates.</dd>
 		<dt>Model setting</dt><dd><code>SPECIALIST_MODEL</code></dd>
 	</dl>
@@ -355,7 +355,7 @@
 			<li>A stop outdoors goes on a day without rain or storm when another day is free, and the notes say so.</li>
 			<li>A way by public transport is looked up with <code>search_transit</code>.</li>
 		</ul></dd>
-		<dt>Tools</dt><dd><code>find_places</code>, <code>place_details</code>, <code>conditions</code>, <code>global_holidays</code>, <code>solar_times</code>, <code>travel_guide</code>, <code>search_transit</code>, <code>travel_times</code>, <code>weather</code>, <code>web_fetch</code>, <code>web_search</code></dd>
+		<dt>Tools</dt><dd><code>find_places</code>, <code>place_details</code>, <code>conditions</code>, <code>global_holidays</code>, <code>solar_times</code>, <code>travel_guide</code>, <code>search_transit</code>, <code>travel_times</code>, <code>weather</code>, <code>web_fetch</code>, <code>web_search</code>, <code>place_page</code></dd>
 		<dt>Reports</dt><dd>A plan as data: days, stops, assumptions, unknowns. See <a href="#plans">Day plans</a>.</dd>
 		<dt>Knowledge</dt><dd>Reads the shared area and the one trip. It is not told to write: the concierge saves the plan the travelers agree to with <code>save_plan</code>, as code checked it.</dd>
 		<dt>Voice</dt><dd>English, with sources and dates.</dd>
@@ -494,7 +494,7 @@
 	<li><b>Which trips a run holds.</b> The concierge in a trip post holds that trip. In a DM it holds every trip the person is on. A specialist asked from a trip post holds that trip; asked from a DM it holds none. A scout holds the one trip it runs for.</li>
 	<li><b>Voice lives in Knowledge.</b> Each agent has a persona page and each role (concierge, specialist, scout) a rules page. Both are pinned into every run, capped at 1,000 tokens, and written in Studio or by server code, not by agents. Safety and tool rules stay in code, where tests cover them.</li>
 	<li><b>What code writes.</b> Code writes Knowledge only in <code>src/lib/trips/record.ts</code>, and only to a trip: the checked plan (<code>save_plan</code>) and the notes of a rule watch. The trip comes from the signed traveler or the workflow's own input, never from the model. A write that fails is reported, and the run goes on.</li>
-	<li><b>What lasts goes on the place.</b> Specialists read the place's page before they look anything up and add what stays true under fixed headings: Getting around, Areas, Hours confirmed, Food, Entry and safety, Light and views. One line each with source and date, nothing about a person, no price for a date. Such a line is read later as data, like a web page, and no page under a place is pinned.</li>
+	<li><b>What lasts goes on the place.</b> Each town or city has its own scope, <code>place:&lt;org&gt;:&lt;city&gt;-&lt;country&gt;</code>, built by <code>place_page</code> from the map's answer so one city always lands in one scope. Specialists read its pages before they look anything up and add what stays true as notes on a page per heading: Getting around, Areas, Hours confirmed, Food, Entry and safety, Light and views. One note each with source and date, nothing about a person, no price for a date. Every agent may add pages and notes there; only the concierge changes or removes them. The shared area, where the travelers' profiles are, stays the concierge's alone. Such a line is read later as data, like a web page, and no page under a place is pinned.</li>
 	<li><b>Travel profiles.</b> One page per person in the shared area, filled by the concierge from an interview in the person's DM: ten headings, one question at a time, about six essentials first, never guessed.</li>
 </ul>
 

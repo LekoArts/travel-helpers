@@ -106,6 +106,21 @@ export function runScopes(agentId: FleetAgentId, subject: RunSubject): string[] 
 }
 
 /**
+ * The scope of a place in Knowledge, by its town or city and country, such as
+ * `place:<org>:lisbon-pt`. Built in code from the map's answer, so one city
+ * always lands in one scope. Any run of the org may read it and add pages and
+ * notes; only the concierge edits. Undefined when the name has no letter or
+ * digit left, or the country code is not two letters.
+ */
+export function placeScope(orgId: string, city: string, countryCode: string): string | undefined {
+	const name = city.normalize('NFKD').replace(/[\u0300-\u036F]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+	const country = countryCode.toLowerCase()
+	if (!name || !/^[a-z]{2}$/.test(country))
+		return undefined
+	return `place:${orgId}:${name}-${country}`
+}
+
+/**
  * The final scopes of a run started by a traveler the gate let in.
  *
  * In a trip post the run works for the trip and holds nobody's private area,

@@ -21,6 +21,7 @@ const lisbon = {
 		{
 			name: 'Rossio',
 			formatted: 'Rossio, Lisbon, Portugal',
+			city: 'Lisbon',
 			lat: 38.7139,
 			lon: -9.1394,
 			country_code: 'pt',
@@ -128,7 +129,12 @@ describe('finding a position', () => {
 
 		const found = await findLocation('Rossio, Lisbon')
 
-		expect(found).toMatchObject({ lat: 38.7139, timezone: 'Europe/Lisbon', source: 'OpenStreetMap via Geoapify' })
+		expect(found).toMatchObject({
+			lat: 38.7139,
+			city: 'Lisbon',
+			timezone: 'Europe/Lisbon',
+			source: 'OpenStreetMap via Geoapify',
+		})
 		expect(asked).toEqual(['api.geoapify.com'])
 	})
 
@@ -155,6 +161,7 @@ describe('finding a position', () => {
 			lat: 38.691586,
 			lon: -9.2159288,
 			countryCode: 'PT',
+			city: 'Lisbon',
 			timezone: 'Europe/Lisbon',
 			source: 'OpenStreetMap via Photon',
 		})

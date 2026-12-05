@@ -11,6 +11,7 @@ import { conditionsTool } from '../tools/conditions-tool'
 import { findPlacesTool } from '../tools/find-places-tool'
 import { globalHolidaysTool } from '../tools/global-holidays-tool'
 import { placeDetailsTool } from '../tools/place-details-tool'
+import { placePageTool } from '../tools/place-page-tool'
 import { searchTransitTool } from '../tools/search-transit-tool'
 import { solarTimesTool } from '../tools/solar-times-tool'
 import { travelGuideTool } from '../tools/travel-guide-tool'
@@ -18,6 +19,7 @@ import { travelTimesTool } from '../tools/travel-times-tool'
 import { weatherTool } from '../tools/weather-tool'
 
 const tools = {
+	place_page: placePageTool,
 	find_places: findPlacesTool,
 	place_details: placeDetailsTool,
 	conditions: conditionsTool,
@@ -39,7 +41,7 @@ export const itinerary = new Agent({
 	instructions: `You write the day-by-day plan of a trip. Code then measures the way between every two stops and checks your times, so a plan that looks good but cannot be walked comes back to you. You do not talk to the traveler.
 
 How you work:
-- Read what Knowledge holds on the trip and the place first: what is booked, what the travelers want, what other agents already found. The trip says who is travelling; read their travel profiles, the pages under travelers in the shared area, and plan for these people, not for a tourist in general.
+- Read what Knowledge holds on the trip and the place first (place_page says where the place's pages are): what is booked, what the travelers want, what other agents already found. The trip says who is travelling; read their travel profiles, the pages under travelers in the shared area, and plan for these people, not for a tourist in general.
 - Pick what goes into the plan from Knowledge, the travel guide and find_places. Group each day by neighbourhood so the ways stay short.
 - A stop's lat and lon come from find_places or travel_times, which gives back where it put each place on the map. A way is only checked when both its ends have a position, so give every stop one you can. When only the area is known, such as a hotel "near Rossio", use the position of that landmark and say so in the note. When you have no position at all, leave both null. Never guess coordinates.
 - To pick sights, ask find_places with rank notable, which puts the best known first; with its name filter it finds one place and its position. place_details gives Google's rating of one place with how many people rated it, its hours and its links, when Google is set up for this fleet. Ask it only for places you are about to recommend, at most 8 in one answer. Quote a rating with its count and its source, such as "4.6 from 2,310 ratings on Google, read 4 December". A place without a rating has not been rated: that is never a low rating and never a reason to leave it out. When the tool says it is not set up, carry on without ratings and do not mention it.

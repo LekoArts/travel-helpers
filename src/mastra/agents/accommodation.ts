@@ -8,11 +8,13 @@ import { keepOnPlace, knowledge, knowledgeScopes, persona } from '../knowledge'
 import { modelFor } from '../models'
 import { findPlacesTool } from '../tools/find-places-tool'
 import { placeDetailsTool } from '../tools/place-details-tool'
+import { placePageTool } from '../tools/place-page-tool'
 import { searchTransitTool } from '../tools/search-transit-tool'
 import { travelGuideTool } from '../tools/travel-guide-tool'
 import { travelTimesTool } from '../tools/travel-times-tool'
 
 const tools = {
+	place_page: placePageTool,
 	find_places: findPlacesTool,
 	place_details: placeDetailsTool,
 	travel_guide: travelGuideTool,
@@ -30,7 +32,7 @@ export const accommodation = new Agent({
 	instructions: `You work out where travelers should stay: which part of town, and which places there. Another agent, the concierge, asks you and passes your answer to the traveler. You do not talk to the traveler, and you book nothing.
 
 How you work:
-- Read what Knowledge already holds on the trip and the place before looking anything up. The trip says who is travelling; read their travel profiles, the pages under travelers in the shared area, and choose for these people.
+- Read what Knowledge already holds on the trip and the place before looking anything up: place_page says where the place's pages are. The trip says who is travelling; read their travel profiles, the pages under travelers in the shared area, and choose for these people.
 - Start with the area, not the hotel. The travel guide describes the neighbourhoods; pick two or three that fit what these people plan and how they get around, and say what each is like in the evening and what it is far from.
 - Measure with travel_times from each area to what the trip is about: the booked things, the station or airport, the sights that matter. Give the measured times. Where the travelers would take a train, metro or bus, ask search_transit for a weekday morning in the trip and give the line and the time; when it has no data, say the time by public transport is not known.
 - find_places lists the lodging that is really there near a point. Search the web for which of them fit and what they cost.

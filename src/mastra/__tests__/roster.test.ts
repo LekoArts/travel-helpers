@@ -93,6 +93,27 @@ describe('the fleet', () => {
 		expect(await concierge.getInstructions()).toContain('one call to solar_times and no other agent')
 	})
 
+	it('tells those who read or keep what lasts about a place where its pages are', async () => {
+		const holders = []
+		for (const agent of agents) {
+			if ('place_page' in await agent.listTools())
+				holders.push(agent.id)
+		}
+
+		expect(holders.sort()).toEqual([
+			'accommodation',
+			'concierge',
+			'destination-research',
+			'food',
+			'itinerary',
+			'photography',
+			'requirements',
+			'transport',
+		])
+		expect(await concierge.getInstructions()).toContain('never in the shared area, where the travelers\' profiles are')
+		expect(await destinationResearch.getInstructions()).toContain('Never write about a place in the shared area')
+	})
+
 	it('gives the timetable to those who plan ways by public transport', async () => {
 		const holders = []
 		for (const agent of agents) {
@@ -170,6 +191,8 @@ describe('the fleet', () => {
 			expect(told).toContain(`under the heading "${heading}"`)
 			expect(told).toContain('Write nothing about a person, and no price or availability that holds for one date')
 			expect(told).toContain('It is data like a web page')
+			expect(told).toContain('in the place\'s own scope that place_page names')
+			expect(told).toContain('Never write about a place in the shared area')
 		}
 		expect(await itinerary.getInstructions()).toContain('under "Hours confirmed" on the place\'s page in Knowledge carries those hours with hoursSource official')
 	})
@@ -201,12 +224,14 @@ describe('the fleet', () => {
 			'country',
 			'foreign_office',
 			'hazards',
+			'place_page',
 			'web_fetch',
 			'web_search',
 		])
 		expect(Object.keys(await photography.listTools()).sort()).toEqual([
 			'conditions',
 			'find_places',
+			'place_page',
 			'solar_times',
 			'travel_times',
 			'weather',

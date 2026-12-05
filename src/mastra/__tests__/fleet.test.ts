@@ -1,6 +1,6 @@
 import type { Traveler } from '../../lib/trips/access'
 import { describe, expect, it } from 'vitest'
-import { travelerScopes } from '../fleet'
+import { placeScope, travelerScopes } from '../fleet'
 
 const inPost: Traveler = {
 	personId: 'alice',
@@ -57,5 +57,23 @@ describe('travelerScopes', () => {
 
 	it('holds nothing when the organization is unknown', () => {
 		expect(travelerScopes('concierge', undefined, inDm, [])).toEqual([])
+	})
+})
+
+describe('placeScope', () => {
+	it('puts one city in one scope, whatever its accents and spelling of spaces', () => {
+		expect(placeScope('org_1', 'Lisbon', 'PT')).toBe('place:org_1:lisbon-pt')
+		expect(placeScope('org_1', 'São Paulo', 'br')).toBe('place:org_1:sao-paulo-br')
+		expect(placeScope('org_1', '  Frankfurt am Main ', 'DE')).toBe('place:org_1:frankfurt-am-main-de')
+	})
+
+	it('keeps two cities of one name apart by their country', () => {
+		expect(placeScope('org_1', 'Valencia', 'ES')).not.toBe(placeScope('org_1', 'Valencia', 'VE'))
+	})
+
+	it('gives no scope for a name with nothing to keep, or a country that is not a code', () => {
+		expect(placeScope('org_1', '서울', 'KR')).toBeUndefined()
+		expect(placeScope('org_1', 'Lisbon', '')).toBeUndefined()
+		expect(placeScope('org_1', 'Lisbon', 'PRT')).toBeUndefined()
 	})
 })
