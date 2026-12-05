@@ -36,6 +36,17 @@ export async function getGlobalHolidays(countryCode: CountryCode, year: number):
 	return data
 }
 
+/** How many units of each currency one euro buys, by lower-case code, and the day the rates are from. */
+export async function getEuroRates(): Promise<{ date: string, eur: Record<string, number> }> {
+	const res = await fetch('https://latest.currency-api.pages.dev/v1/currencies/eur.json')
+	if (!res.ok)
+		throw new Error('Failed to fetch exchange rates')
+	const data = await res.json() as { date?: string, eur?: Record<string, number> }
+	if (!data.eur || !data.date)
+		throw new Error('The exchange rates could not be read')
+	return { date: data.date, eur: data.eur }
+}
+
 /**
  * Fetch exchange rate from Euro to the local currency of the given country code
  */
@@ -44,15 +55,8 @@ export async function getExchangeRateToEuro(currencyCode?: string): Promise<numb
 		throw new Error('No currency code provided')
 	}
 
-	const res = await fetch('https://latest.currency-api.pages.dev/v1/currencies/eur.json')
-
-	if (!res.ok) {
-		throw new Error('Failed to fetch exchange rates')
-	}
-
-	const data = await res.json() as Record<string, Record<string, number>>
-
-	const rate = data.eur[currencyCode.toLowerCase()]
+	const { eur } = await getEuroRates()
+	const rate = eur[currencyCode.toLowerCase()]
 
 	if (!rate) {
 		throw new Error(`No exchange rate found for currency code: ${currencyCode}`)

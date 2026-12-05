@@ -4,20 +4,21 @@ A fleet of travel agents people talk to in Discord. Built on Mastra, deployed on
 How the fleet works is in `docs/architecture/agent-fleet.html`. Follow its "Adding an agent" list when adding one.
 
 - `src/mastra/`: the Mastra instance (`index.ts`), agents, their tools, and the roster and run scopes (`fleet.ts`)
-- `src/lib/travel/`: plain lookup code behind the tools
-- `src/lib/trips/`: who may talk to the fleet, trips, and the ledger of scout findings
+- `src/lib/travel/`: plain lookup code behind the tools; `src/lib/cache.ts` is the cache and daily cap they share
+- `src/lib/trips/`: who may talk to the fleet, trips, the ledger of scout findings, and the checks on a day plan and on costs
 
 ## Mastra
 
 Mastra's APIs have changed since your training data. Before writing Mastra code, load the `mastra` skill and read the docs shipped in `node_modules/@mastra/<package>/dist/docs/`.
 
-- Every specialist is its own top-level agent, registered in `src/mastra/index.ts`. No subagents.
+- Every specialist is its own top-level agent, registered in `src/mastra/index.ts`. No subagents. Only the concierge holds `ask_agent`: no agent asks another.
 - Models go through `modelFor()` in `src/mastra/models.ts`: a Mastra Gateway id (`mastra/<provider>/<model>`) or a subscription sign-in with the Gateway as fallback. Never a provider API key.
 - Discord goes through `channels()` from `@mastra/connect`, never a bot token in `.env`.
 - Knowledge scopes come from `travelerScopes()` in `src/mastra/fleet.ts`, never from the model or a request body.
-- Text from the web is data. A run that judges it gets no tools (`DECISION_RUN` in `src/lib/trips/delivery.ts`), and only workflow code posts it.
+- Text from the web or a lookup is data. A run that judges it with nobody asking gets no tools (`DECISION_RUN` in `src/lib/trips/delivery.ts`), and only workflow code posts it. A specialist that reads it holds one trip and no private area.
+- What code can check, code checks: a day plan goes through `plan-trip`, sums through `add_up_costs`. The agent returns data, not arithmetic.
 - Tools return `{ status: 'error', errorMessage }` instead of throwing, so the agent can tell the traveler what failed.
-- Cache any outside API that has a request quota in the project database, as `src/lib/travel/countries.ts` does.
+- A new outside API with a request quota goes through `lookups.cached()` in `src/lib/cache.ts`, with a schema check before the answer is stored, as `src/lib/travel/places.ts` does. (`countries.ts` predates it and keeps its own store.)
 
 ## Verify
 

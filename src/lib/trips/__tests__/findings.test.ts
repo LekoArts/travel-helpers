@@ -23,12 +23,12 @@ describe('the finding ledger', () => {
 	it('offers a finding until the trip was told about it', async () => {
 		const findings = ledger().open()
 
-		const first = await findings.hold('t1', 'concert-scout', ['a', 'b', 'a'])
+		const first = await findings.hold('t1', 'event-scout', ['a', 'b', 'a'])
 		expect(first.keys).toEqual(['a', 'b'])
-		await findings.settle('t1', 'concert-scout', first, ['a'], 'told')
-		await findings.release('t1', 'concert-scout', first)
+		await findings.settle('t1', 'event-scout', first, ['a'], 'told')
+		await findings.release('t1', 'event-scout', first)
 
-		expect((await findings.hold('t1', 'concert-scout', ['a', 'b'])).keys).toEqual(['b'])
+		expect((await findings.hold('t1', 'event-scout', ['a', 'b'])).keys).toEqual(['b'])
 	})
 
 	it('gives up on a finding that was offered three times without reaching Discord', async () => {
@@ -132,9 +132,9 @@ describe('the finding ledger', () => {
 		]
 
 		const holds = await Promise.all([
-			one.hold('t1', 'concert-scout', ['a', 'b']),
-			other.hold('t1', 'concert-scout', ['a', 'b']),
-			one.hold('t1', 'concert-scout', ['b', 'a']),
+			one.hold('t1', 'event-scout', ['a', 'b']),
+			other.hold('t1', 'event-scout', ['a', 'b']),
+			one.hold('t1', 'event-scout', ['b', 'a']),
 		])
 
 		expect(holds.flatMap(hold => hold.keys).sort()).toEqual(['a', 'b'])
@@ -148,10 +148,10 @@ describe('the finding ledger', () => {
 				createClient({ url }),
 				createClient({ url }),
 			].map(client => createDatabaseFindingLedger(client))
-			await servers[0].hold('t0', 'concert-scout', ['setup'])
+			await servers[0].hold('t0', 'event-scout', ['setup'])
 
 			for (let round = 0; round < 10; round++) {
-				const holds = await Promise.all(servers.map(server => server.hold('t1', 'concert-scout', [`k${round}`])))
+				const holds = await Promise.all(servers.map(server => server.hold('t1', 'event-scout', [`k${round}`])))
 				expect(holds.flatMap(hold => hold.keys)).toEqual([`k${round}`])
 			}
 		}
@@ -163,28 +163,28 @@ describe('the finding ledger', () => {
 	it('lets a later run take over findings from a run that died holding them', async () => {
 		const { clock, open } = ledger()
 		const findings = open()
-		const dead = await findings.hold('t1', 'concert-scout', ['a'])
+		const dead = await findings.hold('t1', 'event-scout', ['a'])
 
 		clock.now = HOUR / 2
-		expect((await findings.hold('t1', 'concert-scout', ['a'])).keys).toEqual([])
+		expect((await findings.hold('t1', 'event-scout', ['a'])).keys).toEqual([])
 
 		clock.now = HOUR
-		const taken = await findings.hold('t1', 'concert-scout', ['a'])
+		const taken = await findings.hold('t1', 'event-scout', ['a'])
 		expect(taken.keys).toEqual(['a'])
 
 		// The dead run waking up late must not undo or settle what is no longer its own.
-		await findings.settle('t1', 'concert-scout', dead, ['a'], 'told')
-		await findings.release('t1', 'concert-scout', dead)
+		await findings.settle('t1', 'event-scout', dead, ['a'], 'told')
+		await findings.release('t1', 'event-scout', dead)
 		clock.now = 3 * HOUR
-		expect((await findings.hold('t1', 'concert-scout', ['a'])).keys).toEqual(['a'])
+		expect((await findings.hold('t1', 'event-scout', ['a'])).keys).toEqual(['a'])
 	})
 
 	it('keeps trips and agents apart', async () => {
 		const findings = ledger().open()
-		const hold = await findings.hold('t1', 'concert-scout', ['a'])
-		await findings.settle('t1', 'concert-scout', hold, ['a'], 'told')
+		const hold = await findings.hold('t1', 'event-scout', ['a'])
+		await findings.settle('t1', 'event-scout', hold, ['a'], 'told')
 
-		expect((await findings.hold('t2', 'concert-scout', ['a'])).keys).toEqual(['a'])
+		expect((await findings.hold('t2', 'event-scout', ['a'])).keys).toEqual(['a'])
 		expect((await findings.hold('t1', 'deal-watch', ['a'])).keys).toEqual(['a'])
 	})
 })

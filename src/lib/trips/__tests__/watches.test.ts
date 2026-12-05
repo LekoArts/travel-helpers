@@ -41,12 +41,12 @@ describe('watches', () => {
 	it('runs the chosen scout at the chosen pace until the trip\'s last day', async () => {
 		const { stored, schedules } = fakeSchedules()
 
-		const result = await startWatch(schedules, 't1', 'concert-scout', 'weekly', '2027-03-19', NOW)
+		const result = await startWatch(schedules, 't1', 'event-scout', 'weekly', '2027-03-19', NOW)
 
 		expect(result).toEqual({
 			started: true,
 			watch: {
-				scout: 'concert-scout',
+				scout: 'event-scout',
 				every: 'weekly',
 				until: '2027-03-19',
 				paused: false,
@@ -54,10 +54,10 @@ describe('watches', () => {
 		})
 		expect(stored).toEqual([
 			{
-				id: 'watch-concert-scout-t1',
+				id: 'watch-event-scout-t1',
 				cron: '0 7 * * 1',
 				endAt: Date.parse('2027-03-19T23:59:59Z'),
-				inputData: { tripId: 't1', agent: 'concert-scout' },
+				inputData: { tripId: 't1', agent: 'event-scout' },
 				resourceId: 'trip:t1',
 				status: 'active',
 			},
@@ -67,16 +67,16 @@ describe('watches', () => {
 
 	it('keeps one watch per scout and trip, and changes it when asked again', async () => {
 		const { stored, schedules } = fakeSchedules()
-		await startWatch(schedules, 't1', 'concert-scout', 'weekly', '2027-03-19', NOW)
+		await startWatch(schedules, 't1', 'event-scout', 'weekly', '2027-03-19', NOW)
 		await startWatch(schedules, 't1', 'deal-watch', 'daily', '2027-03-19', NOW)
-		await startWatch(schedules, 't2', 'concert-scout', 'daily', '2027-05-01', NOW)
+		await startWatch(schedules, 't2', 'event-scout', 'daily', '2027-05-01', NOW)
 
-		await startWatch(schedules, 't1', 'concert-scout', 'daily', '2027-03-21', NOW)
+		await startWatch(schedules, 't1', 'event-scout', 'daily', '2027-03-21', NOW)
 
 		expect(stored).toHaveLength(3)
 		expect(await listWatches(schedules, 't1')).toEqual([
 			{
-				scout: 'concert-scout',
+				scout: 'event-scout',
 				every: 'daily',
 				until: '2027-03-21',
 				paused: false,
@@ -92,18 +92,18 @@ describe('watches', () => {
 
 	it('resumes a paused watch and replaces one that ran out', async () => {
 		const { stored, schedules } = fakeSchedules()
-		await startWatch(schedules, 't1', 'concert-scout', 'daily', '2027-03-19', NOW)
+		await startWatch(schedules, 't1', 'event-scout', 'daily', '2027-03-19', NOW)
 		stored[0].status = 'paused'
 		expect(await listWatches(schedules, 't1')).toMatchObject([
 			{ paused: true },
 		])
 
-		await startWatch(schedules, 't1', 'concert-scout', 'daily', '2027-03-19', NOW)
+		await startWatch(schedules, 't1', 'event-scout', 'daily', '2027-03-19', NOW)
 		expect(stored[0].status).toBe('active')
 
 		stored[0].status = 'completed'
 		expect(await listWatches(schedules, 't1')).toEqual([])
-		await startWatch(schedules, 't1', 'concert-scout', 'daily', '2027-04-01', NOW)
+		await startWatch(schedules, 't1', 'event-scout', 'daily', '2027-04-01', NOW)
 
 		expect(stored).toHaveLength(1)
 		expect(stored[0]).toMatchObject({
@@ -121,7 +121,7 @@ describe('watches', () => {
 			'2027-13-45',
 			'2027-02-29',
 		]) {
-			const result = await startWatch(schedules, 't1', 'concert-scout', 'daily', until, NOW)
+			const result = await startWatch(schedules, 't1', 'event-scout', 'daily', until, NOW)
 			expect(result.started).toBe(false)
 		}
 		expect(stored).toEqual([])
@@ -129,11 +129,11 @@ describe('watches', () => {
 
 	it('stops only the named scout on the named trip', async () => {
 		const { schedules } = fakeSchedules()
-		await startWatch(schedules, 't1', 'concert-scout', 'daily', '2027-03-19', NOW)
+		await startWatch(schedules, 't1', 'event-scout', 'daily', '2027-03-19', NOW)
 		await startWatch(schedules, 't1', 'deal-watch', 'daily', '2027-03-19', NOW)
 
-		expect(await stopWatch(schedules, 't1', 'concert-scout')).toBe(true)
-		expect(await stopWatch(schedules, 't1', 'concert-scout')).toBe(false)
+		expect(await stopWatch(schedules, 't1', 'event-scout')).toBe(true)
+		expect(await stopWatch(schedules, 't1', 'event-scout')).toBe(false)
 		expect(await listWatches(schedules, 't1')).toMatchObject([
 			{ scout: 'deal-watch' },
 		])

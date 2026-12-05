@@ -6,14 +6,20 @@ import { LibSQLStore } from '@mastra/libsql'
 import { PinoLogger } from '@mastra/loggers'
 import { MastraPlatformExporter, MastraStorageExporter, Observability, SensitiveDataFilter } from '@mastra/observability'
 import { databaseConfig } from '../lib/db'
-import { concertScout } from './agents/concert-scout'
+import { accommodation } from './agents/accommodation'
+import { budget } from './agents/budget'
 import { concierge } from './agents/concierge'
 import { dealWatch } from './agents/deal-watch'
 import { destinationResearch } from './agents/destination-research'
+import { eventScout } from './agents/event-scout'
 import { flights } from './agents/flights'
+import { food } from './agents/food'
+import { itinerary } from './agents/itinerary'
+import { transport } from './agents/transport'
 import { forumChannelIds, handlers, resolveResourceId, rosterSize } from './channels'
 import { knowledge } from './knowledge'
 import { subscriptionRoutes } from './subscription-routes'
+import { PLAN_WORKFLOW, planTrip } from './workflows/plan-trip'
 import { scoutTrip } from './workflows/scout-trip'
 
 // Discord runs through the project's Connect connection on Mastra platform, which
@@ -31,13 +37,21 @@ export const mastra = new Mastra({
 		concierge,
 		flights,
 		'destination-research': destinationResearch,
-		'concert-scout': concertScout,
+		transport,
+		itinerary,
+		accommodation,
+		food,
+		budget,
+		'event-scout': eventScout,
 		'deal-watch': dealWatch,
 	},
-	workflows: { 'scout-trip': scoutTrip },
+	workflows: {
+		'scout-trip': scoutTrip,
+		[PLAN_WORKFLOW]: planTrip,
+	},
 	// Asking another agent takes minutes, so it runs in the background and the
-	// concierge answers in the meantime.
-	backgroundTasks: { enabled: true },
+	// concierge answers in the meantime. At most four such jobs per agent at once.
+	backgroundTasks: { enabled: true, perAgentConcurrency: 4 },
 	// Studio and every API route need a member of this Mastra organization: a Studio
 	// sign-in or `Authorization: Bearer <token>` from `mastra auth tokens create`.
 	// Discord verifies its own requests and does not go through this.

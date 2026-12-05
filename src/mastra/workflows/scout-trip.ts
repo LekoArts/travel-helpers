@@ -118,6 +118,8 @@ const runScout = createStep({
 	execute: async ({ inputData: { tripId, agent }, mastra }) => {
 		const reports: z.infer<typeof reportSchema>[] = []
 		// A schedule's input is stored data: only a scout may be run from it.
+		if (!isScout(agent))
+			mastra.getLogger().warn('A watch names an agent that is not a scout and does nothing', { agent, tripId })
 		for (const agentId of [agent].filter(isScout)) {
 			try {
 				const run = await mastra.getAgent(agentId).generate('Do today\'s check for this trip.', {

@@ -7,6 +7,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 // node scripts/knowledge-mcp.mjs call <tool> '<json args>'
 // node scripts/knowledge-mcp.mjs preview <instanceId>              -> previews docs/architecture/knowledge/scopes.json, stores nothing
 // node scripts/knowledge-mcp.mjs apply <instanceId> <previewId>    -> applies that same file; only after the preview was approved
+// node scripts/knowledge-mcp.mjs pages <instanceId> [write]        -> shows the pages in docs/architecture/knowledge/pending-pages.json; writes them only with `write`
 // node scripts/knowledge-mcp.mjs check <instanceId>                -> explain_access for a scout and the concierge across all areas
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -205,7 +206,7 @@ else {
 			'scout working on the Lisbon trip': [
 				`org:${org}`,
 				trip('lisbon'),
-				'agent:concert-scout',
+				'agent:event-scout',
 			],
 			'concierge working for alice (on the Lisbon trip)': [
 				`org:${org}`,
@@ -232,6 +233,49 @@ else {
 					arguments: { instanceId: name, principals, scope },
 				}))
 			}
+		}
+	}
+	else if (cmd === 'pages') {
+		const { organizationId: org } = JSON.parse((await rpc('tools/call', { name: 'whoami', arguments: {} })).content[0].text)
+		if (typeof org !== 'string' || !org)
+			throw new Error('whoami named no organization')
+		const pages = JSON.parse(readFileSync(new URL('../docs/architecture/knowledge/pending-pages.json', import.meta.url), 'utf8'))
+		for (const { pageId, ...page } of pages) {
+			const ref = page.ref.replace('$org', org)
+			// A page that exists is updated at the version it has now. One without an id is created.
+			let expectedVersion
+			if (pageId) {
+				const read = await rpc('tools/call', {
+					name: 'knowledge_read',
+					arguments: { instanceId: name, pageId },
+				})
+				if (read.isError)
+					throw new Error(`${ref}: page ${pageId} could not be read`)
+				const found = JSON.parse(read.content[0].text).page
+				// The id has to be the page the ref names, or its version would guard the wrong page.
+				if (found?.id !== pageId || found.key !== ref.split('#')[1].split('/').at(-1) || !Number.isInteger(found.version))
+					throw new Error(`${ref}: page ${pageId} is not that page`)
+				expectedVersion = found.version
+			}
+			console.log(`\n## ${ref} (${expectedVersion === undefined
+				? 'new'
+				: `now at version ${expectedVersion}`}, ${page.body.length} characters)`)
+			if (args !== 'write') {
+				console.log(page.body)
+				continue
+			}
+			const written = await rpc('tools/call', {
+				name: 'write_knowledge_page',
+				arguments: {
+					instanceId: name,
+					...page,
+					ref,
+					...(expectedVersion !== undefined && { expectedVersion }),
+				},
+			})
+			print(written)
+			if (written.isError)
+				throw new Error(`${ref} was not written. The pages after it were not tried.`)
 		}
 	}
 	else if (cmd === 'call') {
