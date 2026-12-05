@@ -159,9 +159,13 @@ export function createLookupCache(client: Client, limits: Record<string, number>
 	/**
 	 * Wait for the provider's next turn and take it. A conditional update gives
 	 * the turn to one caller only, on whichever server it runs; the others wait
-	 * for the time the turn was given until and try again.
+	 * for the time the turn was given until and try again. A turn is held half
+	 * a pause longer than the pause, and its taker must start within that half:
+	 * a database that answers later than that loses the turn, so a request
+	 * that starts late cannot come too close to the next one.
 	 */
 	async function turn(provider: string, apartMs: number): Promise<void> {
+		const graceMs = Math.ceil(apartMs / 2)
 		await client.execute({
 			sql: 'INSERT OR IGNORE INTO provider_turns (provider, next_at) VALUES (?, 0)',
 			args: [provider],
@@ -170,10 +174,12 @@ export function createLookupCache(client: Client, limits: Record<string, number>
 			const at = Date.now()
 			const { rows } = await client.execute({
 				sql: 'UPDATE provider_turns SET next_at = ? WHERE provider = ? AND next_at <= ? RETURNING next_at',
-				args: [at + apartMs, provider, at],
+				args: [at + graceMs + apartMs, provider, at],
 			})
-			if (rows.length > 0)
+			if (rows.length > 0 && Date.now() - at <= graceMs)
 				return
+			if (rows.length > 0)
+				continue
 			const { rows: [taken] } = await client.execute({
 				sql: 'SELECT next_at FROM provider_turns WHERE provider = ?',
 				args: [provider],

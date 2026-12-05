@@ -335,6 +335,51 @@ describe('the lookup cache', () => {
 		rmSync(file, { force: true })
 	})
 
+	it('keeps requests apart when a server hears back from the database late', async () => {
+		const file = join(tmpdir(), `turns-late-${process.pid}-${Date.now()}.db`)
+		const shared = createClient({ url: `file:${file}` })
+		// A server whose database answers 30 ms late: inside half the pause, so its turn holds.
+		const slow = {
+			batch: shared.batch.bind(shared),
+			execute: async (...args: Parameters<typeof shared.execute>) => {
+				const result = await shared.execute(...args)
+				await new Promise(resolve => setTimeout(resolve, 30))
+				return result
+			},
+		} as unknown as typeof shared
+		const late = createLookupCache(slow, {})
+		const quick = createLookupCache(shared, {})
+		const times: number[] = []
+		const load = async () => {
+			times.push(Date.now())
+			return 'hours'
+		}
+
+		await late.cached('nominatim', 'a', 1000, load, { apartMs: 100 })
+		await quick.cached('nominatim', 'b', 1000, load, { apartMs: 100 })
+
+		expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(95)
+		shared.close()
+		rmSync(file, { force: true })
+	})
+
+	it('keeps the second try after a failed connection apart from the first, and counts both', async () => {
+		const { lookups } = cache({ p: 5 })
+		const times: number[] = []
+		const load = vi.fn(async () => {
+			times.push(Date.now())
+			if (times.length === 1)
+				throw new TypeError('fetch failed')
+			return 'ok'
+		})
+
+		expect(await lookups.cached('p', 'k', 1000, load, { apartMs: 60 })).toBe('ok')
+
+		expect(load).toHaveBeenCalledTimes(2)
+		expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(55)
+		await expect(Promise.all([1, 2, 3, 4].map(n => lookups.cached('p', `n${n}`, 1000, async () => n)))).rejects.toBeInstanceOf(QuotaReached)
+	})
+
 	it('waits for no turn without a pace', async () => {
 		const { lookups } = cache()
 		const started = Date.now()

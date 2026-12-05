@@ -185,7 +185,8 @@ export async function searchFlights({ from, to, departs, returns, adults, curren
 		currency: currency.toUpperCase(),
 		locale: 'en',
 	}
-	return lookups.cached('kiwi', JSON.stringify(args), HOUR_MS, async () => {
+	// v2: answers kept before booking links were left out are never read again.
+	return lookups.cached('kiwi', `offers-v2:${JSON.stringify(args)}`, HOUR_MS, async () => {
 		const res = await fetch(KIWI_MCP, {
 			method: 'POST',
 			headers: {

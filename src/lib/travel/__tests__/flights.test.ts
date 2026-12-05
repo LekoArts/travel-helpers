@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { searchFlightsTool } from '../../../mastra/tools/search-flights-tool'
+import { HOUR_MS, lookups } from '../../cache'
 import { database } from '../../db'
 import { kiwiAnswerSchema, searchFlights, toOffers } from '../flights'
 
@@ -153,6 +154,7 @@ describe('toOffers', () => {
 		})
 		expect(offers.every(offer => offer.seen.startsWith('Kiwi.com, read '))).toBe(true)
 		expect(JSON.stringify(offers)).not.toContain('kiwi.com/u/')
+		expect(offers.every(offer => !('bookingUrl' in offer))).toBe(true)
 	})
 })
 
@@ -212,6 +214,37 @@ describe('searchFlights', () => {
 		expect(await stored()).toBe(1)
 		const kept = (await database.execute('SELECT data FROM lookup_cache WHERE provider = \'kiwi\'')).rows[0]!.data
 		expect(String(kept)).not.toContain('kiwi.com/u/')
+	})
+
+	it('never reads back an answer kept before booking links were left out', async () => {
+		const args = {
+			flyFrom: 'BER',
+			flyTo: 'LIS',
+			departureDate: '12/03/2027',
+			adults: 1,
+			currency: 'EUR',
+			locale: 'en',
+		}
+		const old = {
+			offers: [
+				{ price: 99, currency: 'EUR', bookingUrl: 'https://kiwi.com/u/old' },
+			],
+			source: 'Kiwi.com',
+			retrievedAt: '2026-12-05T09:00:00.000Z',
+		}
+		await lookups.cached('kiwi', JSON.stringify(args), HOUR_MS, async () => old)
+		const fetched = vi.fn(async () => event(berlinLisbon))
+		vi.stubGlobal('fetch', fetched)
+
+		const answer = await searchFlights({
+			from: 'BER',
+			to: 'LIS',
+			departs: '2027-03-12',
+			adults: 1,
+		})
+
+		expect(fetched).toHaveBeenCalledTimes(1)
+		expect(JSON.stringify(answer)).not.toContain('bookingUrl')
 	})
 
 	it('sends no return date for one way', async () => {
