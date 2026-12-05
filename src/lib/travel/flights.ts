@@ -44,11 +44,15 @@ const itinerarySchema = z.object({
 	}).nullish().catch(undefined),
 })
 
-/** What `search-flight` puts in `structuredContent`. `error` is set when Kiwi could not search. */
+/** What `search-flight` puts in `structuredContent` when it searched. A price without its currency is not read. */
 export const kiwiAnswerSchema = z.object({
-	currency: z.string().nullish(),
-	error: z.string().nullish(),
-	itineraries: z.array(z.unknown()).default([]),
+	currency: z.string().regex(/^[A-Z]{3}$/),
+	itineraries: z.array(z.unknown()),
+})
+
+/** Set instead when Kiwi could not search, such as for a place it does not know. */
+const kiwiRefusalSchema = z.object({
+	error: z.string().min(1),
 })
 
 /** One JSON-RPC answer to `tools/call`. */
@@ -80,7 +84,7 @@ export interface FlightOffer {
 	currency: string
 	outbound: FlightLeg
 	inbound?: FlightLeg
-	/** Bags included per traveler. */
+	/** Bags included for all travelers together, as Kiwi counts them. */
 	bags?: { personal: number, cabin: number, checked: number }
 	bookingUrl: string
 	/** Who had this price and when it was read. Fares change; this is no hold. */
@@ -125,7 +129,7 @@ function toLeg(leg: z.infer<typeof legSchema>): FlightLeg {
 
 /** The offers of an answer, cheapest first. An itinerary that does not read is left out on its own. */
 export function toOffers(answer: z.infer<typeof kiwiAnswerSchema>, retrievedAt: string): FlightOffer[] {
-	const currency = answer.currency ?? 'EUR'
+	const { currency } = answer
 	const seen = `Kiwi.com, read ${retrievedAt.slice(0, 16).replace('T', ' ')} UTC`
 	return answer.itineraries
 		.flatMap((item) => {
@@ -204,15 +208,21 @@ export async function searchFlights({ from, to, departs, returns, adults, curren
 			throw httpFailure('kiwi', res.status, `Kiwi.com request failed (${res.status})`)
 		// Checked before it is stored. Only the fields above are kept.
 		const rpc = rpcSchema.safeParse(rpcBody(await res.text()))
-		const answer = kiwiAnswerSchema.safeParse(rpc.data?.result?.structuredContent)
+		const content = rpc.data?.result?.structuredContent
+		// Kiwi's own words, such as a place it does not know. Not stored.
+		const refusal = kiwiRefusalSchema.safeParse(content)
+		if (rpc.success && refusal.success)
+			throw new Error(`Kiwi.com could not search: ${refusal.data.error}`)
+		const answer = kiwiAnswerSchema.safeParse(content)
 		if (!rpc.success || rpc.data.error || rpc.data.result?.isError || !answer.success)
 			throw new LookupError('upstream-invalid', 'kiwi', 'Kiwi.com gave an answer that cannot be read')
-		// Kiwi's own words, such as a place it does not know. Not stored.
-		if (answer.data.error)
-			throw new Error(`Kiwi.com could not search: ${answer.data.error}`)
 		const retrievedAt = new Date().toISOString()
+		const offers = toOffers(answer.data, retrievedAt)
+		// Flights were found but none reads: a changed answer, not "no flights".
+		if (answer.data.itineraries.length > 0 && offers.length === 0)
+			throw new LookupError('upstream-invalid', 'kiwi', 'Kiwi.com gave an answer that cannot be read')
 		return {
-			offers: toOffers(answer.data, retrievedAt),
+			offers,
 			source: 'Kiwi.com',
 			retrievedAt,
 		}

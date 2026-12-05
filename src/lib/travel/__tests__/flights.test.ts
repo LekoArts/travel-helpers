@@ -228,8 +228,28 @@ describe('searchFlights', () => {
 		expect(answer.offers).toEqual([])
 	})
 
-	it('refuses an answer that does not read, and stores nothing', async () => {
-		vi.stubGlobal('fetch', vi.fn(async () => new Response('data: {"jsonrpc":"2.0","id":1,"result":{"structuredContent":{"itineraries":"many"}}}\n\n', { status: 200 })))
+	it.each([
+		[
+			'itineraries that are no list',
+			{ ...berlinLisbon, itineraries: 'many' },
+		],
+		['an empty answer', {}],
+		[
+			'prices without a currency',
+			{ ...berlinLisbon, currency: null },
+		],
+		[
+			'flights found of which none reads',
+			{
+				...berlinLisbon,
+				itineraries: [
+					{ price: 'cheap' },
+					{ bookingUrl: 'nowhere' },
+				],
+			},
+		],
+	])('refuses an answer that does not read, and stores nothing: %s', async (_, content) => {
+		vi.stubGlobal('fetch', vi.fn(async () => event(content)))
 
 		await expect(searchFlights({
 			from: 'BER',
@@ -240,8 +260,22 @@ describe('searchFlights', () => {
 		expect(await stored()).toBe(0)
 	})
 
+	it('labels prices with the currency Kiwi answered in', async () => {
+		vi.stubGlobal('fetch', vi.fn(async () => event({ ...berlinLisbon, currency: 'USD' })))
+
+		const answer = await searchFlights({
+			from: 'BER',
+			to: 'LIS',
+			departs: '2027-03-12',
+			adults: 2,
+			currency: 'usd',
+		})
+
+		expect(answer.offers.map(offer => offer.currency)).toEqual(['USD', 'USD'])
+	})
+
 	it('passes on what Kiwi says when it could not search, and stores nothing', async () => {
-		vi.stubGlobal('fetch', vi.fn(async () => event({ ...berlinLisbon, itineraries: [], error: 'Unknown location: Atlantis' })))
+		vi.stubGlobal('fetch', vi.fn(async () => event({ error: 'Unknown location: Atlantis' })))
 
 		await expect(searchFlights({
 			from: 'Atlantis',
