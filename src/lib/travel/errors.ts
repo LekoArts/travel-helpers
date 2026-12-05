@@ -43,7 +43,10 @@ export function explain(error: unknown): string {
 		case 'unsupported-region':
 			return `No ${what} data for this area.`
 		case 'quota':
-			return error instanceof QuotaReached && error.period === 'month'
+			// Our own count says how much of a day or month is left; anything else is the provider turning requests away.
+			if (!(error instanceof QuotaReached))
+				return `The ${what} service is turning requests away for now. Try again later, and ask for fewer at once.`
+			return error.period === 'month'
 				? `This month's limit for ${what} lookups is used up.`
 				: `Today's limit for ${what} lookups is used up.`
 		case 'timeout':
