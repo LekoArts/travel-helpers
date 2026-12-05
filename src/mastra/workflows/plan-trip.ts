@@ -131,6 +131,8 @@ export const KNOWLEDGE_READS = [
 	'knowledge_activity',
 ]
 
+const CODE_MODE_TOOL = 'execute_typescript'
+
 /**
  * Ask one agent for an answer of a given shape, for the traveler the run was started for.
  * `readOnly` leaves the agent its own tools and Knowledge's reading ones: what it
@@ -141,9 +143,10 @@ async function ask<T>({ mastra, requestContext, runId, abortSignal }: Run, agent
 	if (!traveler)
 		throw new Error('A plan is written for a traveler')
 	const asked = mastra.getAgent(agent)
+	// Code mode's program can call every Knowledge tool, writing ones included, so a read-only run goes without it.
 	const activeTools = readOnly
 		? [
-				...Object.keys(await asked.listTools({ requestContext })),
+				...Object.keys(await asked.listTools({ requestContext })).filter(tool => tool !== CODE_MODE_TOOL),
 				...KNOWLEDGE_READS,
 			]
 		: undefined

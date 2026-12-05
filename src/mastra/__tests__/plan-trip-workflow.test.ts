@@ -115,7 +115,12 @@ function fleet(answers: Partial<Record<'itinerary' | 'destination-research' | 'b
 	})
 	const asked: { agent: string, question: string, thread: string, structured: boolean, maxSteps: number, activeTools?: string[] }[] = []
 	vi.spyOn(mastra, 'getAgent').mockImplementation(((agent: keyof typeof answers) => ({
-		listTools: async () => ({ find_places: {}, web_search: {}, web_fetch: {} }),
+		listTools: async () => ({
+			find_places: {},
+			web_search: {},
+			web_fetch: {},
+			execute_typescript: {},
+		}),
 		generate: async (question: string, options: { abortSignal: AbortSignal, memory: { thread: string }, structuredOutput?: unknown, maxSteps: number, activeTools?: string[] }) => {
 			asked.push({
 				agent,
@@ -256,6 +261,8 @@ describe('plan-trip', () => {
 		])
 		expect(researching.activeTools).not.toContain('knowledge_page')
 		expect(researching.activeTools).not.toContain('knowledge_note')
+		// Its program could call the writing Knowledge tools.
+		expect(researching.activeTools).not.toContain('execute_typescript')
 		expect(researching.question).toContain('Write nothing to Knowledge in this run.')
 		expect(asked.find(a => a.agent === 'itinerary')!.activeTools).toBeUndefined()
 	})
