@@ -1,0 +1,81 @@
+{
+	"data": {
+		"objects": [
+			{
+				"names": {
+					"common": "Åland Islands",
+					"official": "Åland Islands"
+				},
+				"codes": {
+					"alpha_2": "AX"
+				},
+				"capitals": [
+					{
+						"attributes": {
+							"administrative": false,
+							"constitutional": false,
+							"executive": false,
+							"judicial": false,
+							"legislative": false,
+							"primary": true
+						},
+						"coordinates": {
+							"lat": 60.12,
+							"lng": 19.9
+						},
+						"name": "Mariehamn"
+					}
+				],
+				"region": "Europe",
+				"subregion": "Northern Europe",
+				"borders": [],
+				"calling_codes": [
+					"358"
+				],
+				"cars": {
+					"driving_side": "right"
+				},
+				"currencies": [
+					{
+						"code": "EUR",
+						"name": "Euro",
+						"symbol": "€"
+					}
+				],
+				"date": {
+					"start_of_week": "monday"
+				},
+				"languages": [
+					{
+						"bcp47": "sv",
+						"iso639_1": "sv",
+						"iso639_2b": "swe",
+						"iso639_2t": "swe",
+						"iso639_3": "swe",
+						"name": "Swedish",
+						"native_name": "svenska"
+					}
+				],
+				"population": 30654,
+				"timezones": [
+					"UTC+02:00"
+				],
+				"units": {
+					"measurement_system": "metric"
+				},
+				"_meta": {
+					"lastUpdatedTimestamp": 1788724017
+				}
+			}
+		],
+		"meta": {
+			"total": 254,
+			"count": 1,
+			"limit": 1,
+			"offset": 253,
+			"more": false,
+			"request_id": "ca68b645-87e3-418d-88ca-c24ca9b8eb65",
+			"duration": 24
+		}
+	}
+}

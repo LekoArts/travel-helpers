@@ -2,7 +2,10 @@ import type { Client } from '@libsql/client'
 import type { CountryCode } from './country-list'
 import process from 'node:process'
 import { createClient } from '@libsql/client'
+import { z } from 'zod'
+import { LookupError } from '../cache'
 import { databaseConfig } from '../db'
+import { fetchJson } from './lookup'
 
 /** The facts about a country a traveler asks for. */
 export interface CountryInfo {
@@ -65,27 +68,52 @@ const FIELDS = [
 	'borders',
 ].join(',')
 
-interface ApiCountry {
-	names?: { common?: string, official?: string }
-	codes?: { alpha_2?: string }
-	capitals?: { name: string }[]
-	region?: string
-	subregion?: string
-	currencies?: { code: string, name: string, symbol: string }[]
-	languages?: { name: string }[]
-	timezones?: string[]
-	calling_codes?: string[]
-	cars?: { driving_side?: string }
-	units?: { measurement_system?: string }
-	date?: { start_of_week?: string }
-	population?: number
-	borders?: string[]
-}
+const ApiCountrySchema = z.object({
+	names: z.object({
+		common: z.string().optional(),
+		official: z.string().optional(),
+	}).optional(),
+	codes: z.object({
+		alpha_2: z.string().optional(),
+	}).optional(),
+	capitals: z.array(z.object({
+		name: z.string(),
+	})).optional(),
+	region: z.string().optional(),
+	subregion: z.string().optional(),
+	currencies: z.array(z.object({
+		code: z.string(),
+		name: z.string(),
+		symbol: z.string(),
+	})).optional(),
+	languages: z.array(z.object({
+		name: z.string(),
+	})).optional(),
+	timezones: z.array(z.string()).optional(),
+	calling_codes: z.array(z.string()).optional(),
+	cars: z.object({
+		driving_side: z.string().optional(),
+	}).optional(),
+	units: z.object({
+		measurement_system: z.string().optional(),
+	}).optional(),
+	date: z.object({
+		start_of_week: z.string().optional(),
+	}).optional(),
+	population: z.number().optional(),
+	borders: z.array(z.string()).optional(),
+})
 
-interface ApiPage {
-	data?: { objects: ApiCountry[], meta: { more: boolean } }
-	errors?: { message: string }[]
-}
+type ApiCountry = z.infer<typeof ApiCountrySchema>
+
+const ApiPageSchema = z.object({
+	data: z.object({
+		objects: z.array(ApiCountrySchema),
+		meta: z.object({
+			more: z.boolean(),
+		}),
+	}),
+})
 
 function toCountryInfo(country: ApiCountry): CountryInfo {
 	return {
@@ -113,25 +141,27 @@ function toCountryInfo(country: ApiCountry): CountryInfo {
 export async function fetchAllCountries(): Promise<CountryInfo[]> {
 	const apiKey = process.env.RESTCOUNTRIES_API_KEY
 	if (!apiKey) {
-		throw new Error('RESTCOUNTRIES_API_KEY is not set')
+		throw new LookupError('not-configured', 'restcountries', 'RESTCOUNTRIES_API_KEY is not set')
 	}
 
 	const countries: CountryInfo[] = []
 	let more = true
 	for (let offset = 0; more; offset += PAGE_SIZE) {
-		const res = await fetch(`${API_URL}?limit=${PAGE_SIZE}&offset=${offset}&response_fields=${FIELDS}`, {
-			headers: { Authorization: `Bearer ${apiKey}` },
+		const page = await fetchJson({
+			provider: 'restcountries',
+			url: `${API_URL}?limit=${PAGE_SIZE}&offset=${offset}&response_fields=${FIELDS}`,
+			schema: ApiPageSchema,
+			init: {
+				headers: { Authorization: `Bearer ${apiKey}` },
+			},
+			invalidMessage: 'REST Countries gave an answer that cannot be read',
 		})
-		const page = await res.json().catch(() => ({})) as ApiPage
-		if (!res.ok || !page.data) {
-			throw new Error(`REST Countries request failed (${res.status}): ${page.errors?.[0]?.message ?? res.statusText}`)
-		}
 		countries.push(...page.data.objects.map(toCountryInfo).filter(country => country.code))
 		more = page.data.meta.more && page.data.objects.length > 0
 	}
 
 	if (countries.length === 0) {
-		throw new Error('REST Countries returned no countries')
+		throw new LookupError('upstream-invalid', 'restcountries', 'REST Countries returned no countries')
 	}
 	return countries
 }

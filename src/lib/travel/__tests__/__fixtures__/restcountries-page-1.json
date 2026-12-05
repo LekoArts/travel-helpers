@@ -1,0 +1,184 @@
+{
+	"data": {
+		"objects": [
+			{
+				"names": {
+					"common": "Abkhazia",
+					"official": "Republic of Abkhazia"
+				},
+				"codes": {
+					"alpha_2": ""
+				},
+				"capitals": [
+					{
+						"attributes": {
+							"administrative": false,
+							"constitutional": false,
+							"executive": false,
+							"judicial": false,
+							"legislative": false,
+							"primary": true
+						},
+						"coordinates": {
+							"lat": 43.0033,
+							"lng": 41.0153
+						},
+						"name": "Sukhumi"
+					}
+				],
+				"region": "Asia",
+				"subregion": "Western Asia",
+				"borders": [
+					"GEO",
+					"RUS"
+				],
+				"calling_codes": [
+					"7"
+				],
+				"cars": {
+					"driving_side": "right"
+				},
+				"currencies": [
+					{
+						"code": "RUB",
+						"name": "Russian ruble",
+						"symbol": "₽"
+					}
+				],
+				"date": {
+					"start_of_week": "monday"
+				},
+				"languages": [
+					{
+						"bcp47": "ab",
+						"iso639_1": "ab",
+						"iso639_2b": "abk",
+						"iso639_2t": "abk",
+						"iso639_3": "abk",
+						"name": "Abkhaz",
+						"native_name": "Аҧсуа бызшәа"
+					},
+					{
+						"bcp47": "ru",
+						"iso639_1": "ru",
+						"iso639_2b": "rus",
+						"iso639_2t": "rus",
+						"iso639_3": "rus",
+						"name": "Russian",
+						"native_name": "русский"
+					}
+				],
+				"population": 244236,
+				"timezones": [
+					"UTC+03:00"
+				],
+				"units": {
+					"measurement_system": "metric"
+				},
+				"_meta": {
+					"lastUpdatedTimestamp": 1788557516
+				}
+			},
+			{
+				"names": {
+					"common": "Afghanistan",
+					"official": "Islamic Republic of Afghanistan"
+				},
+				"codes": {
+					"alpha_2": "AF"
+				},
+				"capitals": [
+					{
+						"attributes": {
+							"administrative": false,
+							"constitutional": false,
+							"executive": false,
+							"judicial": false,
+							"legislative": false,
+							"primary": true
+						},
+						"coordinates": {
+							"lat": 34.52,
+							"lng": 69.18
+						},
+						"name": "Kabul"
+					}
+				],
+				"region": "Asia",
+				"subregion": "Southern Asia",
+				"borders": [
+					"IRN",
+					"PAK",
+					"TKM",
+					"UZB",
+					"TJK",
+					"CHN"
+				],
+				"calling_codes": [
+					"93"
+				],
+				"cars": {
+					"driving_side": "right"
+				},
+				"currencies": [
+					{
+						"code": "AFN",
+						"name": "Afghan afghani",
+						"symbol": "؋"
+					}
+				],
+				"date": {
+					"start_of_week": "monday"
+				},
+				"languages": [
+					{
+						"bcp47": "prs",
+						"iso639_1": "",
+						"iso639_2b": "",
+						"iso639_2t": "",
+						"iso639_3": "prs",
+						"name": "Dari",
+						"native_name": "دری"
+					},
+					{
+						"bcp47": "ps",
+						"iso639_1": "ps",
+						"iso639_2b": "pus",
+						"iso639_2t": "pus",
+						"iso639_3": "pus",
+						"name": "Pashto",
+						"native_name": "پښتو"
+					},
+					{
+						"bcp47": "tk",
+						"iso639_1": "tk",
+						"iso639_2b": "tuk",
+						"iso639_2t": "tuk",
+						"iso639_3": "tuk",
+						"name": "Turkmen",
+						"native_name": "Türkmençe"
+					}
+				],
+				"population": 43844000,
+				"timezones": [
+					"UTC+04:30"
+				],
+				"units": {
+					"measurement_system": "metric"
+				},
+				"_meta": {
+					"lastUpdatedTimestamp": 1788724017
+				}
+			}
+		],
+		"meta": {
+			"total": 254,
+			"count": 2,
+			"limit": 2,
+			"offset": 0,
+			"more": true,
+			"request_id": "73844671-35fa-48ce-a47a-c70c997eb17c",
+			"duration": 43
+		}
+	}
+}

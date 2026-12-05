@@ -2,6 +2,7 @@ import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
 import { getCountryInfo } from '../../lib/travel/countries'
 import { CountryCodeSchema } from '../../lib/travel/country-list'
+import { failure } from './result'
 
 export const countryTool = createTool({
 	id: 'country-tool',
@@ -17,12 +18,7 @@ export const countryTool = createTool({
 			}
 		}
 		catch (error) {
-			return {
-				status: 'error' as const,
-				errorMessage: error instanceof Error
-					? error.message
-					: 'Unknown error',
-			}
+			return failure(error)
 		}
 	},
 })

@@ -9,6 +9,7 @@ describe('explain', () => {
 		expect(explain(new QuotaReached('geoapify', 'month'))).toBe('This month\'s limit for map lookups is used up.')
 		expect(explain(new LookupError('quota', 'ors-matrix'))).toBe('Today\'s limit for travel time lookups is used up.')
 		expect(explain(new LookupError('not-configured', 'geoapify'))).toBe('The map lookup is not set up.')
+		expect(explain(new LookupError('not-configured', 'restcountries'))).toBe('The country lookup is not set up.')
 		expect(explain(new LookupError('timeout', 'open-meteo'))).toBe('The weather lookup took too long to answer. Try again.')
 		expect(explain(new LookupError('upstream-invalid', 'wikivoyage'))).toBe('The travel guide lookup gave an answer that cannot be read.')
 		expect(explain(new LookupError('transient', 'valhalla'))).toBe('The travel time lookup cannot be reached right now. Try again in a minute.')

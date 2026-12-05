@@ -12,6 +12,7 @@ const LOOKS_UP: Record<string, string> = {
 	'nager': 'public holiday',
 	'feiertage': 'public holiday',
 	'currency-api': 'exchange rate',
+	'restcountries': 'country',
 	'auswaertiges-amt': 'travel advice',
 	'transitous': 'public transport',
 	'nominatim': 'opening hours',
