@@ -149,10 +149,10 @@ describe('toOffers', () => {
 				flights: ['Ryanair FR1143'],
 			},
 			bags: { personal: 2, cabin: 0, checked: 0 },
-			bookingUrl: 'https://kiwi.com/u/tch2p973ks',
 			seen: 'Kiwi.com, read 2026-12-05 09:40 UTC',
 		})
 		expect(offers.every(offer => offer.seen.startsWith('Kiwi.com, read '))).toBe(true)
+		expect(JSON.stringify(offers)).not.toContain('kiwi.com/u/')
 	})
 })
 
@@ -210,6 +210,8 @@ describe('searchFlights', () => {
 		expect(first.offers).toHaveLength(2)
 		expect(again).toEqual(first)
 		expect(await stored()).toBe(1)
+		const kept = (await database.execute('SELECT data FROM lookup_cache WHERE provider = \'kiwi\'')).rows[0]!.data
+		expect(String(kept)).not.toContain('kiwi.com/u/')
 	})
 
 	it('sends no return date for one way', async () => {

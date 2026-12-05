@@ -34,7 +34,6 @@ const legSchema = z.object({
  */
 const itinerarySchema = z.object({
 	price: z.number().positive(),
-	bookingUrl: z.url(),
 	outbound: legSchema,
 	inbound: legSchema.nullish().catch(undefined),
 	baggage: z.object({
@@ -86,7 +85,6 @@ export interface FlightOffer {
 	inbound?: FlightLeg
 	/** Bags included for all travelers together, as Kiwi counts them. */
 	bags?: { personal: number, cabin: number, checked: number }
-	bookingUrl: string
 	/** Who had this price and when it was read. Fares change; this is no hold. */
 	seen: string
 }
@@ -136,7 +134,7 @@ export function toOffers(answer: z.infer<typeof kiwiAnswerSchema>, retrievedAt: 
 			const parsed = itinerarySchema.safeParse(item)
 			if (!parsed.success)
 				return []
-			const { price, bookingUrl, outbound, inbound, baggage } = parsed.data
+			const { price, outbound, inbound, baggage } = parsed.data
 			return [
 				{
 					price,
@@ -148,7 +146,6 @@ export function toOffers(answer: z.infer<typeof kiwiAnswerSchema>, retrievedAt: 
 					...(baggage && {
 						bags: { personal: baggage.personalItem, cabin: baggage.cabinBag, checked: baggage.checkedBag },
 					}),
-					bookingUrl,
 					seen,
 				},
 			]
@@ -171,8 +168,8 @@ function rpcBody(text: string): unknown {
 }
 
 /**
- * Flights between two places on given days, with prices Kiwi.com shows now and
- * a link to book each. Asked through Kiwi's public MCP server with a plain
+ * Flights between two places on given days, with prices Kiwi.com shows now.
+ * Kiwi's booking links are left out: the fleet gives none. Asked through Kiwi's public MCP server with a plain
  * HTTP request, no key. Kept an hour: a fare changes, and every offer says
  * when it was read.
  */

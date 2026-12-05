@@ -130,6 +130,7 @@ describe('the fleet', () => {
 		const flying = await flights.getInstructions()
 		expect(flying).toContain('Name the airports you searched from and to')
 		expect(flying).toContain('Give every price from it with its "seen" text')
+		expect(flying).toContain('Give no link to book on Kiwi.com')
 		expect(await dealWatch.getInstructions()).toContain('compare like with like')
 		expect(await itinerary.getInstructions()).toContain('goes on a day without a rain or storm flag when another day of the trip is free of them')
 	})

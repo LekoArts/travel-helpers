@@ -12,30 +12,30 @@ How it works is in [`docs/architecture/agent-fleet.html`](docs/architecture/agen
 - **Watches**: an event scout and a deal watch search the web for a trip when a traveler asks for it; a weather and a hazard watch are rules in code that ask no model when nothing changed. What is new is posted into the trip's forum post.
 - **Lookups**: places and how well known they are, travel times, public transport timetables, opening hours, the forecast, air and sea, natural hazards, travel guides, country facts and exchange rates come from free services, not from the model. When the map or the routing service is out of quota or down, a second keyless source answers.
 - **Airports**: the list of airports with scheduled flights is kept in this repository (`src/lib/travel/data/airports.json`), reduced from [OurAirports](https://ourairports.com/data/) (public domain), list of 2026-12-04. `node scripts/build-airports.mjs` refreshes it.
-- **Flights** come from Kiwi.com's public flight search (`search_flights`), no key: prices as seen at that moment, with a booking link.
+- **Flights** come from Kiwi.com's public flight search (`search_flights`), no key: prices as seen at that moment, without booking links.
 - **Optional keys**: ratings from Google Places (`GOOGLE_MAPS_API_KEY`), places and routes in South Korea from Kakao Map (`KAKAO_REST_API_KEY`) and events from Ticketmaster (`TICKETMASTER_API_KEY`) answer only when their key is in `.env`; without one the agents search the web instead. `TRAVEL_CONTACT` is sent to the volunteer-run timetable service so it can reach you.
 - **Knowledge**: what the fleet remembers. Trip facts are visible only to runs for that trip, and each person has a private area. Specialists keep what stays true about a place on the place's page, with source and date.
 
 The tools behind this, and who holds them (every agent's full list is in the architecture report):
 
-| Tool             | What it answers                                                            | Held by                                                                      |
-| ---------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `plan_trip`      | a researched, checked day plan                                             | concierge                                                                    |
-| `save_plan`      | saves a checked plan to the trip, as checked                               | concierge                                                                    |
-| `watch_trip`     | starts, lists and stops a trip's watches                                   | concierge                                                                    |
-| `ask_agent`      | asks a specialist                                                          | concierge                                                                    |
-| `solar_times`    | sunrise, sunset, golden and blue hour, the sun's bearing                   | concierge, itinerary, destination-research, photography                      |
-| `find_places`    | places near a spot, nearest or best known first                            | itinerary, destination-research, transport, accommodation, food, photography |
-| `place_details`  | Google rating, number of ratings, hours (needs a key)                      | itinerary, destination-research, accommodation, food                         |
-| `travel_times`   | walking, cycling and driving times between places                          | itinerary, transport, accommodation, photography                             |
-| `search_transit` | public transport connections from timetables                               | itinerary, transport, accommodation                                          |
-| `forecast`       | the next 16 days, each flagged for rain, storm, heat, cold, wind           | itinerary, destination-research, photography                                 |
-| `conditions`     | air quality, sea state, elevation                                          | itinerary, destination-research, photography                                 |
-| `hazards`        | earthquakes and disaster alerts nearby                                     | requirements                                                                 |
-| `search_events`  | events from Ticketmaster (needs a key)                                     | event-scout, destination-research                                            |
-| `find_airports`  | airports with scheduled flights near a place                               | flights, transport                                                           |
-| `search_flights` | flights on given days from Kiwi.com: price, when it was read, booking link | flights, deal-watch                                                          |
-| `add_up_costs`   | sums a trip's costs across currencies                                      | budget                                                                       |
+| Tool             | What it answers                                                  | Held by                                                                      |
+| ---------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `plan_trip`      | a researched, checked day plan                                   | concierge                                                                    |
+| `save_plan`      | saves a checked plan to the trip, as checked                     | concierge                                                                    |
+| `watch_trip`     | starts, lists and stops a trip's watches                         | concierge                                                                    |
+| `ask_agent`      | asks a specialist                                                | concierge                                                                    |
+| `solar_times`    | sunrise, sunset, golden and blue hour, the sun's bearing         | concierge, itinerary, destination-research, photography                      |
+| `find_places`    | places near a spot, nearest or best known first                  | itinerary, destination-research, transport, accommodation, food, photography |
+| `place_details`  | Google rating, number of ratings, hours (needs a key)            | itinerary, destination-research, accommodation, food                         |
+| `travel_times`   | walking, cycling and driving times between places                | itinerary, transport, accommodation, photography                             |
+| `search_transit` | public transport connections from timetables                     | itinerary, transport, accommodation                                          |
+| `forecast`       | the next 16 days, each flagged for rain, storm, heat, cold, wind | itinerary, destination-research, photography                                 |
+| `conditions`     | air quality, sea state, elevation                                | itinerary, destination-research, photography                                 |
+| `hazards`        | earthquakes and disaster alerts nearby                           | requirements                                                                 |
+| `search_events`  | events from Ticketmaster (needs a key)                           | event-scout, destination-research                                            |
+| `find_airports`  | airports with scheduled flights near a place                     | flights, transport                                                           |
+| `search_flights` | flights on given days from Kiwi.com: price, when it was read     | flights, deal-watch                                                          |
+| `add_up_costs`   | sums a trip's costs across currencies                            | budget                                                                       |
 
 Each forum post in Discord is one trip. Only people listed in `TRAVEL_ROSTER` are answered.
 
