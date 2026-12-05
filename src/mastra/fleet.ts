@@ -1,0 +1,99 @@
+import type { Traveler } from '../lib/trips/access'
+
+/**
+ * The fleet roster: the one trusted place that says which agents exist, what
+ * persona role each has, and which Knowledge scopes a run of it holds.
+ *
+ * Keys are the agent IDs and must match the registration keys in `index.ts`.
+ * The Knowledge setup runbook reads agent IDs and persona roles from here.
+ * See `docs/architecture/agent-fleet.html`.
+ */
+
+/** Persona roles. Each maps to a shared `agent:persona:role:<role>#rules` page in Knowledge. */
+export type FleetRole = 'concierge' | 'specialist' | 'scout'
+
+export interface FleetMember {
+	/** Set as `metadata.persona.role` on the agent. */
+	role: FleetRole
+	/** What the agent is for, in one line. Shown to the concierge on `org#fleet`. */
+	description: string
+}
+
+export const fleet = {
+	'concierge': {
+		role: 'concierge',
+		description: 'Talks to the traveler, asks other agents for work, and decides what to pass on.',
+	},
+	'flights': {
+		role: 'specialist',
+		description: 'Finds and compares flight options for a trip.',
+	},
+	'destination-research': {
+		role: 'specialist',
+		description: 'Researches a destination from current sources and writes it up per place and trip.',
+	},
+	'concert-scout': {
+		role: 'scout',
+		description: 'Looks for concerts and tickets that fit a trip.',
+	},
+	'deal-watch': {
+		role: 'scout',
+		description: 'Watches the prices that matter for a trip and reports meaningful changes.',
+	},
+} satisfies Record<string, FleetMember>
+
+export type FleetAgentId = keyof typeof fleet
+
+/**
+ * Who or what a run is working for. Resolved by server code, never by the model.
+ *
+ * A person run (someone's DM) names the person and all their trips. A trip run
+ * (a trip's channel, or a scheduled scout) names one trip and no person.
+ */
+export interface RunSubject {
+	orgId: string
+	/** The person the run serves. Absent on a trip run, which then holds no private area. */
+	userId?: string
+	/** The trips the run may work on: all of a person's trips, or the single trip of a trip run. */
+	tripIds: string[]
+}
+
+/**
+ * The Knowledge scopes one run holds. Call this from server code only; scopes
+ * must never come from the model or a request body.
+ *
+ * Every agent reads the shared brain and works on the subject's trips. Only
+ * the concierge edits, and only a concierge run for a person reaches a private area.
+ */
+export function runScopes(agentId: FleetAgentId, subject: RunSubject): string[] {
+	const { orgId, userId, tripIds } = subject
+	const trips = tripIds.map(id => `trip:${orgId}:${id}`)
+	const scopes = [`org:${orgId}`, ...trips]
+	if (fleet[agentId].role === 'concierge') {
+		scopes.push(`org:${orgId}:edit`, ...trips.map(trip => `${trip}:edit`))
+		if (userId)
+			scopes.push(`private:${orgId}:${userId}`)
+	}
+	return scopes
+}
+
+/**
+ * The final scopes of a run started by a traveler the gate let in.
+ *
+ * In a trip post the run works for the trip and holds nobody's private area,
+ * because everyone on the trip reads the answer. In a DM it works for the
+ * person. Memory's own `resource:` and `thread:` scopes pass through; every
+ * other incoming scope is dropped, so a caller cannot hand itself access.
+ */
+export function travelerScopes(agentId: FleetAgentId, orgId: string | undefined, traveler: Traveler | undefined, incoming: string[]): string[] {
+	const memory = incoming.filter(scope => scope.startsWith('resource:') || scope.startsWith('thread:'))
+	if (!orgId || !traveler)
+		return memory
+	const subject: RunSubject = traveler.place === 'dm'
+		? { orgId, userId: traveler.personId, tripIds: traveler.tripIds }
+		: { orgId, tripIds: traveler.tripIds }
+	return [
+		...memory,
+		...runScopes(agentId, subject),
+	]
+}

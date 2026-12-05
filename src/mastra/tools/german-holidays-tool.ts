@@ -1,7 +1,7 @@
 import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
-import { getGermanHolidays } from '../../lib/mastra/apis'
-import { filterLocalGermanHolidays, GermanStateCodeSchema } from '../../lib/mastra/holidays'
+import { getGermanHolidays } from '../../lib/travel/apis'
+import { filterLocalGermanHolidays, GermanStateCodeSchema } from '../../lib/travel/holidays'
 
 export const germanHolidaysTool = createTool({
 	id: 'german-holidays-tool',
@@ -42,7 +42,9 @@ export const germanHolidaysTool = createTool({
 			return {
 				status: 'error' as const,
 				result: [] as [],
-				errorMessage: error instanceof Error ? error.message : 'Unknown error',
+				errorMessage: error instanceof Error
+					? error.message
+					: 'Unknown error',
 			}
 		}
 	},

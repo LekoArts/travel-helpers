@@ -1,0 +1,476 @@
+/**
+ * Open-Meteo Weather API Integration
+ *
+ * This module provides functions to fetch and analyze weather data
+ * for travel planning using the Open-Meteo API.
+ */
+
+interface HistoricalWeatherParams {
+	latitude: number
+	longitude: number
+	startDate: string // Format: YYYY-MM-DD
+	endDate: string // Format: YYYY-MM-DD
+}
+
+interface SeasonalForecastParams {
+	latitude: number
+	longitude: number
+	startDate: string // Format: YYYY-MM-DD
+	endDate: string // Format: YYYY-MM-DD
+}
+
+interface DailyWeatherData {
+	time: string[]
+	temperature_2m_max: number[]
+	temperature_2m_min: number[]
+	temperature_2m_mean: number[]
+	precipitation_sum: number[]
+	weather_code: number[]
+	sunshine_duration: number[]
+	daylight_duration: number[]
+}
+
+export interface HistoricalWeatherResponse {
+	latitude: number
+	longitude: number
+	elevation: number
+	daily: DailyWeatherData
+	daily_units: {
+		time: string
+		temperature_2m_max: string
+		temperature_2m_min: string
+		temperature_2m_mean: string
+		precipitation_sum: string
+		weather_code: string
+		sunshine_duration: string
+		daylight_duration: string
+	}
+}
+
+interface WeeklyForecastData {
+	time: string[]
+	temperature_2m_mean: (number | null)[]
+	temperature_2m_anomaly: (number | null)[]
+	precipitation_mean: (number | null)[]
+	precipitation_anomaly: (number | null)[]
+}
+
+interface MonthlyForecastData {
+	time: string[]
+	temperature_2m_mean: (number | null)[]
+	temperature_2m_anomaly: (number | null)[]
+	precipitation_mean: (number | null)[]
+	precipitation_anomaly: (number | null)[]
+}
+
+export interface SeasonalForecastResponse {
+	latitude: number
+	longitude: number
+	elevation: number
+	weekly?: WeeklyForecastData
+	weekly_units?: {
+		time: string
+		temperature_2m_mean: string
+		temperature_2m_anomaly: string
+		precipitation_mean: string
+		precipitation_anomaly: string
+	}
+	monthly?: MonthlyForecastData
+	monthly_units?: {
+		time: string
+		temperature_2m_mean: string
+		temperature_2m_anomaly: string
+		precipitation_mean: string
+		precipitation_anomaly: string
+	}
+}
+
+interface WeatherStatistics {
+	avgHighTemp: number
+	avgLowTemp: number
+	avgMeanTemp: number
+	avgPrecipitation: number
+	sunnyDaysPercentage: number
+	rainyDaysPercentage: number
+	totalDays: number
+}
+
+interface WeatherForecastComparison {
+	expectedTempAnomaly: number
+	expectedPrecipitationAnomaly: number
+	interpretation: {
+		temperature: 'warmer' | 'colder' | 'normal'
+		precipitation: 'wetter' | 'drier' | 'normal'
+	}
+	forecastType?: 'weekly' | 'monthly' | 'unavailable'
+	reason?: string
+}
+
+export interface WeatherData {
+	location: {
+		latitude: number
+		longitude: number
+	}
+	dateRange: {
+		start: string
+		end: string
+	}
+	historical: WeatherStatistics
+	forecast?: WeatherForecastComparison
+}
+
+/**
+ * Fetches historical weather data from Open-Meteo API for a given date range across multiple years (5 years by default)
+ */
+export async function fetchHistoricalWeather(
+	params: HistoricalWeatherParams,
+	yearsBack = 5,
+): Promise<HistoricalWeatherResponse> {
+	const { latitude, longitude, startDate, endDate } = params
+	const currentYear = new Date().getFullYear()
+
+	// Calculate the earliest year we need data for
+	const earliestYear = currentYear - yearsBack
+	const adjustedStartDate = startDate.replace(/^\d{4}/, earliestYear.toString())
+
+	// Use the previous year for the end date (current year - 1)
+	const endYear = currentYear - 1
+	const adjustedEndDate = endDate.replace(/^\d{4}/, endYear.toString())
+
+	const url = new URL('https://archive-api.open-meteo.com/v1/archive')
+	url.searchParams.set('latitude', latitude.toString())
+	url.searchParams.set('longitude', longitude.toString())
+	url.searchParams.set('start_date', adjustedStartDate)
+	url.searchParams.set('end_date', adjustedEndDate)
+	url.searchParams.set('daily', [
+		'temperature_2m_max',
+		'temperature_2m_min',
+		'temperature_2m_mean',
+		'precipitation_sum',
+		'weather_code',
+		'sunshine_duration',
+		'daylight_duration',
+	].join(','))
+	url.searchParams.set('timezone', 'auto')
+
+	const res = await fetch(url.toString())
+
+	if (!res.ok) {
+		throw new Error('Failed to fetch historical weather')
+	}
+
+	return res.json() as Promise<HistoricalWeatherResponse>
+}
+
+/**
+ * Determines the forecast type based on how far in the future the dates are
+ * - Today to 46 days ahead: use weekly forecast (EC46)
+ * - 47 days to 7 months ahead: use monthly forecast (SEAS5)
+ * - Beyond 7 months or in the past: unavailable
+ */
+function getForecastType(startDate: string): 'weekly' | 'monthly' | 'unavailable' {
+	// Set time to midnight to compare dates only (not time of day)
+	const today = new Date()
+	today.setHours(0, 0, 0, 0)
+
+	const start = new Date(startDate)
+	start.setHours(0, 0, 0, 0)
+
+	const daysUntilStart = Math.floor((start.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
+
+	if (daysUntilStart < 0) {
+		// Date is in the past
+		return 'unavailable'
+	}
+	else if (daysUntilStart <= 46) {
+		// Today to 46 days - use EC46 weekly forecast
+		return 'weekly'
+	}
+	else if (daysUntilStart <= 210) {
+		// 47 days to 7 months (~210 days) - use SEAS5 monthly forecast
+		return 'monthly'
+	}
+	else {
+		// Beyond 7 months
+		return 'unavailable'
+	}
+}
+
+/**
+ * Fetches seasonal forecast data from Open-Meteo API
+ * Uses weekly data for next 46 days, monthly data for up to 7 months
+ */
+export async function fetchSeasonalForecast(
+	params: SeasonalForecastParams,
+): Promise<SeasonalForecastResponse | null> {
+	const { latitude, longitude, startDate, endDate } = params
+
+	const forecastType = getForecastType(startDate)
+
+	if (forecastType === 'unavailable') {
+		return null
+	}
+
+	const url = new URL('https://seasonal-api.open-meteo.com/v1/seasonal')
+	url.searchParams.set('latitude', latitude.toString())
+	url.searchParams.set('longitude', longitude.toString())
+	url.searchParams.set('start_date', startDate)
+	url.searchParams.set('end_date', endDate)
+
+	if (forecastType === 'weekly') {
+		url.searchParams.set('weekly', [
+			'temperature_2m_mean',
+			'temperature_2m_anomaly',
+			'precipitation_mean',
+			'precipitation_anomaly',
+		].join(','))
+	}
+	else {
+		url.searchParams.set('monthly', [
+			'temperature_2m_mean',
+			'temperature_2m_anomaly',
+			'precipitation_mean',
+			'precipitation_anomaly',
+		].join(','))
+	}
+
+	url.searchParams.set('timezone', 'auto')
+
+	const res = await fetch(url.toString())
+
+	if (!res.ok) {
+		throw new Error('Failed to fetch seasonal forecast')
+	}
+
+	return res.json() as Promise<SeasonalForecastResponse>
+}
+
+/**
+ * A day counts as sunny when the sun shone for at least half of its daylight.
+ * The archive's weather code cannot say so: it is "overcast" or wetter on
+ * almost every day, however much sun there was.
+ */
+function isSunnyDay(sunshineSeconds: number, daylightSeconds: number): boolean {
+	return daylightSeconds > 0 && sunshineSeconds / daylightSeconds >= 0.5
+}
+
+function isRainyWeather(weatherCode: number): boolean {
+	// 51-67 = Rain, drizzle, 80-82 = Rain showers, 95-99 = Thunderstorms
+	return (weatherCode >= 51 && weatherCode <= 67)
+		|| (weatherCode >= 80 && weatherCode <= 82)
+		|| (weatherCode >= 95 && weatherCode <= 99)
+}
+
+/**
+ * Aggregates historical weather data into statistics
+ */
+export function aggregateHistoricalData(
+	historicalData: HistoricalWeatherResponse,
+): WeatherStatistics {
+	let totalHighTemp = 0
+	let totalLowTemp = 0
+	let totalMeanTemp = 0
+	let totalPrecipitation = 0
+	let sunnyDays = 0
+	let rainyDays = 0
+	let totalDays = 0
+
+	const { daily } = historicalData
+	const days = daily.time.length
+
+	for (let i = 0; i < days; i++) {
+		totalHighTemp += daily.temperature_2m_max[i]
+		totalLowTemp += daily.temperature_2m_min[i]
+		totalMeanTemp += daily.temperature_2m_mean[i]
+		totalPrecipitation += daily.precipitation_sum[i]
+
+		if (isSunnyDay(daily.sunshine_duration[i], daily.daylight_duration[i])) {
+			sunnyDays++
+		}
+
+		if (isRainyWeather(daily.weather_code[i])) {
+			rainyDays++
+		}
+
+		totalDays++
+	}
+
+	return {
+		avgHighTemp: Math.round((totalHighTemp / totalDays) * 10) / 10,
+		avgLowTemp: Math.round((totalLowTemp / totalDays) * 10) / 10,
+		avgMeanTemp: Math.round((totalMeanTemp / totalDays) * 10) / 10,
+		avgPrecipitation: Math.round((totalPrecipitation / totalDays) * 10) / 10,
+		sunnyDaysPercentage: Math.round((sunnyDays / totalDays) * 100),
+		rainyDaysPercentage: Math.round((rainyDays / totalDays) * 100),
+		totalDays,
+	}
+}
+
+/**
+ * Analyzes seasonal forecast anomalies from weekly or monthly data
+ */
+export function analyzeSeasonalForecast(
+	forecastData: SeasonalForecastResponse,
+	forecastType: 'weekly' | 'monthly',
+): WeatherForecastComparison {
+	const data = forecastType === 'weekly'
+		? forecastData.weekly
+		: forecastData.monthly
+
+	if (!data) {
+		throw new Error(`No ${forecastType} data available in forecast response`)
+	}
+
+	// Filter out null values and average the anomalies
+	const tempAnomalies = data.temperature_2m_anomaly.filter((v): v is number => v !== null)
+	const precipAnomalies = data.precipitation_anomaly.filter((v): v is number => v !== null)
+
+	if (tempAnomalies.length === 0 || precipAnomalies.length === 0) {
+		throw new Error('Forecast data contains only null values')
+	}
+
+	const avgTempAnomaly = tempAnomalies.reduce((sum, val) => sum + val, 0) / tempAnomalies.length
+	const avgPrecipAnomaly = precipAnomalies.reduce((sum, val) => sum + val, 0) / precipAnomalies.length
+
+	// Interpret anomalies (thresholds: >1°C significant, >5mm significant)
+	let tempInterpretation: 'warmer' | 'colder' | 'normal'
+	if (avgTempAnomaly > 1) {
+		tempInterpretation = 'warmer'
+	}
+	else if (avgTempAnomaly < -1) {
+		tempInterpretation = 'colder'
+	}
+	else {
+		tempInterpretation = 'normal'
+	}
+
+	let precipInterpretation: 'wetter' | 'drier' | 'normal'
+	if (avgPrecipAnomaly > 5) {
+		precipInterpretation = 'wetter'
+	}
+	else if (avgPrecipAnomaly < -5) {
+		precipInterpretation = 'drier'
+	}
+	else {
+		precipInterpretation = 'normal'
+	}
+
+	return {
+		expectedTempAnomaly: Math.round(avgTempAnomaly * 10) / 10,
+		expectedPrecipitationAnomaly: Math.round(avgPrecipAnomaly * 10) / 10,
+		interpretation: {
+			temperature: tempInterpretation,
+			precipitation: precipInterpretation,
+		},
+		forecastType,
+	}
+}
+
+/**
+ * Keeps only the days that fall inside the travel window, whatever their year.
+ *
+ * The archive request covers one continuous stretch of several years, so without
+ * this an April trip would be averaged over every season.
+ */
+export function keepTravelWindow(
+	historicalData: HistoricalWeatherResponse,
+	startDate: string,
+	endDate: string,
+): HistoricalWeatherResponse {
+	const from = startDate.slice(5)
+	const to = endDate.slice(5)
+	// A window such as 28 December to 3 January wraps around the end of the year.
+	const inWindow = (day: string): boolean => from <= to
+		? day >= from && day <= to
+		: day >= from || day <= to
+
+	const { daily } = historicalData
+	const keep = daily.time.map(date => inWindow(date.slice(5)))
+	const pick = <T>(values: T[]): T[] => values.filter((_, i) => keep[i])
+
+	return {
+		...historicalData,
+		daily: {
+			...daily,
+			time: pick(daily.time),
+			temperature_2m_max: pick(daily.temperature_2m_max),
+			temperature_2m_min: pick(daily.temperature_2m_min),
+			temperature_2m_mean: pick(daily.temperature_2m_mean),
+			precipitation_sum: pick(daily.precipitation_sum),
+			weather_code: pick(daily.weather_code),
+			sunshine_duration: pick(daily.sunshine_duration),
+			daylight_duration: pick(daily.daylight_duration),
+		},
+	}
+}
+
+/**
+ * Main function to get comprehensive weather insights for a trip
+ */
+export async function getWeatherData(
+	latitude: number,
+	longitude: number,
+	startDate: string,
+	endDate: string,
+): Promise<WeatherData> {
+	const historicalData = await fetchHistoricalWeather({
+		latitude,
+		longitude,
+		startDate,
+		endDate,
+	})
+
+	const historicalStats = aggregateHistoricalData(keepTravelWindow(historicalData, startDate, endDate))
+
+	let forecastComparison: WeatherForecastComparison | undefined
+
+	try {
+		const forecastType = getForecastType(startDate)
+
+		if (forecastType === 'unavailable') {
+			// Set time to midnight to compare dates only
+			const today = new Date()
+			today.setHours(0, 0, 0, 0)
+
+			const start = new Date(startDate)
+			start.setHours(0, 0, 0, 0)
+
+			const daysUntilStart = Math.floor((start.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
+
+			forecastComparison = {
+				expectedTempAnomaly: 0,
+				expectedPrecipitationAnomaly: 0,
+				interpretation: {
+					temperature: 'normal',
+					precipitation: 'normal',
+				},
+				forecastType: 'unavailable',
+				reason: daysUntilStart < 0
+					? 'Forecast not available for past dates'
+					: 'Forecast only available up to 7 months in advance',
+			}
+		}
+		else {
+			const forecastData = await fetchSeasonalForecast({
+				latitude,
+				longitude,
+				startDate,
+				endDate,
+			})
+
+			if (forecastData) {
+				forecastComparison = analyzeSeasonalForecast(forecastData, forecastType)
+			}
+		}
+	}
+	catch (error) {
+		console.warn('Seasonal forecast not available:', error)
+	}
+
+	return {
+		location: { latitude, longitude },
+		dateRange: { start: startDate, end: endDate },
+		historical: historicalStats,
+		forecast: forecastComparison,
+	}
+}

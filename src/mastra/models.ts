@@ -1,0 +1,57 @@
+import type { AgentConfig } from '@mastra/core/agent'
+import process from 'node:process'
+import { refreshAnthropicToken } from '@mastra/code-sdk/auth/providers/anthropic'
+import { opencodeClaudeMaxProvider } from '@mastra/code-sdk/providers/claude-max'
+import { database } from '../lib/db'
+import { createSecrets } from '../lib/secrets'
+import { createSubscriptionStore } from '../lib/subscription'
+
+/** The name the Claude sign-in is kept under. The provider code looks it up by this name. */
+export const CLAUDE = 'anthropic'
+
+/** Subscription sign-ins of this deployment, kept in the project database. */
+export const subscriptions = createSubscriptionStore(database, refreshAnthropicToken, createSecrets(process.env.SUBSCRIPTION_SECRET_KEY))
+
+const GATEWAY_MODEL = 'mastra/openai/gpt-6.1-sol'
+const DEFAULT_MODEL = 'claude-subscription/claude-opus-5-5'
+const SUBSCRIPTION = 'claude-subscription/'
+/** How hard Claude thinks before it answers. Without a level the model picks its own. The Gateway model is not told one. */
+const THINKING = 'medium'
+
+/** A Claude model paid for by the Claude Pro/Max subscription that signed in to this deployment. */
+export function claudeModel(modelId: string) {
+	const model = opencodeClaudeMaxProvider(modelId, { authStorage: subscriptions, thinkingLevel: THINKING })
+	// The model names its provider "anthropic.messages", which Mastra's web search does not recognise.
+	if (typeof model !== 'object')
+		return model
+	return new Proxy(model, {
+		get(target, key) {
+			if (key === 'provider')
+				return 'anthropic'
+			const value = Reflect.get(target, key, target)
+			return typeof value === 'function'
+				? value.bind(target)
+				: value
+		},
+	})
+}
+
+/**
+ * The model for an agent, from its environment setting.
+ *
+ * `claude-subscription/<model>` runs on the Claude subscription and falls back
+ * to the Gateway when that fails, for example when nobody signed in or the
+ * subscription's limit is used up. Anything else is a Gateway model id.
+ */
+export function modelFor(setting: string | undefined): AgentConfig['model'] {
+	const id = setting || DEFAULT_MODEL
+	if (!id.startsWith(SUBSCRIPTION))
+		return id
+	return [
+		{
+			model: claudeModel(id.slice(SUBSCRIPTION.length)),
+			maxRetries: 0,
+		},
+		{ model: GATEWAY_MODEL, maxRetries: 2 },
+	]
+}

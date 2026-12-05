@@ -1,66 +1,46 @@
 # Travel Helpers
 
-Building an AI-powered travel assistant isn't something new or novel, however I'm personally not really satisfied with the overly non-deterministic nature of most of these apps. So I want to mix deterministic API calls with AI to get the best of both worlds.
+A fleet of travel agents you talk to in Discord. A concierge answers, and specialist agents do research and watch for things on a schedule. Built on [Mastra](https://mastra.ai) and deployed on Mastra platform.
 
-The APIs and prompts are quite specific to the way I like to travel and where I'm from but feel free to fork and adapt it to your own needs.
+How it works is in [`docs/architecture/agent-fleet.html`](docs/architecture/agent-fleet.html).
 
-https://github.com/user-attachments/assets/8e78c3d3-1ad6-4e46-bd59-26a5d64fd88f
+## What it does
 
-## Prerequisites
+- **Concierge**: the agent you talk to. Answers quick questions with its tools: country basics, exchange rates, German Foreign Office advice, public holidays, typical weather, web search.
+- **Flights** and **destination research**: the concierge hands them bigger jobs and passes on the answer a few minutes later.
+- **Concert scout** and **deal watch**: watch a trip when a traveler asks for it, and what is new is posted into the trip's forum post.
+- **Knowledge**: what the fleet remembers. Trip facts are visible only to runs for that trip, and each person has a private area.
 
-- Node.js (LTS version recommended)
-- pnpm 10.23.0 or higher
-- OpenAI API key
+Each forum post in Discord is one trip. Only people listed in `TRAVEL_ROSTER` are answered.
 
-## Installation
+## Scouts
 
-1. Clone the repository:
+Nothing is watched until a traveler asks the concierge in a trip's post. Each watch is one schedule for one trip and one scout. It runs at 07:00 Europe/Berlin, daily or on Mondays, and ends on the trip's last day.
 
-   ```bash
-   git clone git@github.com:LekoArts/travel-helpers.git
-   cd travel-helpers
-   ```
+- Each run of a watch is one web-searching agent run, plus a short concierge run when it found something. Ask the concierge to stop a watch, or pause it in Studio under Schedules.
+- A finding is posted once. In two rare cases that fails: Discord takes a message but reports an error (the finding is posted again the next day), or the server stops while a message is on its way (the finding is not posted again).
 
-2. Install dependencies:
-
-   ```bash
-   pnpm install
-   ```
-
-3. Configure environment variables:
-
-   ```bash
-   cp .env.example .env
-   ```
-
-   Edit `.env` and add your configuration:
-
-   ```
-   OPENAI_API_KEY=your-api-key
-   ```
-
-4. Initialize the database:
-
-   ```bash
-   pnpm db:push
-   ```
-
-## Development
-
-Start the development server:
+## Run it
 
 ```bash
-pnpm dev
+pnpm install
+cp .env.example .env   # set MASTRA_GATEWAY_API_KEY, TRAVELER_SIGNING_KEY, SUBSCRIPTION_SECRET_KEY and TRAVEL_ROSTER
+pnpm dev               # Studio on http://localhost:4111
 ```
 
-This runs both the Vite development server and Mastra in parallel. The application will be available at `http://localhost:5173`.
+Agents run on a Claude Pro/Max subscription once someone signed the server in: `TRAVEL_API_URL=http://localhost:4111 node scripts/claude-login.mjs login` for `pnpm dev`, without the variable for the deployed server. Until then they answer from the Gateway model, billed per token.
 
-## Agents
+Without the two Mastra platform variables the server starts with no Discord channel, and you talk to the concierge in Studio.
 
-The application includes several specialized Mastra agents:
+## Discord
 
-- **Basics Agent**: General travel information and basics
-- **Flight Agent**: Flight-related queries and assistance
-- **Holidays Agent**: Holiday calendar and event information
-- **Quick Facts Agent**: Rapid destination facts and statistics
-- **Research Agent**: In-depth destination research
+Discord runs through [Mastra Connect](https://mastra.ai/docs/mastra-platform/connect). The bot token is stored on the platform, not in this project.
+
+1. Create an application and bot in the Discord Developer Portal and enable the Message Content intent.
+2. Run `mastra connect add discord` and enter the bot token.
+3. Deploy with `mastra deploy --env-file .env.production`.
+4. In Studio, connect the Discord channel to the concierge and invite the bot to your server.
+
+## Who can call it
+
+Studio and every API route require a member of the Mastra organization that owns the project, locally and when deployed. Sign in to Studio, or send `Authorization: Bearer <token>` with a token from `mastra auth tokens create <name>`. Only `/health` is open. Discord's webhook route is not behind this sign-in because Discord signs its own requests.
