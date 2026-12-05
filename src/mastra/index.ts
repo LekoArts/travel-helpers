@@ -33,6 +33,11 @@ const connected = Boolean(process.env.MASTRA_PROJECT_ID && process.env.MASTRA_PL
 // adapter reads this list from the environment and offers no option for it.
 process.env.DISCORD_RESPOND_TO_CHANNEL_IDS = forumChannelIds.join(',')
 
+// A Platform deploy gives every agent list_agents, send_agent_signal, find_agent_threads and
+// read_agent_thread unless this is set. Only the concierge may reach other agents, through
+// ask_agent, which holds the asking trip. The deploy wrapper reads it after loading this module.
+process.env.MASTRA_PLATFORM_AGENT_SIGNALS = 'disabled'
+
 export const mastra = new Mastra({
 	// Keys are the agent ids in `fleet.ts`. Every agent is top-level.
 	agents: {

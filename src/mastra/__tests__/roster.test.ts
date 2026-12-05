@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import process from 'node:process'
+import { describe, expect, it, vi } from 'vitest'
 import { accommodation } from '../agents/accommodation'
 import { budget } from '../agents/budget'
 import { concierge } from '../agents/concierge'
@@ -41,6 +42,14 @@ describe('the fleet', () => {
 		expect(Object.keys(mastra.listAgents()).sort()).toEqual(Object.keys(fleet).sort())
 		for (const id of Object.keys(fleet))
 			expect(mastra.getAgent(id as keyof typeof fleet).id).toBe(id)
+	})
+
+	it('turns off the tools a Platform deploy would add for agents to message each other', async () => {
+		delete process.env.MASTRA_PLATFORM_AGENT_SIGNALS
+		vi.resetModules()
+		await import('../index')
+
+		expect(process.env.MASTRA_PLATFORM_AGENT_SIGNALS).toBe('disabled')
 	})
 
 	it('gives no agent code mode without a Platform sandbox', async () => {
