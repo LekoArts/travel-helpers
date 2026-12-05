@@ -111,14 +111,8 @@ export function fromNominatim(data: unknown): Mapped[] {
 
 /** Half the side of the box a stop's place is looked for in, in degrees: some 300 m. */
 const REACH_DEG = 0.003
-/** Nominatim's public server asks for one request a second at most. Tests set the wait to nothing. */
+/** Nominatim's public server asks for one request a second at most, from all servers together. Tests set the wait to nothing. */
 export const pace = { apartMs: 1100 }
-let last = Promise.resolve()
-function inTurn<T>(ask: () => Promise<T>): Promise<T> {
-	const answer = last.then(ask)
-	last = answer.then(() => undefined, () => undefined).then(() => new Promise(resolve => setTimeout(resolve, pace.apartMs)))
-	return answer
-}
 
 /**
  * The opening hours OpenStreetMap has for a named place at a position, as
@@ -138,7 +132,7 @@ export async function hoursNear({ name, lat, lon }: Point & { name: string }): P
 		...new Set(namesIn(name).slice(1).map(written => written.replace(/\s+/g, ' ').trim()).filter(Boolean)),
 	]
 	for (const written of asked) {
-		const mapped = await lookups.cached('nominatim', `hours:${written.toLowerCase()}@${box}`, 7 * DAY_MS, () => inTurn(async () => {
+		const mapped = await lookups.cached('nominatim', `hours:${written.toLowerCase()}@${box}`, 7 * DAY_MS, async () => {
 			const res = await fetch(`https://nominatim.openstreetmap.org/search?${new URLSearchParams({
 				q: written,
 				format: 'jsonv2',
@@ -154,7 +148,7 @@ export async function hoursNear({ name, lat, lon }: Point & { name: string }): P
 			if (!res.ok)
 				throw httpFailure('nominatim', res.status, `Nominatim request failed (${res.status})`)
 			return fromNominatim(await res.json().catch(() => undefined))
-		}))
+		}, { apartMs: pace.apartMs })
 		const found = mapped.find(place => place.names.some(known => isNamed(name, known)))?.openingHours
 		if (found)
 			return found

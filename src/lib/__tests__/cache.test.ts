@@ -1,3 +1,6 @@
+import { rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createClient } from '@libsql/client'
 import { describe, expect, it, vi } from 'vitest'
 import { createLookupCache, httpFailure, LookupError, QuotaReached } from '../cache'
@@ -306,5 +309,38 @@ describe('the lookup cache', () => {
 		expect(both.map(result => result.status)).toEqual(['rejected', 'rejected'])
 		expect(await lookups.cached('p', 'a', 1000, load)).toBe('ok')
 		expect(load).toHaveBeenCalledTimes(2)
+	})
+	it('keeps a provider\'s requests apart across two servers that share the database', async () => {
+		const file = join(tmpdir(), `turns-${process.pid}-${Date.now()}.db`)
+		const shared = createClient({ url: `file:${file}` })
+		const first = createLookupCache(shared, {})
+		const second = createLookupCache(shared, {})
+		const times: number[] = []
+		const load = async () => {
+			times.push(Date.now())
+			return 'hours'
+		}
+
+		await Promise.all([
+			first.cached('nominatim', 'a', 1000, load, { apartMs: 60 }),
+			second.cached('nominatim', 'b', 1000, load, { apartMs: 60 }),
+			first.cached('nominatim', 'c', 1000, load, { apartMs: 60 }),
+		])
+
+		const sorted = [...times].sort((a, b) => a - b)
+		expect(sorted).toHaveLength(3)
+		expect(sorted[1]! - sorted[0]!).toBeGreaterThanOrEqual(55)
+		expect(sorted[2]! - sorted[1]!).toBeGreaterThanOrEqual(55)
+		shared.close()
+		rmSync(file, { force: true })
+	})
+
+	it('waits for no turn without a pace', async () => {
+		const { lookups } = cache()
+		const started = Date.now()
+
+		await Promise.all(['a', 'b', 'c'].map(key => lookups.cached('p', key, 1000, async () => key)))
+
+		expect(Date.now() - started).toBeLessThan(50)
 	})
 })

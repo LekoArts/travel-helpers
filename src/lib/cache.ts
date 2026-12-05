@@ -100,6 +100,12 @@ export interface LookupOptions {
 	monthlyCap?: number
 	/** False for an answer the provider forbids keeping: requests are counted, nothing is stored or read back. */
 	store?: boolean
+	/**
+	 * The least time between two requests to the provider, kept through the
+	 * project database so that it holds across every server, such as the two
+	 * that run during a deploy.
+	 */
+	apartMs?: number
 }
 
 export interface LookupCache {
@@ -118,6 +124,7 @@ export function createLookupCache(client: Client, limits: Record<string, number>
 	const tables = (): Promise<unknown> => ready ??= client.batch([
 		'CREATE TABLE IF NOT EXISTS lookup_cache (provider TEXT NOT NULL, key TEXT NOT NULL, data TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY (provider, key))',
 		'CREATE TABLE IF NOT EXISTS provider_calls (provider TEXT NOT NULL, day TEXT NOT NULL, calls INTEGER NOT NULL, PRIMARY KEY (provider, day))',
+		'CREATE TABLE IF NOT EXISTS provider_turns (provider TEXT PRIMARY KEY, next_at INTEGER NOT NULL)',
 	], 'write').catch((error: unknown) => {
 		ready = undefined
 		throw error
@@ -149,6 +156,33 @@ export function createLookupCache(client: Client, limits: Record<string, number>
 		return undefined
 	}
 
+	/**
+	 * Wait for the provider's next turn and take it. A conditional update gives
+	 * the turn to one caller only, on whichever server it runs; the others wait
+	 * for the time the turn was given until and try again.
+	 */
+	async function turn(provider: string, apartMs: number): Promise<void> {
+		await client.execute({
+			sql: 'INSERT OR IGNORE INTO provider_turns (provider, next_at) VALUES (?, 0)',
+			args: [provider],
+		})
+		for (;;) {
+			const at = Date.now()
+			const { rows } = await client.execute({
+				sql: 'UPDATE provider_turns SET next_at = ? WHERE provider = ? AND next_at <= ? RETURNING next_at',
+				args: [at + apartMs, provider, at],
+			})
+			if (rows.length > 0)
+				return
+			const { rows: [taken] } = await client.execute({
+				sql: 'SELECT next_at FROM provider_turns WHERE provider = ?',
+				args: [provider],
+			})
+			const wait = Math.min(apartMs, Math.max(1, Number(taken?.next_at ?? 0) - at))
+			await new Promise(resolve => setTimeout(resolve, wait))
+		}
+	}
+
 	/** Once a day, drop answers that ran out a month ago, and counts of past weeks and past months. */
 	let tidiedAt = 0
 	function tidy(): void {
@@ -174,7 +208,12 @@ export function createLookupCache(client: Client, limits: Record<string, number>
 		})
 	}
 
-	async function lookUp<T>(provider: string, key: string, maxAgeMs: number, load: () => Promise<T>, { monthlyCap, store = true }: LookupOptions): Promise<T> {
+	async function lookUp<T>(provider: string, key: string, maxAgeMs: number, loadNow: () => Promise<T>, { monthlyCap, store = true, apartMs = 0 }: LookupOptions): Promise<T> {
+		const load = async (): Promise<T> => {
+			if (apartMs > 0)
+				await turn(provider, apartMs)
+			return loadNow()
+		}
 		await tables()
 		tidy()
 		const stored = store
