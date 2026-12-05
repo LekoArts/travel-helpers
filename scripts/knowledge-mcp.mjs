@@ -240,8 +240,31 @@ else {
 		if (typeof org !== 'string' || !org)
 			throw new Error('whoami named no organization')
 		const pages = JSON.parse(readFileSync(new URL('../docs/architecture/knowledge/pending-pages.json', import.meta.url), 'utf8'))
-		for (const { pageId, ...page } of pages) {
+		async function tree(parentId) {
+			const { pages, truncated } = JSON.parse((await rpc('tools/call', {
+				name: 'knowledge_tree',
+				arguments: { instanceId: name, limit: 100, ...(parentId && { parentId }) },
+			})).content[0].text)
+			if (truncated)
+				throw new Error('The page tree came back cut short, so a page could be missed and made twice.')
+			return pages
+		}
+		/** The id of the page a ref names, found by walking the tree: its scope, then each key. Undefined when there is none yet. */
+		async function findPage(ref) {
+			const [address, path] = ref.split('#')
+			let at = (await tree()).find(p => p.address === address)
+			for (const key of path.split('/').filter(Boolean)) {
+				if (!at)
+					return undefined
+				at = (await tree(at.id)).find(p => p.key === key)
+			}
+			return at?.id
+		}
+		for (const entry of pages) {
+			const { pageId: listed, ...page } = entry
 			const ref = page.ref.replace('$org', org)
+			// A page made by an earlier run has no id in the file: look it up, so it is updated and not made twice.
+			const pageId = listed ?? await findPage(ref)
 			// A page that exists is updated at the version it has now. One without an id is created.
 			let expectedVersion
 			if (pageId) {
