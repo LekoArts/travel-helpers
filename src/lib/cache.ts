@@ -95,6 +95,9 @@ function named(error: unknown, provider: string): unknown {
 	return error
 }
 
+/** The longest a request waits for its provider's turn before it counts as timed out. */
+const TURN_WAIT_MS = 30_000
+
 export interface LookupOptions {
 	/** The most requests in one UTC month, counted next to the provider's daily limit. */
 	monthlyCap?: number
@@ -170,8 +173,11 @@ export function createLookupCache(client: Client, limits: Record<string, number>
 			sql: 'INSERT OR IGNORE INTO provider_turns (provider, next_at) VALUES (?, 0)',
 			args: [provider],
 		})
+		const giveUpAt = Date.now() + TURN_WAIT_MS
 		for (;;) {
 			const at = Date.now()
+			if (at > giveUpAt)
+				throw new LookupError('timeout', provider, `No turn to ask ${provider} came within ${TURN_WAIT_MS / 1000} s`)
 			const { rows } = await client.execute({
 				sql: 'UPDATE provider_turns SET next_at = ? WHERE provider = ? AND next_at <= ? RETURNING next_at',
 				args: [at + graceMs + apartMs, provider, at],

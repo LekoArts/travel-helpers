@@ -363,6 +363,56 @@ describe('the lookup cache', () => {
 		rmSync(file, { force: true })
 	})
 
+	it('lets a turn go that the database gave too late to use, and asks on a later one', async () => {
+		const client = createClient({ url: ':memory:' })
+		let delayed = false
+		const slowOnce = {
+			batch: client.batch.bind(client),
+			execute: async (...args: Parameters<typeof client.execute>) => {
+				const result = await client.execute(...args)
+				if (!delayed && String((args[0] as { sql?: string }).sql ?? args[0]).startsWith('UPDATE provider_turns')) {
+					delayed = true
+					await new Promise(resolve => setTimeout(resolve, 80))
+				}
+				return result
+			},
+		} as unknown as typeof client
+		const started = Date.now()
+		const times: number[] = []
+
+		await createLookupCache(slowOnce, {}).cached('nominatim', 'a', 1000, async () => times.push(Date.now()), { apartMs: 100 })
+
+		expect(delayed).toBe(true)
+		// The late turn, taken at the start, was held for 150 ms; the request waited for the next.
+		expect(times[0]! - started).toBeGreaterThanOrEqual(140)
+	})
+
+	it('gives up on a turn that does not come within half a minute', async () => {
+		vi.useFakeTimers({
+			toFake: ['Date', 'setTimeout'],
+		})
+		try {
+			const client = createClient({ url: ':memory:' })
+			const lookups = createLookupCache(client, {})
+			await lookups.cached('nominatim', 'warm', 1000, async () => 'x', { apartMs: 10 })
+			await client.execute({
+				sql: 'UPDATE provider_turns SET next_at = ?',
+				args: [Date.now() + 3_600_000],
+			})
+			const load = vi.fn(async () => 'hours')
+
+			const waiting = lookups.cached('nominatim', 'a', 1000, load, { apartMs: 10 })
+			const failed = expect(waiting).rejects.toMatchObject({ kind: 'timeout', provider: 'nominatim' })
+			await vi.advanceTimersByTimeAsync(31_000)
+
+			await failed
+			expect(load).not.toHaveBeenCalled()
+		}
+		finally {
+			vi.useRealTimers()
+		}
+	})
+
 	it('keeps the second try after a failed connection apart from the first, and counts both', async () => {
 		const { lookups } = cache({ p: 5 })
 		const times: number[] = []
