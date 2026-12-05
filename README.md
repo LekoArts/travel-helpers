@@ -35,13 +35,15 @@ You need Node.js 22.13 or later and pnpm.
 
 ```bash
 pnpm install
-cp .env.example .env
+cp .env.example .local.env
 pnpm dev
 ```
 
 Open <http://localhost:4111>. Studio lets you talk to the concierge without Discord.
 
-Fill these keys in `.env` before you start:
+The local file is `.local.env`, not `.env`: `mastra deploy` reads `.env` and `.env.*` files for the variables it uploads, and the platform already sets the database. Deploy with `--env-file .env.production`. `.local.env` may also hold the production `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN` for maintenance scripts; `pnpm dev` blanks both, so a local server always uses `mastra.db`.
+
+Fill these keys in `.local.env` before you start:
 
 | Key                       | Use                                    |
 | ------------------------- | -------------------------------------- |

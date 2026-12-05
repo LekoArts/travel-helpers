@@ -7,7 +7,7 @@
 //   node scripts/claude-login.mjs search [model] the same, with a web search
 //
 // Talks to the deployed server by default. Set TRAVEL_API_URL=http://localhost:4111
-// for `pnpm dev`. Needs TRAVEL_API_TOKEN in .env (a Mastra API token).
+// for `pnpm dev`. Needs TRAVEL_API_TOKEN in .local.env (a Mastra API token).
 
 import { readFileSync } from 'node:fs'
 import process from 'node:process'
@@ -15,7 +15,7 @@ import { createInterface } from 'node:readline/promises'
 
 function fromEnvFile(name) {
 	try {
-		const line = readFileSync(new URL('../.env', import.meta.url), 'utf8').split('\n').find(l => l.startsWith(`${name}=`))
+		const line = readFileSync(new URL('../.local.env', import.meta.url), 'utf8').split('\n').find(l => l.startsWith(`${name}=`))
 		return line?.slice(name.length + 1).trim().replace(/^["']|["']$/g, '')
 	}
 	catch {

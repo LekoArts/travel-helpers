@@ -9,7 +9,7 @@ const orgId = process.env.MASTRA_ORGANIZATION_ID
 
 /**
  * The fleet's shared Knowledge on Mastra Platform. A deploy gets the instance
- * and its token from the platform. Locally it is off unless `.env` names the organization, the instance and a token.
+ * and its token from the platform. Locally it is off unless `.local.env` names the organization, the instance and a token.
  */
 const token = process.env.MASTRA_KNOWLEDGE_ACCESS_TOKEN || process.env.MASTRA_PLATFORM_ACCESS_TOKEN
 export const knowledge = orgId && token && process.env.MASTRA_KNOWLEDGE_INSTANCE_ID
