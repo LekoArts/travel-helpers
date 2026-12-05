@@ -91,6 +91,7 @@ describe('the fleet', () => {
 			'photography',
 		])
 		expect(await concierge.getInstructions()).toContain('one call to solar_times and no other agent')
+		expect(await concierge.getInstructions()).toContain('Where to be for it, which viewpoint and how to get up there, goes to photography')
 	})
 
 	it('tells those who read or keep what lasts about a place where its pages are', async () => {
