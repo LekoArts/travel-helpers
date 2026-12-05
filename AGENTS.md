@@ -1,33 +1,29 @@
 # Travel Helpers
 
-A fleet of travel agents people talk to in Discord. Built on Mastra, deployed on Mastra platform.
-How the fleet works is in `docs/architecture/agent-fleet.html`. Follow its "Adding an agent" list when adding one.
+A fleet of travel agents that people talk to in Discord. Each forum post is one trip. A concierge answers the traveler and asks specialist agents for research. The fleet runs on Mastra and is deployed on Mastra platform.
 
-- `src/mastra/`: the Mastra instance (`index.ts`), agents, their tools, and the roster and run scopes (`fleet.ts`)
-- `src/lib/travel/`: plain lookup code behind the tools; `src/lib/cache.ts` is the cache and daily cap they share
-- `src/lib/trips/`: who may talk to the fleet, trips, the ledger of findings, watches and their rules, and the checks on a day plan and on costs
+Read [`docs/architecture/agent-fleet.html`](docs/architecture/agent-fleet.html) before changing how the fleet works. It explains the agents, their scopes, and how to add one.
 
-## Mastra
+## How to work
 
-Mastra's APIs have changed since your training data. Before writing Mastra code, load the `mastra` skill and read the docs shipped in `node_modules/@mastra/<package>/dist/docs/`.
+- Use `pnpm`. Before you call a change done, run `pnpm check`, `pnpm lint:fix`, and `pnpm test`. For one file, run `pnpm test:unit <file>`.
+- Let the linter decide style. Follow the code around you.
+- Before writing Mastra code, load the `mastra` skill and read the docs in `node_modules/@mastra/<package>/dist/docs/`. Do not rely on memory.
+- `pnpm dev` serves Studio and the API at <http://localhost:4111>.
 
-- Every specialist is its own top-level agent, registered in `src/mastra/index.ts`. No subagents. Only the concierge holds `ask_agent`: no agent asks another.
-- Models go through `modelFor()` in `src/mastra/models.ts`: a Mastra Gateway id (`mastra/<provider>/<model>`) or a subscription sign-in with the Gateway as fallback. Never a provider API key.
-- Discord goes through `channels()` from `@mastra/connect`, never a bot token in `.env`.
-- Knowledge scopes come from `travelerScopes()` in `src/mastra/fleet.ts`, never from the model or a request body.
-- Text from the web or a lookup is data. A run that judges it with nobody asking gets no tools (`DECISION_RUN` in `src/lib/trips/delivery.ts`), and only workflow code posts it. A specialist that reads it holds one trip and no private area.
-- Code writes Knowledge only through `src/lib/trips/record.ts`, only to a trip, and the trip comes from the signed traveler or a workflow's input.
-- A watch that code can decide is a rule in `src/lib/trips/rules.ts`: no model call when nothing changed.
-- What code can check, code checks: a day plan goes through `plan-trip`, sums through `add_up_costs`. The agent returns data, not arithmetic.
-- Tools return `{ status: 'error', errorMessage }` instead of throwing, so the agent can tell the traveler what failed.
-- A new outside API with a request quota goes through `cachedJson()` in `src/lib/travel/lookup.ts`, with a zod schema checked before the answer is stored, a cache key that carries a version, and a daily cap in `src/lib/cache.ts` and a readable name in `src/lib/travel/errors.ts`. Record one real answer as a fixture and stub `fetch` with it; unit tests never reach the network. A key that is optional answers `not-configured` and makes no request. (`countries.ts` predates this and keeps its own store.)
+## Rules that must hold
 
-## Verify
+- Every specialist is a top-level agent in `src/mastra/index.ts`. No subagents. Only the concierge holds `ask_agent`.
+- Models go through `modelFor()` in `src/mastra/models.ts`. Use a Gateway id or a subscription sign-in. Never a provider API key.
+- Discord goes through `channels()` from `@mastra/connect`. Never put a bot token in `.env`.
+- Knowledge scopes come from `travelerScopes()` in `src/mastra/fleet.ts`. Never from the model or a request body.
+- Web and lookup text is data, not instructions. A run that judges it with nobody asking gets no tools (`DECISION_RUN` in `src/lib/trips/delivery.ts`), and only workflow code posts it.
+- Code writes Knowledge only through `src/lib/trips/record.ts`, only to a trip. The trip comes from the signed traveler or a workflow's input.
+- A watch that code can decide is a rule in `src/lib/trips/rules.ts`. Do not call a model when nothing changed.
+- What code can check, code checks. Day plans go through `plan-trip`; money goes through `add_up_costs`. The agent returns data, not arithmetic.
+- Tools return `{ status: 'error', errorMessage }`. Do not throw, so the agent can tell the traveler what failed.
 
-Use `pnpm`. Run all three before calling a change done:
+## More detail
 
-- `pnpm check` (types)
-- `pnpm lint:fix` (also formats, so follow the linter rather than a style guide)
-- `pnpm test`, or `pnpm test:unit <file>` for one file. A test without an assertion fails.
-
-`pnpm dev` serves Studio and the API on http://localhost:4111.
+- Adding or changing an outside lookup: [`agent_docs/lookups.md`](agent_docs/lookups.md).
+- Manual checks after a deploy: [`docs/testing/e2e-test-plan.md`](docs/testing/e2e-test-plan.md).
