@@ -8,7 +8,6 @@ import { modelFor } from '../models'
 import { conditionsTool } from '../tools/conditions-tool'
 import { countryTool } from '../tools/country-tool'
 import { findPlacesTool } from '../tools/find-places-tool'
-import { forecastTool } from '../tools/forecast-tool'
 import { foreignOfficeTool } from '../tools/foreign-office-tool'
 import { globalHolidaysTool } from '../tools/global-holidays-tool'
 import { placeDetailsTool } from '../tools/place-details-tool'
@@ -47,7 +46,6 @@ How you work:
 		find_places: findPlacesTool,
 		place_details: placeDetailsTool,
 		search_events: searchEventsTool,
-		forecast: forecastTool,
 		conditions: conditionsTool,
 		foreign_office: foreignOfficeTool,
 		global_holidays: globalHolidaysTool,

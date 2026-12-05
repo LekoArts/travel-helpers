@@ -2,6 +2,7 @@ import type { ForecastDay } from '../travel/forecast'
 import type { Candidate } from './candidates'
 import type { Minutes } from './order'
 import type { Issue, Plan, PlanLimits, ShorterDay } from './plan'
+import { daysBetween } from '../days'
 import { FORECAST_DAYS } from '../travel/forecast'
 import { CANDIDATES_PER_DAY } from './candidates'
 import { shorterOrder } from './order'
@@ -15,10 +16,7 @@ export const MAX_DAYS = 60
 
 /** The trip's days, first to last. */
 export function tripDays({ startDate, endDate }: Pick<PlanLimits, 'startDate' | 'endDate'>): string[] {
-	const days: string[] = []
-	for (let day = Date.parse(`${startDate}T00:00:00Z`); day <= Date.parse(`${endDate}T00:00:00Z`) && days.length < MAX_DAYS; day += 86_400_000)
-		days.push(new Date(day).toISOString().slice(0, 10))
-	return days
+	return daysBetween(startDate, endDate, MAX_DAYS)
 }
 
 /** Whether a forecast can reach the trip's first day. Past that, weather is what past years had, and no forecast is asked for. */

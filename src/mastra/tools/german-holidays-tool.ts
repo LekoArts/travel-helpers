@@ -1,11 +1,11 @@
 import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
-import { getGermanHolidays } from '../../lib/travel/apis'
-import { filterLocalGermanHolidays, GermanStateCodeSchema } from '../../lib/travel/holidays'
+import { filterLocalGermanHolidays, GermanStateCodeSchema, getGermanHolidays } from '../../lib/travel/holidays'
+import { failure } from './result'
 
 export const germanHolidaysTool = createTool({
 	id: 'german-holidays-tool',
-	description: 'A tool to get public holidays in Germany for a specific state (current year + 2 years in future)',
+	description: 'Public holidays in Germany for one state, including nationwide holidays.',
 	inputSchema: z.object({
 		state: GermanStateCodeSchema,
 	}),
@@ -19,33 +19,22 @@ export const germanHolidaysTool = createTool({
 		}),
 		z.object({
 			status: z.literal('error'),
-			result: z.tuple([]),
-			errorMessage: z.string().optional(),
+			errorMessage: z.string(),
 		}),
 	]),
-	execute: async (inputData) => {
+	execute: async ({ state }) => {
 		try {
-			const { state } = inputData
-
 			const holidays = await getGermanHolidays()
-			const localHolidays = filterLocalGermanHolidays(holidays, state)
-
 			return {
 				status: 'success' as const,
-				result: localHolidays.map(holiday => ({
+				result: filterLocalGermanHolidays(holidays, state).map(holiday => ({
 					date: holiday.date,
 					name: holiday.fname,
 				})),
 			}
 		}
 		catch (error) {
-			return {
-				status: 'error' as const,
-				result: [] as [],
-				errorMessage: error instanceof Error
-					? error.message
-					: 'Unknown error',
-			}
+			return failure(error)
 		}
 	},
 })

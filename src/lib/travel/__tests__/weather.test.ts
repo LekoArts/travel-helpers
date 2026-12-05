@@ -42,6 +42,36 @@ describe('weather utilities', () => {
 			expect(result.totalDays).toBe(2)
 		})
 
+		it('should refuse to average when the window held no days', () => {
+			const empty: HistoricalWeatherResponse = {
+				latitude: 0,
+				longitude: 0,
+				elevation: 0,
+				daily: {
+					time: [],
+					temperature_2m_max: [],
+					temperature_2m_min: [],
+					temperature_2m_mean: [],
+					precipitation_sum: [],
+					weather_code: [],
+					sunshine_duration: [],
+					daylight_duration: [],
+				},
+				daily_units: {
+					time: 'iso8601',
+					temperature_2m_max: '°C',
+					temperature_2m_min: '°C',
+					temperature_2m_mean: '°C',
+					precipitation_sum: 'mm',
+					weather_code: 'wmo code',
+					sunshine_duration: 's',
+					daylight_duration: 's',
+				},
+			}
+
+			expect(() => aggregateHistoricalData(empty)).toThrow('No historical weather was found for these dates')
+		})
+
 		it('should handle data spanning multiple years', () => {
 			const mockData: HistoricalWeatherResponse = {
 				latitude: 52.52,

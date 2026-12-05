@@ -1,6 +1,7 @@
 import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
-import { getExchangeRateToEuro } from '../../lib/travel/apis'
+import { getExchangeRateToEuro } from '../../lib/travel/currency'
+import { failure } from './result'
 
 export const exchangeRateTool = createTool({
 	id: 'exchange-rate-tool',
@@ -19,12 +20,7 @@ export const exchangeRateTool = createTool({
 			}
 		}
 		catch (error) {
-			return {
-				status: 'error' as const,
-				errorMessage: error instanceof Error
-					? error.message
-					: 'Unknown error',
-			}
+			return failure(error)
 		}
 	},
 })

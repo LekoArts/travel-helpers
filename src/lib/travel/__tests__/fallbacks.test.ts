@@ -132,13 +132,15 @@ describe('finding a position', () => {
 		expect(asked).toEqual(['api.geoapify.com'])
 	})
 
-	it('does not ask the second source when the first knows no such place', async () => {
+	it('asks the other sources when the first knows no such place', async () => {
 		answers = {
 			'api.geoapify.com': { results: [] },
+			'photon.komoot.io': { features: [] },
+			'geocoding-api.open-meteo.com': { results: [] },
 		}
 
 		expect(await findLocation('Nowhere at all')).toBeUndefined()
-		expect(asked).toEqual(['api.geoapify.com'])
+		expect(asked).toEqual(['api.geoapify.com', 'photon.komoot.io', 'geocoding-api.open-meteo.com'])
 	})
 
 	it('asks Photon once the day\'s map requests are used up, and takes the time zone from the city', async () => {
@@ -178,35 +180,67 @@ describe('finding a position', () => {
 		expect(whenLimited).toMatchObject({ source: 'OpenStreetMap via Photon' })
 	})
 
-	it('does not ask Photon for a failure it cannot make up for', async () => {
+	it('does not ask another source for a failure none of them can make up for', async () => {
 		answers = { 'api.geoapify.com': 401 }
-		await expect(findLocation('Refused')).rejects.toThrow('Geoapify request failed (401)')
+		await expect(findLocation('Refused')).rejects.toThrow('geoapify request failed (401)')
 
 		answers = {
 			'api.geoapify.com': { nothing: true },
 		}
 		await expect(findLocation('Unreadable')).rejects.toMatchObject({ kind: 'upstream-invalid' })
-
-		vi.stubEnv('GEOAPIFY_API_KEY', '')
-		await expect(findLocation('No key')).rejects.toMatchObject({ kind: 'not-configured' })
 		expect(asked).not.toContain('photon.komoot.io')
 	})
 
-	it('reports the first failure when the second source fails too', async () => {
+	it('finds a place without any key, through Open-Meteo after Photon', async () => {
+		vi.stubEnv('GEOAPIFY_API_KEY', '')
+		answers = {
+			'photon.komoot.io': { features: [] },
+			'geocoding-api.open-meteo.com': {
+				results: [
+					{
+						name: 'Lisbon',
+						latitude: 38.7167,
+						longitude: -9.1333,
+						country_code: 'PT',
+						admin1: 'Lisbon',
+						country: 'Portugal',
+						timezone: 'Europe/Lisbon',
+					},
+				],
+			},
+		}
+
+		expect(await findLocation('Lisbon')).toEqual({
+			name: 'Lisbon',
+			address: 'Lisbon, Portugal',
+			lat: 38.7167,
+			lon: -9.1333,
+			countryCode: 'PT',
+			timezone: 'Europe/Lisbon',
+			source: 'Open-Meteo',
+		})
+		expect(asked).toEqual(['photon.komoot.io', 'geocoding-api.open-meteo.com'])
+	})
+
+	it('reports the first failure when the other sources fail too', async () => {
 		DAILY_LIMITS.geoapify = 0
 		answers = {
 			'photon.komoot.io': { features: 'none' },
+			'geocoding-api.open-meteo.com': { results: [] },
 		}
 
 		await expect(findLocation('Both fail')).rejects.toMatchObject({ kind: 'quota', provider: 'geoapify' })
 	})
 
-	it('stops at Photon\'s own daily limit', async () => {
+	it('asks the keyless sources after Photon\'s own daily limit', async () => {
 		DAILY_LIMITS.geoapify = 0
 		DAILY_LIMITS.photon = 0
+		answers = {
+			'geocoding-api.open-meteo.com': { results: [] },
+		}
 
 		await expect(findLocation('Capped twice')).rejects.toMatchObject({ kind: 'quota', provider: 'geoapify' })
-		expect(asked).toEqual([])
+		expect(asked).toEqual(['geocoding-api.open-meteo.com'])
 	})
 })
 

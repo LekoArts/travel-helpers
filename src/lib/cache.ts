@@ -13,6 +13,13 @@ export const DAILY_LIMITS: Record<string, number> = {
 	// Fair use, no key.
 	'open-meteo': 5000,
 	'wikivoyage': 2000,
+	// Reference data, free and without a key.
+	'wikipedia': 500,
+	'nager': 200,
+	'feiertage': 200,
+	'currency-api': 100,
+	// Travel advice, asked again every fifteen minutes at most.
+	'auswaertiges-amt': 200,
 	// Community servers without a key, asked only when the first source cannot answer.
 	'valhalla': 200,
 	'photon': 500,
@@ -85,7 +92,7 @@ export function httpFailure(provider: string, status: number, message: string): 
 }
 
 /** Name a failed request: a timeout that ran out, or a connection that failed. Anything else stays as it is. */
-function named(error: unknown, provider: string): unknown {
+export function namedFailure(error: unknown, provider: string): unknown {
 	if (error instanceof LookupError || !(error instanceof Error))
 		return error
 	if (error.name === 'TimeoutError')
@@ -256,7 +263,7 @@ export function createLookupCache(client: Client, limits: Record<string, number>
 		catch (error) {
 			if (stored)
 				return JSON.parse(String(stored.data)) as T
-			throw named(error, provider)
+			throw namedFailure(error, provider)
 		}
 		if (store) {
 			await client.execute({

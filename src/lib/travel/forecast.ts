@@ -1,7 +1,9 @@
 import type { Point } from './places'
 import type { DayFlag } from './suitability'
 import { z } from 'zod'
-import { HOUR_MS, httpFailure, LookupError, lookups } from '../cache'
+import { HOUR_MS } from '../cache'
+import { daysBetween } from '../days'
+import { cachedJson } from './lookup'
 import { judgeDay } from './suitability'
 
 /** One day of the weather forecast, in the place's own time. */
@@ -135,10 +137,7 @@ export function toForecastDays(daily: OpenMeteoDaily, startDate: string, endDate
 }
 
 function datesBetween(startDate: string, endDate: string): string[] {
-	const dates: string[] = []
-	for (let day = Date.parse(`${startDate}T00:00:00Z`); day <= Date.parse(`${endDate}T00:00:00Z`) && dates.length < 60; day += 24 * HOUR_MS)
-		dates.push(new Date(day).toISOString().slice(0, 10))
-	return dates
+	return daysBetween(startDate, endDate)
 }
 
 /** Why a forecast holds no day of a stay: its days have gaps, the stay lies beyond it, or before it. */
@@ -174,22 +173,14 @@ export async function getForecast(point: Point, startDate: string, endDate: stri
 	url.searchParams.set('daily', 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,uv_index_max,sunrise,sunset')
 	url.searchParams.set('timezone', 'auto')
 	url.searchParams.set('forecast_days', String(FORECAST_DAYS))
-	const { daily, retrievedAt } = await lookups.cached('open-meteo', url.toString(), 3 * HOUR_MS, async () => {
-		const res = await fetch(url, {
-			signal: AbortSignal.timeout(15_000),
-		})
-		if (!res.ok)
-			throw httpFailure('open-meteo', res.status, `Open-Meteo request failed (${res.status})`)
-		// Checked before it replaces a stored answer.
-		const daily = dailySchema.safeParse((await res.json() as { daily?: unknown }).daily)
-		if (!daily.success)
-			throw new LookupError('upstream-invalid', 'open-meteo', 'Open-Meteo gave no usable forecast')
-		return {
-			daily: daily.data,
-			retrievedAt: new Date().toISOString(),
-		}
+	const { data, retrievedAt } = await cachedJson({
+		provider: 'open-meteo',
+		key: `v2:forecast:${point.lat.toFixed(2)},${point.lon.toFixed(2)}`,
+		maxAgeMs: 3 * HOUR_MS,
+		url,
+		schema: z.object({ daily: dailySchema }),
 	})
-	const days = toForecastDays(daily, startDate, endDate)
+	const days = toForecastDays(data.daily, startDate, endDate)
 	if (days.length === 0) {
 		return {
 			available: false,
@@ -197,7 +188,7 @@ export async function getForecast(point: Point, startDate: string, endDate: stri
 				gap: 'The forecast has no data for these dates right now.',
 				far: tooFar,
 				past: 'These dates are in the past.',
-			}[whyNoDays(daily.time, startDate, endDate)],
+			}[whyNoDays(data.daily.time, startDate, endDate)],
 		}
 	}
 	return {

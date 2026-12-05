@@ -5,6 +5,70 @@
  * for travel planning using the Open-Meteo API.
  */
 
+import { z } from 'zod'
+import { cachedJson } from './lookup'
+
+const DAILY_FIELDS = [
+	'temperature_2m_max',
+	'temperature_2m_min',
+	'temperature_2m_mean',
+	'precipitation_sum',
+	'weather_code',
+	'sunshine_duration',
+	'daylight_duration',
+] as const
+
+const historicalWeatherSchema = z.object({
+	latitude: z.number(),
+	longitude: z.number(),
+	elevation: z.number(),
+	daily: z.object({
+		time: z.array(z.string()),
+		temperature_2m_max: z.array(z.number()),
+		temperature_2m_min: z.array(z.number()),
+		temperature_2m_mean: z.array(z.number()),
+		precipitation_sum: z.array(z.number()),
+		weather_code: z.array(z.number()),
+		sunshine_duration: z.array(z.number()),
+		daylight_duration: z.array(z.number()),
+	}),
+	daily_units: z.object({
+		time: z.string(),
+		temperature_2m_max: z.string(),
+		temperature_2m_min: z.string(),
+		temperature_2m_mean: z.string(),
+		precipitation_sum: z.string(),
+		weather_code: z.string(),
+		sunshine_duration: z.string(),
+		daylight_duration: z.string(),
+	}),
+})
+
+const forecastSeriesSchema = z.object({
+	time: z.array(z.string()),
+	temperature_2m_mean: z.array(z.number().nullable()),
+	temperature_2m_anomaly: z.array(z.number().nullable()),
+	precipitation_mean: z.array(z.number().nullable()),
+	precipitation_anomaly: z.array(z.number().nullable()),
+})
+
+const forecastUnitsSchema = z.object({
+	time: z.string(),
+	temperature_2m_mean: z.string(),
+	temperature_2m_anomaly: z.string(),
+	precipitation_mean: z.string(),
+	precipitation_anomaly: z.string(),
+})
+
+const seasonalForecastSchema = z.object({
+	latitude: z.number(),
+	longitude: z.number(),
+	elevation: z.number(),
+	weekly: forecastSeriesSchema.optional(),
+	weekly_units: forecastUnitsSchema.optional(),
+	monthly: forecastSeriesSchema.optional(),
+	monthly_units: forecastUnitsSchema.optional(),
+})
 interface HistoricalWeatherParams {
 	latitude: number
 	longitude: number
@@ -142,24 +206,26 @@ export async function fetchHistoricalWeather(
 	url.searchParams.set('longitude', longitude.toString())
 	url.searchParams.set('start_date', adjustedStartDate)
 	url.searchParams.set('end_date', adjustedEndDate)
-	url.searchParams.set('daily', [
-		'temperature_2m_max',
-		'temperature_2m_min',
-		'temperature_2m_mean',
-		'precipitation_sum',
-		'weather_code',
-		'sunshine_duration',
-		'daylight_duration',
-	].join(','))
+	url.searchParams.set('daily', DAILY_FIELDS.join(','))
 	url.searchParams.set('timezone', 'auto')
 
-	const res = await fetch(url.toString())
+	const { data } = await cachedJson({
+		provider: 'open-meteo',
+		key: `v2:archive:${latitude},${longitude}:${adjustedStartDate}:${adjustedEndDate}`,
+		maxAgeMs: 86400000,
+		url,
+		schema: historicalWeatherSchema,
+	})
+	return data as HistoricalWeatherResponse
+}
 
-	if (!res.ok) {
-		throw new Error('Failed to fetch historical weather')
-	}
-
-	return res.json() as Promise<HistoricalWeatherResponse>
+/** Whole days from today until the trip starts; negative once it has started. */
+function daysUntil(startDate: string): number {
+	const today = new Date()
+	today.setHours(0, 0, 0, 0)
+	const start = new Date(startDate)
+	start.setHours(0, 0, 0, 0)
+	return Math.floor((start.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
 }
 
 /**
@@ -169,24 +235,17 @@ export async function fetchHistoricalWeather(
  * - Beyond 7 months or in the past: unavailable
  */
 function getForecastType(startDate: string): 'weekly' | 'monthly' | 'unavailable' {
-	// Set time to midnight to compare dates only (not time of day)
-	const today = new Date()
-	today.setHours(0, 0, 0, 0)
+	const days = daysUntil(startDate)
 
-	const start = new Date(startDate)
-	start.setHours(0, 0, 0, 0)
-
-	const daysUntilStart = Math.floor((start.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
-
-	if (daysUntilStart < 0) {
+	if (days < 0) {
 		// Date is in the past
 		return 'unavailable'
 	}
-	else if (daysUntilStart <= 46) {
+	else if (days <= 46) {
 		// Today to 46 days - use EC46 weekly forecast
 		return 'weekly'
 	}
-	else if (daysUntilStart <= 210) {
+	else if (days <= 210) {
 		// 47 days to 7 months (~210 days) - use SEAS5 monthly forecast
 		return 'monthly'
 	}
@@ -236,13 +295,14 @@ export async function fetchSeasonalForecast(
 
 	url.searchParams.set('timezone', 'auto')
 
-	const res = await fetch(url.toString())
-
-	if (!res.ok) {
-		throw new Error('Failed to fetch seasonal forecast')
-	}
-
-	return res.json() as Promise<SeasonalForecastResponse>
+	const { data } = await cachedJson({
+		provider: 'open-meteo',
+		key: `v2:seasonal:${latitude},${longitude}:${startDate}:${endDate}:${forecastType}`,
+		maxAgeMs: 21600000,
+		url,
+		schema: seasonalForecastSchema,
+	})
+	return data as SeasonalForecastResponse
 }
 
 /**
@@ -277,6 +337,8 @@ export function aggregateHistoricalData(
 
 	const { daily } = historicalData
 	const days = daily.time.length
+	if (days === 0)
+		throw new Error('No historical weather was found for these dates')
 
 	for (let i = 0; i < days; i++) {
 		totalHighTemp += daily.temperature_2m_max[i]
@@ -413,6 +475,8 @@ export async function getWeatherData(
 	startDate: string,
 	endDate: string,
 ): Promise<WeatherData> {
+	if (!(Date.parse(`${startDate}T00:00:00Z`) <= Date.parse(`${endDate}T00:00:00Z`)))
+		throw new Error('The end date must not be before the start date.')
 	const historicalData = await fetchHistoricalWeather({
 		latitude,
 		longitude,
@@ -428,15 +492,6 @@ export async function getWeatherData(
 		const forecastType = getForecastType(startDate)
 
 		if (forecastType === 'unavailable') {
-			// Set time to midnight to compare dates only
-			const today = new Date()
-			today.setHours(0, 0, 0, 0)
-
-			const start = new Date(startDate)
-			start.setHours(0, 0, 0, 0)
-
-			const daysUntilStart = Math.floor((start.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
-
 			forecastComparison = {
 				expectedTempAnomaly: 0,
 				expectedPrecipitationAnomaly: 0,
@@ -445,7 +500,7 @@ export async function getWeatherData(
 					precipitation: 'normal',
 				},
 				forecastType: 'unavailable',
-				reason: daysUntilStart < 0
+				reason: daysUntil(startDate) < 0
 					? 'Forecast not available for past dates'
 					: 'Forecast only available up to 7 months in advance',
 			}
@@ -463,8 +518,8 @@ export async function getWeatherData(
 			}
 		}
 	}
-	catch (error) {
-		console.warn('Seasonal forecast not available:', error)
+	catch {
+		// The seasonal outlook is optional; typical weather still answers without it.
 	}
 
 	return {

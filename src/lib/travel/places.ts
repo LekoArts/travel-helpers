@@ -1,7 +1,8 @@
 import process from 'node:process'
 import { z } from 'zod'
-import { DAY_MS, httpFailure, LookupError, lookups } from '../cache'
+import { DAY_MS, LookupError } from '../cache'
 import { inKorea, KAKAO_CATEGORIES, kakaoPlaces, kakaoSetUp } from './kakao'
+import { cachedJson } from './lookup'
 import { sitelinks } from './notability'
 
 /** A point on the map. */
@@ -185,23 +186,20 @@ async function geoapify<T>(path: string, params: Record<string, string>, schema:
 	for (const [name, value] of Object.entries(params))
 		url.searchParams.set(name, value)
 	// The key stays out of the cache key and out of error messages.
-	const key = url.toString()
-	return lookups.cached('geoapify', key, maxAgeMs, async () => {
-		url.searchParams.set('apiKey', apiKey)
-		const res = await fetch(url, {
-			signal: AbortSignal.timeout(15_000),
-		})
-		if (!res.ok)
-			throw httpFailure('geoapify', res.status, `Geoapify request failed (${res.status})`)
-		// Checked before it replaces a stored answer. Only what is read is kept.
-		const body = schema.safeParse(await res.json())
-		if (!body.success)
-			throw new LookupError('upstream-invalid', 'geoapify', 'Geoapify gave an answer that cannot be read')
-		return {
-			...body.data,
-			retrievedAt: new Date().toISOString(),
-		}
+	const key = `v2:geoapify:${url}`
+	const requestUrl = new URL(url)
+	requestUrl.searchParams.set('apiKey', apiKey)
+	const { data, retrievedAt } = await cachedJson({
+		provider: 'geoapify',
+		key,
+		maxAgeMs,
+		url: requestUrl,
+		schema,
 	})
+	return {
+		...data,
+		retrievedAt,
+	}
 }
 
 /** What is read from a Photon answer. Checked before an answer is stored. */
@@ -238,18 +236,14 @@ async function zoneOf(city: string, countryCode: string): Promise<string> {
 	url.searchParams.set('name', city)
 	url.searchParams.set('count', '5')
 	try {
-		const { results = [] } = await lookups.cached('open-meteo', url.toString(), 30 * DAY_MS, async () => {
-			const res = await fetch(url, {
-				signal: AbortSignal.timeout(15_000),
-			})
-			if (!res.ok)
-				throw httpFailure('open-meteo', res.status, `Open-Meteo request failed (${res.status})`)
-			const body = zonesSchema.safeParse(await res.json())
-			if (!body.success)
-				throw new LookupError('upstream-invalid', 'open-meteo', 'Open-Meteo gave an answer that cannot be read')
-			return body.data
+		const { data } = await cachedJson({
+			provider: 'open-meteo',
+			key: `v2:zone:${url}`,
+			maxAgeMs: 30 * DAY_MS,
+			url,
+			schema: zonesSchema,
 		})
-		return results.find(result => result.country_code?.toUpperCase() === countryCode)?.timezone ?? ''
+		return (data.results ?? []).find(result => result.country_code?.toUpperCase() === countryCode)?.timezone ?? ''
 	}
 	catch {
 		return ''
@@ -262,19 +256,17 @@ async function photonLocation(text: string): Promise<FoundLocation | undefined> 
 	url.searchParams.set('q', text)
 	url.searchParams.set('limit', '1')
 	url.searchParams.set('lang', 'en')
-	const { features } = await lookups.cached('photon', url.toString(), POSITION_MAX_AGE_MS, async () => {
-		const res = await fetch(url, {
+	const { data } = await cachedJson({
+		provider: 'photon',
+		key: `v2:photon:${url}`,
+		maxAgeMs: POSITION_MAX_AGE_MS,
+		url,
+		init: {
 			headers: { 'User-Agent': USER_AGENT },
-			signal: AbortSignal.timeout(15_000),
-		})
-		if (!res.ok)
-			throw httpFailure('photon', res.status, `Photon request failed (${res.status})`)
-		const body = photonSchema.safeParse(await res.json())
-		if (!body.success)
-			throw new LookupError('upstream-invalid', 'photon', 'Photon gave an answer that cannot be read')
-		return body.data
+		},
+		schema: photonSchema,
 	})
-	const found = features[0]
+	const found = data.features[0]
 	if (!found)
 		return undefined
 	const { name, street, city, country, countrycode } = found.properties
@@ -294,17 +286,62 @@ async function photonLocation(text: string): Promise<FoundLocation | undefined> 
 	}
 }
 
-/** True for a failure a second source may make up for: the first is out of requests, slow or down. */
+/** What is read from Open-Meteo's place search, asked for a position and its time zone. */
+export const locationsFromOpenMeteoSchema = z.object({
+	results: z.array(z.object({
+		name: z.string(),
+		latitude: z.number().min(-90).max(90),
+		longitude: z.number().min(-180).max(180),
+		country_code: maybe(z.string()),
+		admin1: maybe(z.string()),
+		country: maybe(z.string()),
+		timezone: maybe(z.string()),
+	})).optional(),
+})
+
+/** The third source for a position, and the one that needs no key at all. */
+async function openMeteoLocation(text: string): Promise<FoundLocation | undefined> {
+	const url = new URL('https://geocoding-api.open-meteo.com/v1/search')
+	url.searchParams.set('name', text)
+	url.searchParams.set('count', '5')
+	url.searchParams.set('language', 'en')
+	const { data } = await cachedJson({
+		provider: 'open-meteo',
+		key: `v2:location:${url}`,
+		maxAgeMs: POSITION_MAX_AGE_MS,
+		url,
+		schema: locationsFromOpenMeteoSchema,
+	})
+	const found = data.results?.[0]
+	if (!found)
+		return undefined
+	return {
+		name: found.name,
+		address: [
+			...new Set([found.name, found.admin1, found.country]),
+		].filter(Boolean).join(', '),
+		lat: found.latitude,
+		lon: found.longitude,
+		countryCode: (found.country_code ?? '').toUpperCase(),
+		timezone: found.timezone ?? '',
+		source: 'Open-Meteo',
+	}
+}
+
+/** True for a failure a second source may make up for: the first is not set up, out of requests, slow or down. */
 export function worthAskingElsewhere(error: unknown): boolean {
-	return error instanceof LookupError && (error.kind === 'quota' || error.kind === 'timeout' || error.kind === 'transient')
+	return error instanceof LookupError
+		&& (error.kind === 'not-configured' || error.kind === 'quota' || error.kind === 'timeout' || error.kind === 'transient')
 }
 
 /**
  * Find a place name or address on the map. Nothing when the map does not
- * know it. Asks Photon when Geoapify is out of requests, slow or down.
+ * know it. Asks Photon, then Open-Meteo, when Geoapify has no key or is out of
+ * requests, slow or down.
  */
 export async function findLocation(text: string): Promise<FoundLocation | undefined> {
-	let results: z.infer<typeof locationsSchema>['results']
+	let results: z.infer<typeof locationsSchema>['results'] | undefined
+	let firstFailure: LookupError | undefined
 	try {
 		({ results } = await geoapify('/v1/geocode/search', {
 			text,
@@ -316,23 +353,34 @@ export async function findLocation(text: string): Promise<FoundLocation | undefi
 	catch (error) {
 		if (!worthAskingElsewhere(error))
 			throw error
-		// When the second source fails too, the first failure is the one to report.
-		return photonLocation(text).catch(() => {
-			throw error
-		})
+		firstFailure = error as LookupError
 	}
-	const found = results[0]
-	if (!found)
-		return undefined
-	return {
-		name: found.name ?? text,
-		address: found.formatted ?? '',
-		lat: found.lat,
-		lon: found.lon,
-		countryCode: (found.country_code ?? '').toUpperCase(),
-		timezone: found.timezone?.name ?? '',
-		source: SOURCE,
+	const found = results?.[0]
+	if (found) {
+		return {
+			name: found.name ?? text,
+			address: found.formatted ?? '',
+			lat: found.lat,
+			lon: found.lon,
+			countryCode: (found.country_code ?? '').toUpperCase(),
+			timezone: found.timezone?.name ?? '',
+			source: SOURCE,
+		}
 	}
+	// Geoapify is not set up, cannot answer, or does not know the name.
+	for (const fallback of [photonLocation, openMeteoLocation]) {
+		try {
+			const location = await fallback(text)
+			if (location)
+				return location
+		}
+		catch {
+			// The first source's failure is the one to report when every source fails.
+		}
+	}
+	if (firstFailure)
+		throw firstFailure
+	return undefined
 }
 
 export interface PlaceSearch {

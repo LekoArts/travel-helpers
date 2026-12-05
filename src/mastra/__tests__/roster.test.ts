@@ -193,9 +193,9 @@ describe('the fleet', () => {
 		expect(Object.keys(await photography.listTools()).sort()).toEqual([
 			'conditions',
 			'find_places',
-			'forecast',
 			'solar_times',
 			'travel_times',
+			'weather',
 			'web_fetch',
 			'web_search',
 		])

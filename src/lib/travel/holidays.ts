@@ -1,4 +1,9 @@
+import type { CountryCode } from './country-list'
 import { z } from 'zod'
+import { DAY_MS } from '../cache'
+import { cachedJson } from './lookup'
+
+const MAX_AGE_MS = 7 * DAY_MS
 
 export interface GlobalHoliday {
 	date: string
@@ -126,7 +131,9 @@ const GermanStateFieldsSchema = z.object({
 
 type GermanStateCodes = z.infer<typeof GermanStateCodeSchema>
 
-export const GermanHolidaySchema = z.object({
+export type GermanHoliday = z.infer<typeof GermanHolidayFieldsSchema>
+
+const GermanHolidayFieldsSchema = z.object({
 	date: z.string(),
 	fname: z.string(),
 	all_states: z.union([
@@ -138,11 +145,51 @@ export const GermanHolidaySchema = z.object({
 	katholisch: z.string().nullable(),
 }).extend(GermanStateFieldsSchema.shape)
 
-export type GermanHoliday = z.infer<typeof GermanHolidaySchema>
+const GermanHolidayListSchema = z.object({
+	status: z.literal('success'),
+	feiertage: z.array(GermanHolidayFieldsSchema),
+})
+
+const GlobalHolidaySchema = z.object({
+	date: z.string(),
+	localName: z.string(),
+	name: z.string(),
+	countryCode: z.string(),
+	fixed: z.boolean(),
+	global: z.boolean(),
+	counties: z.array(z.string()).nullable(),
+	launchYear: z.number().nullable(),
+	types: z.array(z.string()),
+})
 
 /**
  * Filter the local holidays that are celebrated in a specific state in Germany (including nationwide holidays)
  */
 export function filterLocalGermanHolidays(holidays: GermanHoliday[], state: GermanStateCodes): GermanHoliday[] {
 	return holidays.filter(holiday => holiday.all_states === '1' || holiday[state] === '1')
+}
+
+/** Every German public holiday the provider knows for the current year. */
+export async function getGermanHolidays(): Promise<GermanHoliday[]> {
+	const year = new Date().getUTCFullYear()
+	const { data } = await cachedJson({
+		provider: 'feiertage',
+		key: `v2:de:${year}`,
+		maxAgeMs: MAX_AGE_MS,
+		url: 'https://get.api-feiertage.de/',
+		schema: GermanHolidayListSchema,
+	})
+	return data.feiertage
+}
+
+/** The public holidays of one country and year. */
+export async function getGlobalHolidays(countryCode: CountryCode, year: number): Promise<GlobalHoliday[]> {
+	const { data } = await cachedJson({
+		provider: 'nager',
+		key: `v2:${countryCode}:${year}`,
+		maxAgeMs: MAX_AGE_MS,
+		url: `https://date.nager.at/api/v3/PublicHolidays/${year}/${countryCode}`,
+		schema: z.array(GlobalHolidaySchema),
+	})
+	return data
 }

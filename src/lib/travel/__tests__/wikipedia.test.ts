@@ -1,82 +1,66 @@
-import { describe, expect, it } from 'vitest'
-import { getWikipediaImage, searchWikipedia } from '../apis'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { getWikipediaImage, searchWikipedia } from '../wikipedia'
+import { OPENSEARCH_EIFFEL, OPENSEARCH_NOTHING, SUMMARY_EIFFEL, SUMMARY_WITHOUT_IMAGE } from './__fixtures__/wikipedia'
+
+vi.mock('../../db', async () => {
+	const { createClient } = await import('@libsql/client')
+	return {
+		database: createClient({ url: ':memory:' }),
+	}
+})
+
+let summaryAnswers: Record<string, unknown>
+let fetchMock: ReturnType<typeof vi.fn>
+
+beforeEach(() => {
+	summaryAnswers = {}
+	fetchMock = vi.fn(async (input: string | URL) => {
+		const url = new URL(String(input))
+		if (url.pathname.endsWith('/w/api.php')) {
+			return Response.json(url.searchParams.get('search')?.startsWith('eiffel tower')
+				? OPENSEARCH_EIFFEL
+				: OPENSEARCH_NOTHING)
+		}
+		const title = decodeURIComponent(url.pathname.split('/').at(-1) ?? '')
+		return summaryAnswers[title]
+			? Response.json(summaryAnswers[title])
+			: new Response('not found', { status: 404 })
+	})
+	vi.stubGlobal('fetch', fetchMock)
+})
 
 describe('searchWikipedia', () => {
-	it('should find the canonical title for a search query', async () => {
-		const title = await searchWikipedia('eiffel tower')
-
-		expect(title).toBe('Eiffel Tower')
+	it('returns the canonical title for a query', async () => {
+		expect(await searchWikipedia('eiffel tower')).toBe('Eiffel Tower')
 	})
 
-	it('should find the canonical title for lowercase queries', async () => {
-		const title = await searchWikipedia('croissant')
-
-		expect(title).toBe('Croissant')
-	})
-
-	it('should return null for non-existent articles', async () => {
-		const title = await searchWikipedia('XYZ_NonExistent_Article_12345_QWERTY')
-
-		expect(title).toBeNull()
-	})
-
-	it('should handle partial matches and common variations', async () => {
-		// Wikipedia search works best with correct spelling but handles variations
-		const title = await searchWikipedia('eiffel')
-
-		expect(title).toBeTruthy()
-		expect(title).toContain('Eiffel')
+	it('returns null when no article matches', async () => {
+		expect(await searchWikipedia('xyz nonexistent article')).toBeNull()
 	})
 })
 
 describe('getWikipediaImage', () => {
-	it('should return the original image URL for a valid Wikipedia article', async () => {
-		const imageUrl = await getWikipediaImage('Eiffel Tower')
+	it('returns the original image of a direct article', async () => {
+		summaryAnswers.Eiffel_Tower = SUMMARY_EIFFEL
 
-		expect(imageUrl).toBeTruthy()
-		expect(imageUrl).toContain('wikimedia')
-		expect(imageUrl).toContain('wikipedia')
+		expect(await getWikipediaImage('Eiffel Tower')).toContain('Tour_Eiffel')
 	})
 
-	it('should handle article titles with spaces', async () => {
-		const imageUrl = await getWikipediaImage('Golden Gate Bridge')
+	it('searches for the canonical title when the direct title is unknown', async () => {
+		summaryAnswers.Eiffel_Tower = SUMMARY_EIFFEL
 
-		expect(imageUrl).toBeTruthy()
-		expect(imageUrl).toContain('wikimedia')
+		expect(await getWikipediaImage('eiffel tower for image')).toContain('Tour_Eiffel')
+		expect(fetchMock.mock.calls.map(([url]) => new URL(String(url)).pathname))
+			.toContain('/w/api.php')
 	})
 
-	it('should use search fallback for lowercase titles', async () => {
-		const imageUrl = await getWikipediaImage('croissant')
+	it('returns null when the article has no lead image', async () => {
+		summaryAnswers.No_image = SUMMARY_WITHOUT_IMAGE
 
-		expect(imageUrl).toBeTruthy()
-		expect(imageUrl).toContain('wikimedia')
+		expect(await getWikipediaImage('No image')).toBeNull()
 	})
 
-	it('should use search fallback for partial matches', async () => {
-		const imageUrl = await getWikipediaImage('louvre museum')
-
-		expect(imageUrl).toBeTruthy()
-		expect(imageUrl).toContain('wikimedia')
-	})
-
-	it('should throw an error for completely non-existent articles', async () => {
-		await expect(
-			getWikipediaImage('XYZ_NonExistent_Article_12345_QWERTY'),
-		).rejects.toThrow('No Wikipedia article found')
-	})
-
-	it('should handle special characters in article titles', async () => {
-		const imageUrl = await getWikipediaImage('Café de Flore')
-
-		expect(imageUrl).toBeTruthy()
-	})
-
-	it('should return null if article exists but has no image', async () => {
-		// Most Wikipedia articles have images, but some disambiguation pages don't
-		// Let's test with a search that might find an article without an image
-		const imageUrl = await getWikipediaImage('Paris')
-
-		// Paris definitely has an image, so this should work
-		expect(imageUrl).toBeTruthy()
+	it('says so when neither the title nor a search finds an article', async () => {
+		await expect(getWikipediaImage('xyz nonexistent article')).rejects.toThrow('No Wikipedia article found')
 	})
 })

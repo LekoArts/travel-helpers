@@ -1,7 +1,8 @@
 import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
-import { getEuroRates } from '../../lib/travel/apis'
+import { getEuroRates } from '../../lib/travel/currency'
 import { addUpAt, costSchema } from '../../lib/trips/costs'
+import { failure } from './result'
 
 export const addUpCostsTool = createTool({
 	id: 'add-up-costs-tool',
@@ -21,12 +22,7 @@ export const addUpCostsTool = createTool({
 			}
 		}
 		catch (error) {
-			return {
-				status: 'error' as const,
-				errorMessage: error instanceof Error
-					? error.message
-					: 'Unknown error',
-			}
+			return failure(error)
 		}
 	},
 })

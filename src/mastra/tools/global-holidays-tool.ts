@@ -1,14 +1,15 @@
 import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
-import { getGlobalHolidays } from '../../lib/travel/apis'
 import { CountryCodeSchema } from '../../lib/travel/country-list'
+import { getGlobalHolidays } from '../../lib/travel/holidays'
+import { failure } from './result'
 
 export const globalHolidaysTool = createTool({
 	id: 'global-holidays-tool',
-	description: 'A tool to get global public holidays of a country',
+	description: 'Public holidays of a country and year.',
 	inputSchema: z.object({
 		countryCode: CountryCodeSchema,
-		year: z.number(),
+		year: z.number().int().min(1900).max(2200),
 	}),
 	outputSchema: z.discriminatedUnion('status', [
 		z.object({
@@ -20,16 +21,12 @@ export const globalHolidaysTool = createTool({
 		}),
 		z.object({
 			status: z.literal('error'),
-			result: z.tuple([]),
-			errorMessage: z.string().optional(),
+			errorMessage: z.string(),
 		}),
 	]),
-	execute: async (inputData) => {
+	execute: async ({ countryCode, year }) => {
 		try {
-			const { countryCode, year } = inputData
-
 			const holidays = await getGlobalHolidays(countryCode, year)
-
 			return {
 				status: 'success' as const,
 				result: holidays.map(holiday => ({
@@ -39,13 +36,7 @@ export const globalHolidaysTool = createTool({
 			}
 		}
 		catch (error) {
-			return {
-				status: 'error' as const,
-				result: [] as [],
-				errorMessage: error instanceof Error
-					? error.message
-					: 'Unknown error',
-			}
+			return failure(error)
 		}
 	},
 })

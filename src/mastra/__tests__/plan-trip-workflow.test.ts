@@ -3,8 +3,9 @@ import type { Plan, Stop } from '../../lib/trips/plan'
 import { Mastra } from '@mastra/core/mastra'
 import { RequestContext } from '@mastra/core/request-context'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getEuroRates, getGlobalHolidays } from '../../lib/travel/apis'
+import { getEuroRates } from '../../lib/travel/currency'
 import { getForecast } from '../../lib/travel/forecast'
+import { getGlobalHolidays } from '../../lib/travel/holidays'
 import { findLocation } from '../../lib/travel/places'
 import { travelTimes } from '../../lib/travel/routes'
 import { getWeatherData } from '../../lib/travel/weather'
@@ -30,10 +31,13 @@ vi.mock('../../lib/travel/weather', async original => ({
 	...await original<object>(),
 	getWeatherData: vi.fn(),
 }))
-vi.mock('../../lib/travel/apis', async original => ({
+vi.mock('../../lib/travel/currency', async original => ({
+	...await original<object>(),
+	getEuroRates: vi.fn(),
+}))
+vi.mock('../../lib/travel/holidays', async original => ({
 	...await original<object>(),
 	getGlobalHolidays: vi.fn(),
-	getEuroRates: vi.fn(),
 }))
 vi.mock('../../lib/travel/routes', async original => ({
 	...await original<object>(),

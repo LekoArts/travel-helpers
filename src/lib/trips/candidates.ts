@@ -1,5 +1,7 @@
 import type { Issue, Plan } from './plan'
 import { z } from 'zod'
+import { distanceKm } from '../travel/airports'
+import { plain } from '../travel/names'
 
 /** How many candidates one research answer may hold. More than a few days take, and no more than a planner reads. */
 export const MAX_CANDIDATES = 80
@@ -31,11 +33,6 @@ export const researchSchema = z.object({
 	candidates: z.array(candidateSchema),
 })
 
-/** A name without case, accents and punctuation, so that "Torre de Belém" and "torre de belem" are one. */
-export function normalise(name: string): string {
-	return name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
-}
-
 /** The names a place goes by: `Belém Tower (Torre de Belém)` is known as both, and as the whole. */
 function namesOf(name: string): string[] {
 	const open = name.indexOf('(')
@@ -46,15 +43,12 @@ function namesOf(name: string): string[] {
 			]
 		: []
 	return [
-		...new Set([name, ...inBrackets].map(normalise).filter(Boolean)),
+		...new Set([name, ...inBrackets].map(plain).filter(Boolean)),
 	]
 }
 
-const EARTH_M = 6_371_000
 function metresBetween(a: { lat: number, lon: number }, b: { lat: number, lon: number }): number {
-	const rad = (deg: number): number => deg * Math.PI / 180
-	const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lon - a.lon) / 2) ** 2
-	return 2 * EARTH_M * Math.asin(Math.sqrt(h))
+	return distanceKm(a, b) * 1000
 }
 
 /** Two entries with one name are one place when they stand this close, in metres. */
@@ -71,7 +65,7 @@ const SOURCE_RANK = {
 function samePlace(a: Candidate, b: Candidate): boolean {
 	if (a.wikidata && b.wikidata)
 		return a.wikidata === b.wikidata
-	if (normalise(a.name) !== normalise(b.name))
+	if (plain(a.name) !== plain(b.name))
 		return false
 	// One name, and one of the two has no position to tell them apart by: taken as one place.
 	if (a.lat === null || a.lon === null || b.lat === null || b.lon === null)
@@ -135,8 +129,8 @@ export function wasVisited(name: string, visited: string[]): boolean {
 
 /** How many of the travelers' interests a candidate's name, kind and reason speak of. */
 function interestMatch(candidate: Candidate, interests: string[]): number {
-	const text = ` ${normalise(`${candidate.name} ${candidate.kind} ${candidate.why}`)} `
-	return new Set(interests.map(normalise).filter(interest => interest && text.includes(` ${interest} `))).size
+	const text = ` ${plain(`${candidate.name} ${candidate.kind} ${candidate.why}`)} `
+	return new Set(interests.map(plain).filter(interest => interest && text.includes(` ${interest} `))).size
 }
 
 /**
@@ -166,7 +160,7 @@ export function rankCandidates(candidates: Candidate[], { interests, visited, wa
 			const order = b.match - a.match
 				|| b.known - a.known
 				|| (taken[a.candidate.kind] ?? 0) - (taken[b.candidate.kind] ?? 0)
-				|| normalise(a.candidate.name).localeCompare(normalise(b.candidate.name), 'en')
+				|| plain(a.candidate.name).localeCompare(plain(b.candidate.name), 'en')
 			if (order < 0)
 				best = i
 		}

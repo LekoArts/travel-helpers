@@ -8,7 +8,6 @@ import { knowledge, knowledgeScopes, persona, PLACE_HEADINGS } from '../knowledg
 import { modelFor } from '../models'
 import { conditionsTool } from '../tools/conditions-tool'
 import { findPlacesTool } from '../tools/find-places-tool'
-import { forecastTool } from '../tools/forecast-tool'
 import { globalHolidaysTool } from '../tools/global-holidays-tool'
 import { placeDetailsTool } from '../tools/place-details-tool'
 import { searchTransitTool } from '../tools/search-transit-tool'
@@ -50,7 +49,6 @@ How you work:
 	tools: {
 		find_places: findPlacesTool,
 		place_details: placeDetailsTool,
-		forecast: forecastTool,
 		conditions: conditionsTool,
 		global_holidays: globalHolidaysTool,
 		solar_times: solarTimesTool,

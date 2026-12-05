@@ -20,7 +20,7 @@ Mastra's APIs have changed since your training data. Before writing Mastra code,
 - A watch that code can decide is a rule in `src/lib/trips/rules.ts`: no model call when nothing changed.
 - What code can check, code checks: a day plan goes through `plan-trip`, sums through `add_up_costs`. The agent returns data, not arithmetic.
 - Tools return `{ status: 'error', errorMessage }` instead of throwing, so the agent can tell the traveler what failed.
-- A new outside API with a request quota goes through `lookups.cached()` in `src/lib/cache.ts`, with a schema check before the answer is stored, as `src/lib/travel/places.ts` does. A key that is optional answers `not-configured` and makes no request. (`countries.ts` predates it and keeps its own store.)
+- A new outside API with a request quota goes through `cachedJson()` in `src/lib/travel/lookup.ts`, with a zod schema checked before the answer is stored, a cache key that carries a version, and a daily cap in `src/lib/cache.ts` and a readable name in `src/lib/travel/errors.ts`. Record one real answer as a fixture and stub `fetch` with it; unit tests never reach the network. A key that is optional answers `not-configured` and makes no request. (`countries.ts` predates this and keeps its own store.)
 
 ## Verify
 

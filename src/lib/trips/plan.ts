@@ -1,6 +1,7 @@
 import type { Point } from '../travel/places'
 import type { TravelMode, TravelTimes } from '../travel/routes'
 import { z } from 'zod'
+import { daysBetween } from '../days'
 import { openAt } from '../travel/hours'
 import { toLocal, toUtc } from '../travel/zones'
 
@@ -573,8 +574,7 @@ export function checkPlan(plan: Plan, limits: PlanLimits, legs: Leg[], mapSays?:
 				warning(`"${stop.name}" has no position, so getting there is unchecked.`, day.date)
 		}
 	}
-	for (let day = Date.parse(`${limits.startDate}T00:00:00Z`), n = 0; day <= Date.parse(`${limits.endDate}T00:00:00Z`) && n < 60; day += 86_400_000, n++) {
-		const missing = new Date(day).toISOString().slice(0, 10)
+	for (const missing of daysBetween(limits.startDate, limits.endDate)) {
 		if (!seenDates.has(missing))
 			warning(`${missing} has no plan.`, missing)
 	}
