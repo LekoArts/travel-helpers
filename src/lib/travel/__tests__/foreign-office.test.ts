@@ -49,6 +49,7 @@ describe('travel advice', () => {
 		expect(await getFOContentId('PT')).toBe('12345')
 		expect(await getFODetails('12345')).toMatchObject({
 			content: 'No warnings.',
+			url: 'https://www.auswaertiges-amt.de/de/12345',
 			retrievedAt: expect.any(String),
 		})
 	})

@@ -6,7 +6,7 @@ import { failure } from './result'
 
 export const foreignOfficeTool = createTool({
 	id: 'foreign-office-tool',
-	description: 'Travel advice from the German foreign office for a country, with when it was read.',
+	description: 'Travel advice from the German foreign office for a country, with the link to its page and when it was read. Cite that link; never build one yourself.',
 	inputSchema: z.object({
 		countryCode: CountryCodeSchema,
 	}),
@@ -15,6 +15,7 @@ export const foreignOfficeTool = createTool({
 			status: z.literal('success'),
 			result: z.object({
 				content: z.string(),
+				url: z.string(),
 				retrievedAt: z.string(),
 			}),
 		}),

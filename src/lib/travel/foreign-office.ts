@@ -59,8 +59,12 @@ export async function getFOContentId(countryCode: CountryCode): Promise<string> 
 	return id
 }
 
-/** The travel advice for one content id, with when it was read. */
-export async function getFODetails(contentId: string): Promise<{ content: string, retrievedAt: string }> {
+/**
+ * The travel advice for one content id, with when it was read and the public
+ * page it stands on. The open data carries no link, but the site opens a
+ * country's advice page from its content id alone.
+ */
+export async function getFODetails(contentId: string): Promise<{ content: string, url: string, retrievedAt: string }> {
 	if (!CONTENT_ID.test(contentId))
 		throw new Error('The foreign office gave an id that cannot be read')
 
@@ -82,6 +86,7 @@ export async function getFODetails(contentId: string): Promise<{ content: string
 	const warning = warningSchema.parse(data.response[contentId])
 	return {
 		content: warning.content,
+		url: `https://www.auswaertiges-amt.de/de/${contentId}`,
 		retrievedAt,
 	}
 }
