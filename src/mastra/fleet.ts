@@ -34,7 +34,7 @@ export const fleet = {
 	},
 	'transport': {
 		role: 'specialist',
-		description: 'Works out how to get there without flying and how to get around: trains, buses, ferries, cars, airport transfers, passes. Measures walking, cycling and driving times.',
+		description: 'Works out how to get there without flying and how to get around: trains, buses, ferries, cars, airport transfers, passes. Looks up public transport in published timetables and measures walking, cycling and driving times.',
 	},
 	'itinerary': {
 		role: 'specialist',
@@ -51,6 +51,14 @@ export const fleet = {
 	'budget': {
 		role: 'specialist',
 		description: 'Works out what the trip costs from found prices and estimates, and adds it up per person, day and category.',
+	},
+	'requirements': {
+		role: 'specialist',
+		description: 'Works out what a traveler needs to enter a country and stay safe there: visas, entry forms, passport validity, customs, permits, advisories, recent natural hazards, emergency numbers. Needs the nationality in the question.',
+	},
+	'photography': {
+		role: 'specialist',
+		description: 'Works out where and when the light is good and what a walk outdoors takes: viewpoints, sunrise and sunset spots, the direction of the light, trails.',
 	},
 	'event-scout': {
 		role: 'scout',

@@ -30,6 +30,8 @@
 		"@mastra/memory": "^1.42.0",
 		"@mastra/observability": "^1.24.4",
 		"@mastra/platform": "^0.3.0",
+		"opening_hours": "^3.16.0",
+		"suncalc": "^2.1.4",
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {

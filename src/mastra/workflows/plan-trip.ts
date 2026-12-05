@@ -1,67 +1,325 @@
 import type { Mastra } from '@mastra/core/mastra'
 import type { RequestContext } from '@mastra/core/request-context'
-import type { Plan } from '../../lib/trips/plan'
+import type { CountryCode } from '../../lib/travel/country-list'
+import type { Checked, Plan } from '../../lib/trips/plan'
+import type { Gathered } from '../../lib/trips/planning'
 import { createStep, createWorkflow } from '@mastra/core/workflows'
 import { z } from 'zod'
+import { getEuroRates, getGlobalHolidays } from '../../lib/travel/apis'
+import { getForecast } from '../../lib/travel/forecast'
+import { stopHours } from '../../lib/travel/hours'
+import { findLocation } from '../../lib/travel/places'
 import { travelTimes } from '../../lib/travel/routes'
+import { connectionFor } from '../../lib/travel/transit'
+import { getWeatherData } from '../../lib/travel/weather'
 import { memoryOwner } from '../../lib/trips/access'
-import { issueSchema, limitsSchema, measureAndCheck, planRequest, planSchema, repairRequest } from '../../lib/trips/plan'
+import { candidateSchema, MAX_CANDIDATES, mergeCandidates, rankCandidates, researchSchema, visitedStops } from '../../lib/trips/candidates'
+import { addUpAt, costSchema } from '../../lib/trips/costs'
+import { issueSchema, limitsSchema, measureAndCheck, planSchema, planText, provisionalSchema, repairRequest } from '../../lib/trips/plan'
+import { dayWeather, draftRequest, forecastReaches, shorterDays, tripDays } from '../../lib/trips/planning'
 import { currentTraveler } from '../traveler'
 
 export const PLAN_WORKFLOW = 'plan-trip'
 
-const inputSchema = z.object({
+export const planInputSchema = z.object({
 	request: z.string().min(1),
+	/** The place the trip goes to, as a map would find it. */
+	destination: z.string().min(1),
 	limits: limitsSchema,
+	interests: z.array(z.string()).default([]),
+	/** Places the travelers named as visited. Nothing is assumed visited. */
+	visited: z.array(z.string()).default([]),
+	/** Whether places they have been to are left out. */
+	wantNew: z.boolean().default(false),
+	budget: z.object({
+		amount: z.number().positive(),
+		currency: z.string().length(3),
+		travelers: z.number().int().positive(),
+	}).optional(),
+})
+type PlanInput = z.infer<typeof planInputSchema>
+
+const weatherDaySchema = z.object({
+	date: z.string(),
+	conditions: z.string(),
+	highC: z.number(),
+	lowC: z.number(),
+	rainMm: z.number(),
+	flags: z.array(z.string()),
+})
+const holidaySchema = z.object({
+	date: z.string(),
+	name: z.string(),
+})
+/** A branch that failed hands on nothing and says in `note` what the plan goes without. */
+const note = z.string().nullable()
+const researchedSchema = z.object({
+	candidates: z.array(candidateSchema),
+	note,
+})
+const weatherSchema = z.object({
+	days: z.array(weatherDaySchema),
+	usual: z.string().nullable(),
+	note,
+})
+const holidaysSchema = z.object({
+	holidays: z.array(holidaySchema),
+	note,
+})
+const gatheredSchema = z.object({
+	candidates: z.array(candidateSchema),
+	days: z.array(weatherDaySchema),
+	usual: z.string().nullable(),
+	holidays: z.array(holidaySchema),
+	notConsidered: z.array(z.string()),
 })
 const draftSchema = z.object({ plan: planSchema })
 const checkedSchema = z.object({
 	plan: planSchema,
 	issues: z.array(issueSchema),
+	/** Stops whose opening hours nobody could confirm. */
+	provisional: z.array(provisionalSchema),
 })
-export const plannedSchema = checkedSchema.extend({
+const repairedSchema = checkedSchema.extend({
 	/** Whether the planner was sent back once to mend what code found. */
 	repaired: z.boolean(),
 })
+const sumSchema = z.object({
+	currency: z.string(),
+	total: z.number(),
+	estimated: z.number(),
+	perPerson: z.number(),
+	perDay: z.number(),
+	byCategory: z.record(z.string(), z.number()),
+	lines: z.array(z.object({
+		label: z.string(),
+		category: z.string(),
+		total: z.number(),
+		estimate: z.boolean(),
+	})),
+	ratesFrom: z.string(),
+	rounding: z.string(),
+	/** What the travelers said they want to spend, in the sum's currency. */
+	budget: z.number(),
+	withinBudget: z.boolean(),
+})
+export const plannedSchema = repairedSchema.extend({
+	/** Set when the request named a budget and the costs could be added up. */
+	costs: sumSchema.nullable(),
+	/** What the plan could not take into account, because a lookup failed. */
+	notConsidered: z.array(z.string()),
+})
 
-/** What a step hands the planner: who the run is for, and when it has been called off. */
+/** What a step hands an agent: who the run is for, and when it has been called off. */
 interface Run { mastra: Mastra, requestContext: RequestContext, runId: string, abortSignal: AbortSignal }
 
-/** The thread a run's planner writes in. Removed when the run is over. */
-export const planThread = (runId: string): string => `itinerary:${runId}`
+/** The agents a run asks, each in a thread of its own for that run. */
+const ASKED = ['itinerary', 'destination-research', 'budget'] as const
+type Asked = typeof ASKED[number]
 
-/** The itinerary agent writes a plan, for the traveler the run was started for. */
-async function write({ mastra, requestContext, runId, abortSignal }: Run, ask: string): Promise<Plan> {
+/** Every thread a run may have made, with the agent whose memory holds it. */
+export function planThreads(runId: string): { agent: Asked, thread: string }[] {
+	return ASKED.map(agent => ({ agent, thread: `${agent}:${runId}` }))
+}
+
+/** The Knowledge tools that only read. A run asked for `readOnly` gets these and none that write. */
+export const KNOWLEDGE_READS = [
+	'knowledge_list',
+	'knowledge_search',
+	'knowledge_read',
+	'knowledge_activity',
+]
+
+/**
+ * Ask one agent for an answer of a given shape, for the traveler the run was started for.
+ * `readOnly` leaves the agent its own tools and Knowledge's reading ones: what it
+ * read on the web while planning cannot reach a page.
+ */
+async function ask<T>({ mastra, requestContext, runId, abortSignal }: Run, agent: Asked, question: string, schema: z.ZodType<T>, { readOnly = false } = {}): Promise<T> {
 	const traveler = currentTraveler(requestContext)
 	if (!traveler)
 		throw new Error('A plan is written for a traveler')
-	const run = await mastra.getAgent('itinerary').generate(ask, {
+	const asked = mastra.getAgent(agent)
+	const activeTools = readOnly
+		? [
+				...Object.keys(await asked.listTools({ requestContext })),
+				...KNOWLEDGE_READS,
+			]
+		: undefined
+	const run = await asked.generate(question, {
 		requestContext,
+		...(activeTools && { activeTools }),
 		// One thread per run: two plans written at once do not read each other's drafts.
 		memory: {
 			resource: memoryOwner(traveler),
-			thread: planThread(runId),
+			thread: `${agent}:${runId}`,
 		},
 		abortSignal,
 		maxSteps: 30,
-		structuredOutput: { schema: planSchema },
+		structuredOutput: { schema },
 	})
-	if (!run.object)
-		throw new Error('The itinerary agent ended without a plan')
-	return run.object
+	// Checked here as well: of the answer, what an agent read on the web gets no further than these fields.
+	const answer = schema.safeParse(run.object)
+	if (!answer.success)
+		throw new Error(`The ${agent} agent ended without a usable answer`)
+	return answer.data
 }
 
-const draft = createStep({
-	id: 'draft',
-	inputSchema,
-	outputSchema: draftSchema,
-	execute: async ({ inputData: { request, limits }, mastra, requestContext, runId, abortSignal }) => ({
-		plan: await write({
+/** A branch of the gathering: what it found, or nothing and a note. A run that was called off still ends. */
+async function branch<T extends { note: string | null }>(run: Run, without: T, find: () => Promise<T>): Promise<T> {
+	try {
+		return await find()
+	}
+	catch (error) {
+		if (run.abortSignal.aborted)
+			throw error
+		run.mastra.getLogger().warn('A plan goes without something that could not be looked up', { error, without: without.note })
+		return without
+	}
+}
+
+const research = createStep({
+	id: 'research',
+	inputSchema: planInputSchema,
+	outputSchema: researchedSchema,
+	execute: async ({ inputData: { request, destination, limits, interests }, mastra, requestContext, runId, abortSignal }) => {
+		const run = {
 			mastra,
 			requestContext,
 			runId,
 			abortSignal,
-		}, planRequest(request, limits)),
+		}
+		return branch<z.infer<typeof researchedSchema>>(run, { candidates: [], note: 'Places could not be researched, so the plan rests on what the planner found itself.' }, async () => {
+			const days = tripDays(limits).length
+			const { candidates } = await ask(run, 'destination-research', `Find places worth a visit for a day plan of ${destination}, ${limits.startDate} to ${limits.endDate}. Return candidates only, no write-up: around ${Math.min(MAX_CANDIDATES, days * 15)} of them, sights and activities first, some places to eat.
+
+Read the place's page in Knowledge before any lookup. What it holds comes first: return each place it names with source knowledge, and with the hours under "Hours confirmed" as openingHours with hoursSource official. Then fill what is missing: find_places with rank notable for sights, the travel guide, the web. Take positions, Wikidata ids, opening hours and counts from find_places unchanged; leave a field null when you do not have it. Write nothing to Knowledge in this run.${interests.length > 0
+	? `\n\nThe travelers' interests: ${interests.join(', ')}.`
+	: ''}\n\nWhat the travelers asked for:\n${request}`, researchSchema, { readOnly: true })
+			return {
+				candidates: candidates.slice(0, MAX_CANDIDATES),
+				note: null,
+			}
+		})
+	},
+})
+
+const weather = createStep({
+	id: 'weather',
+	inputSchema: planInputSchema,
+	outputSchema: weatherSchema,
+	execute: async ({ inputData: { destination, limits }, mastra, requestContext, runId, abortSignal }) => {
+		const run = {
+			mastra,
+			requestContext,
+			runId,
+			abortSignal,
+		}
+		return branch<z.infer<typeof weatherSchema>>(run, { days: [], usual: null, note: 'The weather could not be looked up.' }, async () => {
+			const place = await findLocation(destination)
+			if (!place)
+				return { days: [], usual: null, note: `The map does not know "${destination}", so the weather is not in the plan.` }
+			abortSignal.throwIfAborted()
+			// A forecast is asked for only when it can reach the trip. Past that, past years say what is usual.
+			const forecast = forecastReaches(limits.startDate)
+				? await getForecast(place, limits.startDate, limits.endDate)
+				: undefined
+			const days = forecast?.available
+				? forecast.days.map(dayWeather)
+				: []
+			if (days.length === tripDays(limits).length)
+				return { days, usual: null, note: null }
+			abortSignal.throwIfAborted()
+			const { historical } = await getWeatherData(place.lat, place.lon, limits.startDate, limits.endDate)
+			return {
+				days,
+				usual: `highs around ${Math.round(historical.avgHighTemp)} °C, lows around ${Math.round(historical.avgLowTemp)} °C, rain on ${Math.round(historical.rainyDaysPercentage)} % of days, sun on ${Math.round(historical.sunnyDaysPercentage)} %.`,
+				note: null,
+			}
+		})
+	},
+})
+
+const holidays = createStep({
+	id: 'holidays',
+	inputSchema: planInputSchema,
+	outputSchema: holidaysSchema,
+	execute: async ({ inputData: { destination, limits }, mastra, requestContext, runId, abortSignal }) => {
+		const run = {
+			mastra,
+			requestContext,
+			runId,
+			abortSignal,
+		}
+		return branch<z.infer<typeof holidaysSchema>>(run, { holidays: [], note: 'Public holidays could not be looked up.' }, async () => {
+			// The country the travelers named, else the one the map puts the destination in.
+			const country = (limits.countryCode ?? (await findLocation(destination))?.countryCode)?.toUpperCase()
+			if (!country)
+				return { holidays: [], note: `The country of "${destination}" is not known, so public holidays are not in the plan.` }
+			abortSignal.throwIfAborted()
+			const years = [
+				...new Set([limits.startDate, limits.endDate].map(day => Number(day.slice(0, 4)))),
+			]
+			const found = (await Promise.all(years.map(year => getGlobalHolidays(country as CountryCode, year)))).flat()
+			return {
+				holidays: found
+					.filter(holiday => holiday.date >= limits.startDate && holiday.date <= limits.endDate)
+					.map(holiday => ({ date: holiday.date, name: holiday.name })),
+				note: null,
+			}
+		})
+	},
+})
+
+/** What was gathered as one: each place once, in the order the planner should read them. Code only. */
+const rank = createStep({
+	id: 'rank',
+	inputSchema: z.object({ research: researchedSchema, weather: weatherSchema, holidays: holidaysSchema }),
+	outputSchema: gatheredSchema,
+	execute: async ({ inputData, getInitData }) => {
+		const { interests, visited, wantNew } = getInitData<PlanInput>()
+		return {
+			candidates: rankCandidates(mergeCandidates([inputData.research.candidates]), { interests, visited, wantNew }),
+			days: inputData.weather.days,
+			usual: inputData.weather.usual,
+			holidays: inputData.holidays.holidays,
+			notConsidered: [inputData.research.note, inputData.weather.note, inputData.holidays.note].filter(said => said !== null),
+		}
+	},
+})
+
+/** The request as the planner gets it, the same for the draft and for the mending. */
+function asked(input: PlanInput, gathered: Gathered): string {
+	return `${draftRequest(input.request, input.limits, gathered)}${input.wantNew && input.visited.length > 0
+		? `\n\nThe travelers have been to these and want places new to them. Leave them out: ${input.visited.map(name => `"${name}"`).join(', ')}.`
+		: ''}`
+}
+
+/** A plan with everything code found wrong with it, places the travelers did not want again included. */
+async function checked(plan: Plan, input: PlanInput, signal: AbortSignal): Promise<Checked & { plan: Plan }> {
+	const found = await measureAndCheck(plan, input.limits, travelTimes, signal, stopHours, connectionFor)
+	return input.wantNew
+		? {
+				...found,
+				issues: [
+					...found.issues,
+					...visitedStops(found.plan, input.visited),
+				],
+			}
+		: found
+}
+
+const draft = createStep({
+	id: 'draft',
+	inputSchema: gatheredSchema,
+	outputSchema: draftSchema,
+	execute: async ({ inputData, getInitData, mastra, requestContext, runId, abortSignal }) => ({
+		plan: await ask({
+			mastra,
+			requestContext,
+			runId,
+			abortSignal,
+		}, 'itinerary', asked(getInitData<PlanInput>(), inputData), planSchema),
 	}),
 })
 
@@ -69,32 +327,36 @@ const check = createStep({
 	id: 'check',
 	inputSchema: draftSchema,
 	outputSchema: checkedSchema,
-	execute: async ({ inputData: { plan }, getInitData, abortSignal }) => ({
-		plan,
-		issues: await measureAndCheck(plan, getInitData<z.infer<typeof inputSchema>>().limits, travelTimes, abortSignal),
-	}),
+	execute: async ({ inputData: { plan }, getInitData, abortSignal }) => checked(plan, getInitData<PlanInput>(), abortSignal),
 })
 
 /** One way back to the planner, and no more: what is still wrong after it goes to the travelers as it is. */
 const repair = createStep({
 	id: 'repair',
 	inputSchema: checkedSchema,
-	outputSchema: plannedSchema,
-	execute: async ({ inputData: { plan, issues }, getInitData, mastra, requestContext, runId, abortSignal }) => {
+	outputSchema: repairedSchema,
+	execute: async ({ inputData: { plan, issues, provisional }, getInitData, getStepResult, mastra, requestContext, runId, abortSignal }) => {
+		const kept = {
+			plan,
+			issues,
+			provisional,
+			repaired: false,
+		}
 		if (!issues.some(issue => issue.severity === 'error'))
-			return { plan, issues, repaired: false }
-		const { request, limits } = getInitData<z.infer<typeof inputSchema>>()
+			return kept
+		const input = getInitData<PlanInput>()
 		try {
+			// A day with too much way in it comes with an order that code measured as shorter. A suggestion: the plan is checked again either way.
+			const shorter = await shorterDays(plan, issues, async points => (await travelTimes(points, 'walk')).minutes, abortSignal)
 			// The request is given again: the mending does not lean on what the thread remembers.
-			const mended = await write({
+			const mended = await ask({
 				mastra,
 				requestContext,
 				runId,
 				abortSignal,
-			}, repairRequest(planRequest(request, limits), plan, issues))
+			}, 'itinerary', repairRequest(asked(input, getStepResult(rank)), plan, issues, shorter), planSchema)
 			return {
-				plan: mended,
-				issues: await measureAndCheck(mended, limits, travelTimes, abortSignal),
+				...await checked(mended, input, abortSignal),
 				repaired: true,
 			}
 		}
@@ -103,18 +365,82 @@ const repair = createStep({
 			if (abortSignal.aborted)
 				throw error
 			mastra.getLogger().warn('A plan could not be mended and is kept with its problems', { error })
-			return { plan, issues, repaired: false }
+			return kept
 		}
 	},
 })
 
-/** Write a trip's day plan, measure and check it, and send it back once when it cannot work. */
+/** What the plan costs, when the travelers named a budget. The agent names the costs; code adds them up. */
+const cost = createStep({
+	id: 'cost',
+	inputSchema: repairedSchema,
+	outputSchema: plannedSchema,
+	execute: async ({ inputData, getInitData, getStepResult, mastra, requestContext, runId, abortSignal }) => {
+		const { budget, limits, destination } = getInitData<PlanInput>()
+		const { notConsidered } = getStepResult(rank)
+		if (!budget)
+			return { ...inputData, costs: null, notConsidered }
+		try {
+			const days = tripDays(limits).length
+			const { costs } = await ask({
+				mastra,
+				requestContext,
+				runId,
+				abortSignal,
+			}, 'budget', `Name what this day plan of ${destination} costs ${budget.travelers} ${budget.travelers === 1
+				? 'traveler'
+				: 'travelers'} over ${days} ${days === 1
+				? 'day'
+				: 'days'}: entry to each stop, each meal, getting around, the stay when the plan names it. Getting there is not part of it. Return the costs only, each in its own currency; do not add or convert, code does that. Mark a cost as an estimate unless a page showed its price for these dates.\n\nThe plan:\n${planText(inputData.plan)}`, z.object({
+				costs: z.array(costSchema),
+			}))
+			abortSignal.throwIfAborted()
+			const sum = addUpAt(costs, { currency: budget.currency, travelers: budget.travelers, days }, await getEuroRates())
+			return {
+				...inputData,
+				costs: {
+					currency: sum.currency,
+					total: sum.total,
+					estimated: sum.estimated,
+					perPerson: sum.perPerson,
+					perDay: sum.perDay,
+					byCategory: sum.byCategory,
+					lines: sum.lines,
+					ratesFrom: sum.ratesFrom,
+					rounding: sum.rounding,
+					budget: budget.amount,
+					withinBudget: sum.total <= budget.amount,
+				},
+				notConsidered,
+			}
+		}
+		catch (error) {
+			if (abortSignal.aborted)
+				throw error
+			mastra.getLogger().warn('The costs of a plan could not be added up', { error })
+			return {
+				...inputData,
+				costs: null,
+				notConsidered: [...notConsidered, 'The costs could not be worked out, so the plan is not held against the budget.'],
+			}
+		}
+	},
+})
+
+/**
+ * Write a trip's day plan: gather places, weather and holidays at once, put
+ * the places in order, have the plan drafted, measure and check it, send it
+ * back once when it cannot work, and add up what it costs when a budget was named.
+ */
 export const planTrip = createWorkflow({
 	id: PLAN_WORKFLOW,
-	inputSchema,
+	inputSchema: planInputSchema,
 	outputSchema: plannedSchema,
 })
+	.parallel([research, weather, holidays])
+	.then(rank)
 	.then(draft)
 	.then(check)
 	.then(repair)
+	.then(cost)
 	.commit()

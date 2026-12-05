@@ -75,3 +75,42 @@ export function addUp(costs: Cost[], { currency, travelers, days, unitsPerEuro }
 		})),
 	}
 }
+
+/** A sum with the rates it was converted at and the day they are from. */
+export interface DatedSum extends CostSum {
+	unitsPerEuro: Record<string, number>
+	ratesFrom: string
+	rounding: string
+}
+
+/**
+ * Add up costs at one set of rates from one day. A currency the rates do not
+ * hold has no entry, and the sum fails naming it.
+ */
+export function addUpAt(costs: Cost[], { currency, travelers, days }: { currency: string, travelers: number, days: number }, rates: { date: string, eur: Record<string, number> }): DatedSum {
+	const codes = [
+		...new Set([
+			currency,
+			...costs.map(cost => cost.currency),
+		].map(code => code.toUpperCase())),
+	].filter(code => code !== 'EUR')
+	const unitsPerEuro = Object.fromEntries(codes.flatMap((code) => {
+		const rate = rates.eur[code.toLowerCase()]
+		return rate
+			? [
+					[code, rate] as const,
+				]
+			: []
+	}))
+	return {
+		...addUp(costs, {
+			currency,
+			travelers,
+			days,
+			unitsPerEuro,
+		}),
+		unitsPerEuro,
+		ratesFrom: rates.date,
+		rounding: 'Each sum is rounded to cents by itself, so the parts need not add up to the total exactly.',
+	}
+}

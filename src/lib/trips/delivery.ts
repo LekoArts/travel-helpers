@@ -58,6 +58,33 @@ export interface HandedOver {
 const MESSAGE_LENGTH = 1400
 
 /**
+ * How long Discord gets for one message. The adapter sets no limit of its own,
+ * and a run that waits on a post for longer than it holds its watch would
+ * still be posting after another run took over.
+ */
+export const POST_TIME_MS = 30_000
+
+class PostTimedOut extends Error {}
+
+/** The post, or `PostTimedOut` when it took too long. The post itself cannot be called back. */
+async function intime(posting: Promise<unknown>): Promise<void> {
+	let timer: ReturnType<typeof setTimeout> | undefined
+	// A post that fails after it was given up on has nobody left to tell.
+	posting.catch(() => {})
+	try {
+		await Promise.race([
+			posting,
+			new Promise((_, reject) => {
+				timer = setTimeout(() => reject(new PostTimedOut('Discord did not answer in time')), POST_TIME_MS)
+			}),
+		])
+	}
+	finally {
+		clearTimeout(timer)
+	}
+}
+
+/**
  * Hand findings over one by one. Each finding gets its own decision and its
  * own message, and Discord's answer to that message is what makes it told, so
  * a finding is never counted on the strength of another message.
@@ -106,9 +133,15 @@ export async function handOver<F extends Found>(findings: F[], { decide, post, r
 			continue
 		}
 		try {
-			await post(text)
+			await intime(post(text))
 		}
-		catch {
+		catch (error) {
+			// Discord may still take a message it was slow on. The claim stays, so it is
+			// never posted twice: better one warning that may be missing than the same one again.
+			if (error instanceof PostTimedOut) {
+				result.stranded.push(key)
+				continue
+			}
 			// Without the claim taken back the finding would never be offered again, so try more than once.
 			let back = !unclaim
 			for (let attempt = 0; !back && attempt < 3; attempt++)

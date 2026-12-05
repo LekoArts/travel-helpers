@@ -1,8 +1,15 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { conditionsOf, dailySchema, toForecastDays, whyNoDays } from '../forecast'
 import { answerSchema, toSections } from '../guide'
-import { locationsSchema, placesSchema, toPlace } from '../places'
+import { byNotability, findPlaces, locationsSchema, placesSchema, toPlace } from '../places'
 import { toTravelTimes } from '../routes'
+
+vi.mock('../../db', async () => {
+	const { createClient } = await import('@libsql/client')
+	return {
+		database: createClient({ url: ':memory:' }),
+	}
+})
 
 const at = '2026-12-03T22:00:00.000Z'
 
@@ -395,5 +402,196 @@ describe('a map entry filled in oddly', () => {
 		})
 		expect(place).not.toHaveProperty('website')
 		expect(place).not.toHaveProperty('wheelchair')
+	})
+})
+
+describe('places ranked by how well known they are', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals()
+		vi.unstubAllEnvs()
+	})
+
+	const feature = (place_id: string, distance: number, wikidata?: string) => ({
+		properties: {
+			place_id,
+			name: place_id,
+			lat: 38.71,
+			lon: -9.14,
+			distance,
+			...(wikidata && {
+				wiki_and_media: { wikidata },
+			}),
+		},
+	})
+	const count = (id: string, links: number) => ({
+		item: { value: `http://www.wikidata.org/entity/${id}` },
+		links: {
+			value: String(links),
+		},
+	})
+	/** The map's answer and Wikidata's, and every request sent. */
+	function serve(features: unknown[], counts: unknown[]): URL[] {
+		const asked: URL[] = []
+		vi.stubEnv('GEOAPIFY_API_KEY', 'test-key')
+		vi.stubGlobal('fetch', vi.fn(async (input: URL | string) => {
+			const url = new URL(input)
+			asked.push(url)
+			return new Response(JSON.stringify(url.hostname === 'api.geoapify.com'
+				? { features }
+				: {
+						results: { bindings: counts },
+					}))
+		}))
+		return asked
+	}
+	const search = {
+		kinds: ['sights' as const],
+		radiusM: 1500,
+	}
+
+	it('keeps the Wikidata entry of a place that has one, and only one that looks like an entry', () => {
+		expect(toPlace({
+			place_id: 'p',
+			name: 'Rossio',
+			lat: 1,
+			lon: 2,
+			wiki_and_media: { wikidata: 'Q1549270' },
+		}, at)?.wikidata).toBe('Q1549270')
+		expect(toPlace({
+			place_id: 'p',
+			name: 'Rossio',
+			lat: 1,
+			lon: 2,
+		}, at)).not.toHaveProperty('wikidata')
+		expect(placesSchema.parse({
+			features: [
+				{
+					properties: {
+						place_id: 'p',
+						name: 'Odd',
+						lat: 1,
+						lon: 2,
+						wiki_and_media: { wikidata: 'pt:Rossio' },
+					},
+				},
+			],
+		}).features[0]!.properties.wiki_and_media).toEqual({})
+	})
+
+	it('puts the best known first, the nearest first among equals, and a place without a count last', () => {
+		const place = (id: string, distanceM: number, wikidata?: string) => ({
+			...toPlace({
+				place_id: id,
+				name: id,
+				lat: 1,
+				lon: 2,
+				distance: distanceM,
+				...(wikidata && {
+					wiki_and_media: { wikidata },
+				}),
+			}, at)!,
+		})
+
+		const ranked = byNotability([
+			place('kiosk', 10),
+			place('statue', 20, 'Q1'),
+			place('far twin', 900, 'Q2'),
+			place('castle', 800, 'Q3'),
+			place('near twin', 300, 'Q4'),
+			place('bench', 5),
+			place('unknown to Wikidata', 1, 'Q5'),
+		], { Q1: 4, Q2: 30, Q3: 88, Q4: 30 })
+
+		expect(ranked.map(({ name, notability }) => [name, notability])).toEqual([
+			['castle', 88],
+			['near twin', 30],
+			['far twin', 30],
+			['statue', 4],
+			['unknown to Wikidata', undefined],
+			['bench', undefined],
+			['kiosk', undefined],
+		])
+		expect(ranked.at(-1)).not.toHaveProperty('notability')
+	})
+
+	it('fetches the widest set for a notable search, counts it in one question, and cuts to the limit after ranking', async () => {
+		const asked = serve([
+			feature('kiosk', 10),
+			feature('statue', 20, 'Q101'),
+			feature('castle', 800, 'Q102'),
+		], [
+			count('Q101', 4),
+			count('Q102', 88),
+		])
+
+		const places = await findPlaces({
+			...search,
+			around: { lat: 38.7101, lon: -9.1401 },
+			limit: 2,
+			rank: 'notable',
+		})
+
+		expect(places.map(({ name, notability }) => [name, notability])).toEqual([
+			['castle', 88],
+			['statue', 4],
+		])
+		expect(asked.map(url => url.hostname)).toEqual(['api.geoapify.com', 'query.wikidata.org'])
+		expect(asked[0]!.searchParams.get('limit')).toBe('40')
+		expect(asked[1]!.searchParams.get('query')).toContain('{ wd:Q101 wd:Q102 }')
+	})
+
+	it('asks Wikidata nothing for a search by nearness, and adds no count', async () => {
+		const asked = serve([
+			feature('statue', 20, 'Q103'),
+			feature('castle', 800, 'Q104'),
+		], [])
+
+		const places = await findPlaces({
+			...search,
+			around: { lat: 38.7102, lon: -9.1402 },
+			limit: 5,
+		})
+
+		expect(places.map(place => place.name)).toEqual(['statue', 'castle'])
+		expect(places[0]).toMatchObject({ wikidata: 'Q103' })
+		expect(places[0]).not.toHaveProperty('notability')
+		expect(asked.map(url => url.hostname)).toEqual(['api.geoapify.com'])
+		expect(asked[0]!.searchParams.get('limit')).toBe('5')
+		expect(asked[0]!.searchParams.has('name')).toBe(false)
+	})
+
+	it('passes a name on to the map as its name filter', async () => {
+		const asked = serve([
+			feature('Bonjardim', 120),
+		], [])
+
+		await findPlaces({
+			kinds: ['restaurants'],
+			radiusM: 1500,
+			around: { lat: 38.7103, lon: -9.1403 },
+			limit: 5,
+			name: ' Bonjardim ',
+		})
+
+		expect(asked[0]!.searchParams.get('name')).toBe('Bonjardim')
+		expect(asked[0]!.searchParams.get('categories')).toBe('catering.restaurant')
+	})
+
+	it('fails a notable search when the counts cannot be had, instead of passing nearness off as notability', async () => {
+		vi.stubEnv('GEOAPIFY_API_KEY', 'test-key')
+		vi.stubGlobal('fetch', vi.fn(async (input: URL | string) => new URL(input).hostname === 'api.geoapify.com'
+			? new Response(JSON.stringify({
+					features: [
+						feature('statue', 20, 'Q105'),
+					],
+				}))
+			: new Response('busy', { status: 503 })))
+
+		await expect(findPlaces({
+			...search,
+			around: { lat: 38.7104, lon: -9.1404 },
+			limit: 5,
+			rank: 'notable',
+		})).rejects.toMatchObject({ kind: 'transient', provider: 'wikidata' })
 	})
 })

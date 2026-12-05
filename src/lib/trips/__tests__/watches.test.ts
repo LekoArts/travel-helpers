@@ -138,4 +138,75 @@ describe('watches', () => {
 			{ scout: 'deal-watch' },
 		])
 	})
+
+	it('stores where and from when a rule watch looks, with its schedule', async () => {
+		const { stored, schedules } = fakeSchedules()
+
+		const result = await startWatch(schedules, 't1', 'weather', 'daily', '2027-03-19', NOW, { lat: 38.72, lon: -9.14, from: '2027-03-12' })
+
+		expect(result).toMatchObject({
+			started: true,
+			watch: { scout: 'weather', every: 'daily', until: '2027-03-19' },
+		})
+		expect(stored[0].inputData).toEqual({
+			tripId: 't1',
+			agent: 'weather',
+			lat: 38.72,
+			lon: -9.14,
+			from: '2027-03-12',
+			until: '2027-03-19',
+		})
+		expect(await listWatches(schedules, 't1')).toHaveLength(1)
+	})
+
+	it('runs a rule watch a day past the last day, which is still on west of UTC, and names the last day itself', async () => {
+		const { stored, schedules } = fakeSchedules()
+
+		await startWatch(schedules, 't1', 'weather', 'daily', '2027-03-13', NOW, { lat: 34.05, lon: -118.24, from: '2027-03-12' })
+		await startWatch(schedules, 't1', 'event-scout', 'daily', '2027-03-13', NOW)
+
+		// 07:00 in Berlin on 14 March, when it is 22:00 on 13 March in Los Angeles.
+		const lastRun = Date.parse('2027-03-14T06:00:00Z')
+		expect(stored.find(row => row.id === 'watch-weather-t1')!.endAt).toBeGreaterThan(lastRun)
+		expect(stored.find(row => row.id === 'watch-event-scout-t1')!.endAt).toBeLessThan(lastRun)
+		expect((await listWatches(schedules, 't1')).map(watch => watch.until)).toEqual(['2027-03-13', '2027-03-13'])
+	})
+
+	it('starts no rule watch without a place, or with a first day after the last', async () => {
+		const { stored, schedules } = fakeSchedules()
+
+		expect(await startWatch(schedules, 't1', 'hazards', 'daily', '2027-03-19', NOW)).toMatchObject({ started: false })
+		expect(await startWatch(schedules, 't1', 'hazards', 'daily', '2027-03-19', NOW, { lat: 1, lon: 2, from: '2027-03-20' })).toMatchObject({ started: false })
+		expect(await startWatch(schedules, 't1', 'hazards', 'daily', '2027-03-19', NOW, { lat: 1, lon: 2, from: 'soon' })).toMatchObject({ started: false })
+		// 2027 is no leap year.
+		expect(await startWatch(schedules, 't1', 'hazards', 'daily', '2027-03-19', NOW, { lat: 1, lon: 2, from: '2027-02-29' })).toMatchObject({ started: false })
+		expect(stored).toEqual([])
+	})
+
+	it('moves a rule watch that is already running, and keeps one watch per kind', async () => {
+		const { stored, schedules } = fakeSchedules()
+		await startWatch(schedules, 't1', 'weather', 'daily', '2027-03-19', NOW, { lat: 38.72, lon: -9.14, from: '2027-03-12' })
+		await startWatch(schedules, 't1', 'hazards', 'daily', '2027-03-19', NOW, { lat: 38.72, lon: -9.14, from: '2027-03-12' })
+
+		await startWatch(schedules, 't1', 'weather', 'weekly', '2027-03-21', NOW, { lat: 41.15, lon: -8.61, from: '2027-03-14' })
+
+		expect(stored).toHaveLength(2)
+		expect(stored[0].inputData).toMatchObject({
+			agent: 'weather',
+			lat: 41.15,
+			lon: -8.61,
+			from: '2027-03-14',
+			until: '2027-03-21',
+		})
+		expect(await stopWatch(schedules, 't1', 'weather')).toBe(true)
+		expect((await listWatches(schedules, 't1')).map(w => w.scout)).toEqual(['hazards'])
+	})
+
+	it('gives a scout no place, even when one is handed in', async () => {
+		const { stored, schedules } = fakeSchedules()
+
+		await startWatch(schedules, 't1', 'event-scout', 'daily', '2027-03-19', NOW, { lat: 1, lon: 2, from: '2027-03-12' })
+
+		expect(stored[0].inputData).toEqual({ tripId: 't1', agent: 'event-scout' })
+	})
 })

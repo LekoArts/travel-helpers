@@ -1,9 +1,9 @@
 import { Agent } from '@mastra/core/agent'
 import { MastraLanguageModelV2Mock } from '@mastra/core/test-utils/llm-mock'
 import { createTool } from '@mastra/core/tools'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import { DECISION_RUN, handOver } from '../delivery'
+import { DECISION_RUN, handOver, POST_TIME_MS } from '../delivery'
 
 const concert = { key: 'concert', url: 'https://example.com/tickets' }
 const fare = { key: 'fare-eur-99', url: 'https://example.com/tickets' }
@@ -375,6 +375,93 @@ describe('handing findings to the concierge', () => {
 
 		expect(post.posted).toEqual([])
 		expect(result.failed).toEqual(['concert'])
+	})
+})
+
+describe('a post Discord does not answer', () => {
+	const decide = async () => [
+		{ key: 'concert', message: 'A concert.' },
+		{ key: 'fare-eur-99', message: 'A fare.' },
+	]
+
+	it('is given up on after the limit, keeps its claim, and the next finding still goes out', async () => {
+		vi.useFakeTimers()
+		try {
+			const posted: string[] = []
+			const unclaimed: string[] = []
+			const settled: string[] = []
+			const handing = handOver([concert, fare], {
+				decide,
+				post: async (message) => {
+					if (message.includes('concert'))
+						return new Promise(() => {})
+					posted.push(message)
+				},
+				remember: async () => {},
+				claim: async () => true,
+				unclaim: async (key) => {
+					unclaimed.push(key)
+				},
+				settle: async (key) => {
+					settled.push(key)
+				},
+			})
+
+			await vi.advanceTimersByTimeAsync(POST_TIME_MS - 1)
+			expect(posted).toEqual([])
+			await vi.advanceTimersByTimeAsync(1)
+			const result = await handing
+
+			expect(result.stranded).toEqual(['concert'])
+			expect(result.failed).toEqual([])
+			expect(result.told).toEqual(['fare-eur-99'])
+			// Taking the claim back would let the next run post a message Discord may yet deliver.
+			expect(unclaimed).toEqual([])
+			expect(settled).toEqual(['fare-eur-99'])
+			expect(posted).toHaveLength(1)
+		}
+		finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it('counts a slow post that makes it inside the limit as told', async () => {
+		vi.useFakeTimers()
+		try {
+			const handing = handOver([concert], {
+				decide: async () => [
+					{ key: 'concert', message: 'A concert.' },
+				],
+				post: () => new Promise(resolve => setTimeout(resolve, POST_TIME_MS - 1)),
+				remember: async () => {},
+			})
+			await vi.advanceTimersByTimeAsync(POST_TIME_MS - 1)
+
+			expect((await handing).told).toEqual(['concert'])
+		}
+		finally {
+			vi.useRealTimers()
+		}
+	})
+
+	it('leaves no unhandled failure behind when the post fails after it was given up on', async () => {
+		vi.useFakeTimers()
+		try {
+			const handing = handOver([concert], {
+				decide: async () => [
+					{ key: 'concert', message: 'A concert.' },
+				],
+				post: () => new Promise((_, reject) => setTimeout(() => reject(new Error('late')), POST_TIME_MS * 2)),
+				remember: async () => {},
+			})
+			await vi.advanceTimersByTimeAsync(POST_TIME_MS)
+			expect((await handing).stranded).toEqual(['concert'])
+			// Vitest fails the run on an unhandled rejection.
+			await vi.advanceTimersByTimeAsync(POST_TIME_MS)
+		}
+		finally {
+			vi.useRealTimers()
+		}
 	})
 })
 

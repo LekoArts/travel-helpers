@@ -5,6 +5,7 @@ import { Memory } from '@mastra/memory'
 import { fleet } from '../fleet'
 import { knowledge, knowledgeScopes, persona } from '../knowledge'
 import { modelFor } from '../models'
+import { searchEventsTool } from '../tools/search-events-tool'
 
 export const eventScout = new Agent({
 	id: 'event-scout',
@@ -17,6 +18,7 @@ How you work:
 - The trip in Knowledge says who is travelling. Read their travel profiles, the pages under travelers in the shared area, and let them decide what is worth reporting.
 - Look for what happens in the destination only during the travel dates: concerts and festivals, exhibitions that open or close, sports, markets and fairs, local holidays and celebrations, performances. What is there all year is not yours to report.
 - The profiles decide where to look hardest. Someone who lists bands gets concerts; someone who lists football gets the fixture. Do not search every kind of event for everyone.
+- Ask search_events first, for the destination and the travel dates: it lists what Ticketmaster sells there, with day, venue, price range and page. It knows only that: small venues, festivals, markets, exhibitions and other sellers are missing, and an empty answer does not mean nothing is on. Then search the web for what it does not cover. When the tool says it is not set up, search the web for everything.
 - Check venue, organiser and ticket-seller pages, not only listings sites.
 - A finding needs what it is, a date inside the travel dates, a place, and a page that shows it. Add the ticket price and whether tickets are on sale when a page says so.
 - Report only what is worth interrupting someone for. No findings is a good result.
@@ -28,6 +30,7 @@ How you work:
 	metadata: persona('event-scout'),
 	memory: new Memory(),
 	tools: {
+		search_events: searchEventsTool,
 		web_fetch: webFetchTool,
 		web_search: webSearchTool,
 	},

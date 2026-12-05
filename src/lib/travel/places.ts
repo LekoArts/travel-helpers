@@ -1,6 +1,8 @@
 import process from 'node:process'
 import { z } from 'zod'
-import { DAY_MS, lookups } from '../cache'
+import { DAY_MS, httpFailure, LookupError, lookups } from '../cache'
+import { inKorea, KAKAO_CATEGORIES, kakaoPlaces, kakaoSetUp } from './kakao'
+import { sitelinks } from './notability'
 
 /** A point on the map. */
 export interface Point {
@@ -13,8 +15,10 @@ export interface FoundLocation extends Point {
 	name: string
 	address: string
 	countryCode: string
-	/** IANA name, such as `Europe/Berlin`. */
+	/** IANA name, such as `Europe/Berlin`. Empty when the source does not say. */
 	timezone: string
+	/** Which map service answered. */
+	source: string
 }
 
 /** A place from the map. A field that is missing means the map does not say, not "no". */
@@ -32,6 +36,14 @@ export interface Place extends Point {
 	wheelchair?: 'yes' | 'limited' | 'no'
 	/** Diets the place says it caters for, such as `vegan`. */
 	diets?: string[]
+	/** The place's Wikidata entry, such as `Q215003`. Only places someone wrote about have one. */
+	wikidata?: string
+	/**
+	 * How many Wikipedia language editions and sister projects write about the
+	 * place. Only on a search ranked by it, and only with a Wikidata entry:
+	 * missing means not known to be notable, not "not worth it".
+	 */
+	notability?: number
 	source: string
 	retrievedAt: string
 }
@@ -68,8 +80,12 @@ export const PLACE_KINDS = {
 export type PlaceKind = keyof typeof PLACE_KINDS
 
 const SOURCE = 'OpenStreetMap via Geoapify'
-/** Streets and shops change slowly, and each search costs credits. */
-const MAX_AGE_MS = 30 * DAY_MS
+/** What is around a spot is kept a day: places open, close and change their hours. */
+const PLACES_MAX_AGE_MS = DAY_MS
+/** Where a name is on the map is kept a week. */
+const POSITION_MAX_AGE_MS = 7 * DAY_MS
+/** Sent to the community servers asked without a key, so they can tell who is asking. */
+export const USER_AGENT = 'travel-helpers (personal; https://github.com/LekoArts/travel-helpers)'
 
 /** A field that is left out when the map filled it with something else than expected. */
 const maybe = <T extends z.ZodType>(kind: T) => kind.optional().catch(undefined)
@@ -104,6 +120,9 @@ const propertiesSchema = z.object({
 	})),
 	catering: maybe(z.object({
 		diet: maybe(z.record(z.string(), z.unknown())),
+	})),
+	wiki_and_media: maybe(z.object({
+		wikidata: maybe(z.string().regex(/^Q\d+$/)),
 	})),
 })
 type GeoapifyProperties = z.infer<typeof propertiesSchema>
@@ -152,31 +171,32 @@ export function toPlace(properties: GeoapifyProperties, retrievedAt: string): Pl
 		...(properties.opening_hours && { openingHours: properties.opening_hours }),
 		...(wheelchair && { wheelchair }),
 		...(diets.length > 0 && { diets }),
+		...(properties.wiki_and_media?.wikidata && { wikidata: properties.wiki_and_media.wikidata }),
 		source: SOURCE,
 		retrievedAt,
 	}
 }
 
-async function geoapify<T>(path: string, params: Record<string, string>, schema: z.ZodType<T>): Promise<T & { retrievedAt: string }> {
+async function geoapify<T>(path: string, params: Record<string, string>, schema: z.ZodType<T>, maxAgeMs: number): Promise<T & { retrievedAt: string }> {
 	const apiKey = process.env.GEOAPIFY_API_KEY
 	if (!apiKey)
-		throw new Error('GEOAPIFY_API_KEY is not set')
+		throw new LookupError('not-configured', 'geoapify', 'GEOAPIFY_API_KEY is not set')
 	const url = new URL(`https://api.geoapify.com${path}`)
 	for (const [name, value] of Object.entries(params))
 		url.searchParams.set(name, value)
 	// The key stays out of the cache key and out of error messages.
 	const key = url.toString()
-	return lookups.cached('geoapify', key, MAX_AGE_MS, async () => {
+	return lookups.cached('geoapify', key, maxAgeMs, async () => {
 		url.searchParams.set('apiKey', apiKey)
 		const res = await fetch(url, {
 			signal: AbortSignal.timeout(15_000),
 		})
 		if (!res.ok)
-			throw new Error(`Geoapify request failed (${res.status})`)
+			throw httpFailure('geoapify', res.status, `Geoapify request failed (${res.status})`)
 		// Checked before it replaces a stored answer. Only what is read is kept.
 		const body = schema.safeParse(await res.json())
 		if (!body.success)
-			throw new Error('Geoapify gave an answer that cannot be read')
+			throw new LookupError('upstream-invalid', 'geoapify', 'Geoapify gave an answer that cannot be read')
 		return {
 			...body.data,
 			retrievedAt: new Date().toISOString(),
@@ -184,14 +204,123 @@ async function geoapify<T>(path: string, params: Record<string, string>, schema:
 	})
 }
 
-/** Find a place name or address on the map. Nothing when the map does not know it. */
+/** What is read from a Photon answer. Checked before an answer is stored. */
+export const photonSchema = z.object({
+	features: z.array(z.object({
+		geometry: z.object({
+			// Longitude first.
+			coordinates: z.tuple([
+				z.number().min(-180).max(180),
+				z.number().min(-90).max(90),
+			]),
+		}),
+		properties: z.object({
+			name: maybe(z.string()),
+			street: maybe(z.string()),
+			city: maybe(z.string()),
+			country: maybe(z.string()),
+			countrycode: maybe(z.string()),
+		}),
+	})),
+})
+
+/** What is read from Open-Meteo's place search, asked for a city's time zone. */
+export const zonesSchema = z.object({
+	results: z.array(z.object({
+		country_code: maybe(z.string()),
+		timezone: maybe(z.string()),
+	})).optional(),
+})
+
+/** The time zone of a city, by its name and country. Empty when it cannot be told: a missing zone never fails a search. */
+async function zoneOf(city: string, countryCode: string): Promise<string> {
+	const url = new URL('https://geocoding-api.open-meteo.com/v1/search')
+	url.searchParams.set('name', city)
+	url.searchParams.set('count', '5')
+	try {
+		const { results = [] } = await lookups.cached('open-meteo', url.toString(), 30 * DAY_MS, async () => {
+			const res = await fetch(url, {
+				signal: AbortSignal.timeout(15_000),
+			})
+			if (!res.ok)
+				throw httpFailure('open-meteo', res.status, `Open-Meteo request failed (${res.status})`)
+			const body = zonesSchema.safeParse(await res.json())
+			if (!body.success)
+				throw new LookupError('upstream-invalid', 'open-meteo', 'Open-Meteo gave an answer that cannot be read')
+			return body.data
+		})
+		return results.find(result => result.country_code?.toUpperCase() === countryCode)?.timezone ?? ''
+	}
+	catch {
+		return ''
+	}
+}
+
+/** The second source for a position: Photon, a community server on OpenStreetMap data. It knows no time zones. */
+async function photonLocation(text: string): Promise<FoundLocation | undefined> {
+	const url = new URL('https://photon.komoot.io/api/')
+	url.searchParams.set('q', text)
+	url.searchParams.set('limit', '1')
+	url.searchParams.set('lang', 'en')
+	const { features } = await lookups.cached('photon', url.toString(), POSITION_MAX_AGE_MS, async () => {
+		const res = await fetch(url, {
+			headers: { 'User-Agent': USER_AGENT },
+			signal: AbortSignal.timeout(15_000),
+		})
+		if (!res.ok)
+			throw httpFailure('photon', res.status, `Photon request failed (${res.status})`)
+		const body = photonSchema.safeParse(await res.json())
+		if (!body.success)
+			throw new LookupError('upstream-invalid', 'photon', 'Photon gave an answer that cannot be read')
+		return body.data
+	})
+	const found = features[0]
+	if (!found)
+		return undefined
+	const { name, street, city, country, countrycode } = found.properties
+	const countryCode = (countrycode ?? '').toUpperCase()
+	return {
+		name: name ?? text,
+		address: [
+			...new Set([name, street, city, country]),
+		].filter(Boolean).join(', '),
+		lat: found.geometry.coordinates[1],
+		lon: found.geometry.coordinates[0],
+		countryCode,
+		timezone: city && countryCode
+			? await zoneOf(city, countryCode)
+			: '',
+		source: 'OpenStreetMap via Photon',
+	}
+}
+
+/** True for a failure a second source may make up for: the first is out of requests, slow or down. */
+export function worthAskingElsewhere(error: unknown): boolean {
+	return error instanceof LookupError && (error.kind === 'quota' || error.kind === 'timeout' || error.kind === 'transient')
+}
+
+/**
+ * Find a place name or address on the map. Nothing when the map does not
+ * know it. Asks Photon when Geoapify is out of requests, slow or down.
+ */
 export async function findLocation(text: string): Promise<FoundLocation | undefined> {
-	const { results } = await geoapify('/v1/geocode/search', {
-		text,
-		limit: '1',
-		format: 'json',
-		lang: 'en',
-	}, locationsSchema)
+	let results: z.infer<typeof locationsSchema>['results']
+	try {
+		({ results } = await geoapify('/v1/geocode/search', {
+			text,
+			limit: '1',
+			format: 'json',
+			lang: 'en',
+		}, locationsSchema, POSITION_MAX_AGE_MS))
+	}
+	catch (error) {
+		if (!worthAskingElsewhere(error))
+			throw error
+		// When the second source fails too, the first failure is the one to report.
+		return photonLocation(text).catch(() => {
+			throw error
+		})
+	}
 	const found = results[0]
 	if (!found)
 		return undefined
@@ -202,6 +331,7 @@ export async function findLocation(text: string): Promise<FoundLocation | undefi
 		lon: found.lon,
 		countryCode: (found.country_code ?? '').toUpperCase(),
 		timezone: found.timezone?.name ?? '',
+		source: SOURCE,
 	}
 }
 
@@ -212,19 +342,88 @@ export interface PlaceSearch {
 	radiusM: number
 	/** At most 40. */
 	limit: number
+	/** `near`: nearest first. `notable`: best known first, see `byNotability`. Nearest first when left out. */
+	rank?: 'near' | 'notable'
+	/** Only places with this name. */
+	name?: string
 }
 
-/** Places of the given kinds around a point, nearest first. */
-export async function findPlaces({ around, kinds, radiusM, limit }: PlaceSearch): Promise<Place[]> {
+/** The most places one search answers with. */
+const MOST = 40
+
+/** Best known first, then nearest. A place without a count comes after every place with one. */
+export function byNotability(places: Place[], counts: Record<string, number>): Place[] {
+	return places
+		.map((place) => {
+			const notability = place.wikidata === undefined
+				? undefined
+				: counts[place.wikidata]
+			return notability === undefined
+				? place
+				: { ...place, notability }
+		})
+		.sort((a, b) => (b.notability ?? -1) - (a.notability ?? -1) || (a.distanceM ?? Infinity) - (b.distanceM ?? Infinity))
+}
+
+/**
+ * Places of the given kinds around a point, nearest first. Ranked by
+ * `notable`, the nearest 40 are fetched whatever the limit, counted at
+ * Wikidata and put best known first; the limit cuts after that.
+ *
+ * In South Korea, with Kakao set up, the kinds Kakao has a category for come
+ * from Kakao Map and the rest from Geoapify. Not for `notable`: Kakao has no
+ * Wikidata entries to count. When Kakao fails or finds nothing, Geoapify
+ * answers for every kind as it does elsewhere.
+ */
+export async function findPlaces({ around, kinds, radiusM, limit, rank = 'near', name }: PlaceSearch): Promise<Place[]> {
+	const most = Math.min(Math.max(Math.round(limit), 1), MOST)
 	const point = `${around.lon.toFixed(4)},${around.lat.toFixed(4)}`
-	const { features, retrievedAt } = await geoapify('/v2/places', {
-		categories: [
-			...new Set(kinds.flatMap(kind => PLACE_KINDS[kind])),
-		].join(','),
-		filter: `circle:${point},${Math.min(Math.max(Math.round(radiusM), 100), 20_000)}`,
-		bias: `proximity:${point}`,
-		limit: String(Math.min(Math.max(Math.round(limit), 1), 40)),
-		lang: 'en',
-	}, placesSchema)
-	return features.flatMap(feature => toPlace(feature.properties, retrievedAt) ?? [])
+	const mapped = async (wanted: PlaceKind[]): Promise<Place[]> => {
+		const { features, retrievedAt } = await geoapify('/v2/places', {
+			categories: [
+				...new Set(wanted.flatMap(kind => PLACE_KINDS[kind])),
+			].join(','),
+			filter: `circle:${point},${Math.min(Math.max(Math.round(radiusM), 100), 20_000)}`,
+			bias: `proximity:${point}`,
+			limit: String(rank === 'notable'
+				? MOST
+				: most),
+			lang: 'en',
+			...(name?.trim() && {
+				name: name.trim(),
+			}),
+		}, placesSchema, PLACES_MAX_AGE_MS)
+		return features.flatMap(feature => toPlace(feature.properties, retrievedAt) ?? [])
+	}
+	const atKakao = kinds.filter(kind => KAKAO_CATEGORIES[kind])
+	if (rank === 'near' && atKakao.length > 0 && kakaoSetUp() && inKorea(around)) {
+		const found = await kakaoPlaces({
+			around,
+			kinds: atKakao,
+			radiusM,
+			limit: most,
+			name,
+		}).catch((error: unknown) => {
+			if (error instanceof LookupError)
+				return []
+			throw error
+		})
+		if (found.length > 0) {
+			const others = kinds.filter(kind => !KAKAO_CATEGORIES[kind])
+			// What Kakao found is an answer on its own when the other map fails.
+			const rest = others.length > 0
+				? await mapped(others).catch(() => [])
+				: []
+			return [
+				...found,
+				...rest,
+			]
+				.sort((a, b) => (a.distanceM ?? Infinity) - (b.distanceM ?? Infinity))
+				.slice(0, most)
+		}
+	}
+	const places = await mapped(kinds)
+	if (rank === 'near')
+		return places
+	return byNotability(places, await sitelinks(places.flatMap(place => place.wikidata ?? []))).slice(0, most)
 }

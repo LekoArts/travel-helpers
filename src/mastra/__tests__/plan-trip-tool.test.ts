@@ -1,9 +1,23 @@
 import type { Traveler } from '../../lib/trips/access'
 import { RequestContext } from '@mastra/core/request-context'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setTraveler } from '../../lib/trips/access'
 import { planTripTool } from '../tools/plan-trip-tool'
-import { planThread } from '../workflows/plan-trip'
+import { planThreads } from '../workflows/plan-trip'
+
+// The checked plans of a test file are its own, in memory: files run side by side, and one on disk gets locked.
+vi.mock('../../lib/db', async () => {
+	const { createClient } = await import('@libsql/client')
+	return {
+		database: createClient({ url: ':memory:' }),
+	}
+})
+
+const findLocation = vi.hoisted(() => vi.fn())
+vi.mock('../../lib/travel/places', async original => ({
+	...await original<typeof import('../../lib/travel/places')>(),
+	findLocation,
+}))
 
 const inPost: Traveler = {
 	personId: 'alice',
@@ -14,6 +28,10 @@ const inPost: Traveler = {
 }
 const input = {
 	request: 'Two easy days in Lisbon.',
+	destination: 'Lisbon, Portugal',
+	interests: [],
+	visited: [],
+	wantNew: false,
 	limits: { startDate: '2027-03-13', endDate: '2027-03-14', fixed: [] },
 }
 
@@ -49,13 +67,166 @@ function fleetWith(start: () => Promise<unknown>) {
 	}
 }
 
-function plan(mastra: unknown, abortSignal?: AbortSignal) {
+function plan(mastra: unknown, abortSignal?: AbortSignal, traveler: Traveler = inPost) {
 	const requestContext = new RequestContext()
-	setTraveler(requestContext, inPost)
-	return planTripTool.execute!(input, { mastra, requestContext, abortSignal } as never) as Promise<{ status: string, errorMessage?: string }>
+	setTraveler(requestContext, traveler)
+	return planTripTool.execute!(input, { mastra, requestContext, abortSignal } as never) as Promise<{ status: string, errorMessage?: string, result?: { planId: string | null, plan: string, hoursNotConfirmed: string[], openByGoogleOnly: string[], cannotWork: string[] } }>
 }
 
+/** The working notes of every agent a run asks: research, the planner and the costs. */
+const notes = planThreads('run-1').map(({ thread }) => thread).sort()
+const removed = (fleet: ReturnType<typeof fleetWith>) => fleet.deleteThread.mock.calls.map(([thread]) => thread).sort()
+
 describe('plan_trip', () => {
+	afterEach(() => {
+		vi.useRealTimers()
+	})
+
+	it('stops a run that takes longer than twelve minutes, says so, and removes its notes', async () => {
+		vi.useFakeTimers()
+		let end!: (done: unknown) => void
+		const fleet = fleetWith(() => new Promise(resolve => (end = resolve)))
+		// As a run does: it ends once it was told to stop, and not before.
+		fleet.run.cancel.mockImplementation(async () => end({ status: 'canceled' }))
+		const answer = plan(fleet.mastra)
+		fleet.ready()
+		// No waiting on the clock here: it would move the time the run was started at.
+		await vi.advanceTimersByTimeAsync(0)
+		expect(fleet.run.start).toHaveBeenCalled()
+
+		await vi.advanceTimersByTimeAsync(12 * 60_000 - 1)
+		expect(fleet.run.cancel).not.toHaveBeenCalled()
+		await vi.advanceTimersByTimeAsync(1)
+		expect(fleet.run.cancel).toHaveBeenCalledTimes(1)
+
+		expect(await answer).toMatchObject({
+			status: 'error',
+			errorMessage: expect.stringContaining('longer than 12 minutes'),
+		})
+		expect(removed(fleet)).toEqual(notes)
+	})
+
+	it('refuses a trip of more days than one plan covers, and starts nothing', async () => {
+		const fleet = fleetWith(async () => ({ status: 'success' }))
+		const requestContext = new RequestContext()
+		setTraveler(requestContext, inPost)
+		const ask = (endDate: string) => planTripTool.execute!({
+			...input,
+			limits: { ...input.limits, startDate: '2027-03-01', endDate },
+		}, { mastra: fleet.mastra, requestContext } as never)
+		expect(await ask('2027-04-30')).toMatchObject({
+			status: 'error',
+			errorMessage: expect.stringContaining('60 days'),
+		})
+		expect(fleet.createRun).not.toHaveBeenCalled()
+		fleet.ready()
+		expect(await ask('2027-04-29')).not.toMatchObject({
+			errorMessage: expect.stringContaining('60 days'),
+		})
+		expect(fleet.createRun).toHaveBeenCalledTimes(1)
+	})
+
+	it('turns hours on the clock at home into the destination\'s before the run sees them, and drops what falls outside the trip', async () => {
+		findLocation.mockResolvedValue({ timezone: 'Asia/Taipei' })
+		const fleet = fleetWith(async () => ({ status: 'success' }))
+		fleet.ready()
+		const requestContext = new RequestContext()
+		setTraveler(requestContext, inPost)
+		const at = (date: string, name: string, timezone?: string) => ({
+			name,
+			date,
+			start: '12:00',
+			end: '20:00',
+			...(timezone && { timezone }),
+		})
+		await planTripTool.execute!({
+			...input,
+			destination: 'Taipei, Taiwan',
+			limits: {
+				startDate: '2027-03-13',
+				endDate: '2027-03-14',
+				fixed: [
+					at('2027-03-13', 'Work', 'Europe/Berlin'),
+					at('2027-03-14', 'Work', 'Europe/Berlin'),
+					at('2027-03-14', 'Dinner'),
+				],
+			},
+		}, { mastra: fleet.mastra, requestContext } as never)
+
+		expect(findLocation).toHaveBeenCalledWith('Taipei, Taiwan')
+		const [started] = fleet.run.start.mock.calls[0] as unknown as [{ inputData: { limits: { fixed: unknown[] } } }]
+		expect(started.inputData.limits.fixed).toEqual([
+			{
+				name: 'Work',
+				date: '2027-03-13',
+				start: '19:00',
+				end: '23:59',
+			},
+			{
+				name: 'Work',
+				date: '2027-03-14',
+				start: '00:00',
+				end: '03:00',
+			},
+			{
+				name: 'Work',
+				date: '2027-03-14',
+				start: '19:00',
+				end: '23:59',
+			},
+			{
+				name: 'Dinner',
+				date: '2027-03-14',
+				start: '12:00',
+				end: '20:00',
+			},
+		])
+	})
+
+	it('starts nothing when a clock cannot be read, and asks for no place when every time is the destination\'s', async () => {
+		const fleet = fleetWith(async () => ({ status: 'success' }))
+		fleet.ready()
+		const requestContext = new RequestContext()
+		setTraveler(requestContext, inPost)
+		const ask = (timezone: string) => planTripTool.execute!({
+			...input,
+			limits: {
+				...input.limits,
+				fixed: [
+					{
+						name: 'Work',
+						date: '2027-03-13',
+						start: '09:00',
+						end: '17:00',
+						timezone,
+					},
+				],
+			},
+		}, { mastra: fleet.mastra, requestContext } as never)
+
+		findLocation.mockResolvedValue({ timezone: 'Europe/Lisbon' })
+		expect(await ask('Europe/Nowhere')).toMatchObject({
+			status: 'error',
+			errorMessage: expect.stringContaining('another clock'),
+		})
+		findLocation.mockRejectedValue(new Error('down'))
+		expect(await ask('Europe/Berlin')).toMatchObject({
+			status: 'error',
+			errorMessage: expect.stringContaining('another clock'),
+		})
+		findLocation.mockResolvedValue({ timezone: '' })
+		expect(await ask('Europe/Berlin')).toMatchObject({
+			status: 'error',
+			errorMessage: expect.stringContaining('another clock'),
+		})
+		expect(fleet.createRun).not.toHaveBeenCalled()
+
+		findLocation.mockClear()
+		await plan(fleet.mastra)
+		expect(findLocation).not.toHaveBeenCalled()
+		expect(fleet.createRun).toHaveBeenCalledTimes(1)
+	})
+
 	it('starts no plan that was called off while its run was being set up', async () => {
 		const fleet = fleetWith(async () => ({ status: 'success' }))
 		const caller = new AbortController()
@@ -69,7 +240,7 @@ describe('plan_trip', () => {
 			errorMessage: expect.stringContaining('called off'),
 		})
 		expect(fleet.run.start).not.toHaveBeenCalled()
-		expect(fleet.deleteThread).toHaveBeenCalledWith(planThread('run-1'))
+		expect(removed(fleet)).toEqual(notes)
 	})
 
 	it('does not ask for a run when it was called off before', async () => {
@@ -93,7 +264,7 @@ describe('plan_trip', () => {
 			status: 'error',
 			errorMessage: expect.stringContaining('canceled'),
 		})
-		expect(fleet.deleteThread).toHaveBeenCalledWith(planThread('run-1'))
+		expect(removed(fleet)).toEqual(notes)
 	})
 
 	it('does not stop a run that ended before it was called off', async () => {
@@ -130,5 +301,152 @@ describe('plan_trip', () => {
 			errorMessage: expect.stringContaining('planner broke'),
 		})
 		expect(fleet.warn).toHaveBeenCalled()
+	})
+
+	const checked = {
+		plan: {
+			days: [
+				{
+					date: '2027-03-13',
+					theme: 'Baixa',
+					stops: [
+						{
+							name: 'Rossio',
+							kind: 'sight',
+							start: '10:00',
+							end: '11:00',
+							lat: 38.7139,
+							lon: -9.1394,
+							arriveBy: null,
+							fixed: false,
+							note: '',
+							openingHours: null,
+							hoursSource: 'none',
+						},
+					],
+				},
+			],
+			assumptions: [],
+			unknowns: [],
+		},
+		issues: [],
+		provisional: [
+			{
+				date: '2027-03-13',
+				name: 'Rossio',
+				start: '10:00',
+				end: '11:00',
+			},
+		],
+		repaired: false,
+		costs: null,
+		notConsidered: [],
+	}
+
+	it('keeps no plan for saving when it was called off just as the run ended well', async () => {
+		const caller = new AbortController()
+		const fleet = fleetWith(async () => {
+			caller.abort()
+			return { status: 'success', result: checked }
+		})
+		fleet.ready()
+		expect(await plan(fleet.mastra, caller.signal)).toEqual({ status: 'error', errorMessage: 'The plan was called off.' })
+	})
+
+	it('keeps a checked plan for its trip and hands out the id to save it by', async () => {
+		const { plans } = await import('../../lib/trips/plans')
+		const fleet = fleetWith(async () => ({ status: 'success', result: checked }))
+		fleet.ready()
+		const answer = await plan(fleet.mastra)
+		expect(answer.status).toBe('success')
+		const kept = await plans.find(answer.result!.planId!)
+		expect(kept).toMatchObject({ tripId: 't1', plan: checked.plan, provisional: checked.provisional })
+	})
+
+	it('tells the concierge which stops are open by Google Maps alone, apart from those nobody settled', async () => {
+		const [rossio] = checked.plan.days[0]!.stops
+		const stop = (name: string, start: string, end: string) => ({
+			...rossio!,
+			name,
+			start,
+			end,
+			hoursSource: 'google',
+		})
+		const fleet = fleetWith(async () => ({
+			status: 'success',
+			result: {
+				...checked,
+				plan: {
+					...checked.plan,
+					days: [
+						{
+							...checked.plan.days[0]!,
+							// Rossio has no hours. Google settled the museum's, and could not settle the tower's for these hours.
+							stops: [
+								rossio,
+								stop('Museu do Carmo', '11:30', '12:30'),
+								stop('Torre', '14:00', '15:00'),
+								// Google found the palace closed, and the one repair left it where it was.
+								stop('Palácio', '16:00', '17:00'),
+							],
+						},
+					],
+				},
+				issues: [
+					...checked.issues,
+					{
+						severity: 'error',
+						kind: 'closed',
+						date: '2027-03-13',
+						name: 'Palácio',
+						start: '16:00',
+						message: '"Palácio" is closed for some or all of 16:00 to 17:00 on Saturday 2027-03-13, by Google Maps. place_details gives its hours.',
+					},
+				],
+				provisional: [
+					...checked.provisional,
+					{
+						date: '2027-03-13',
+						name: 'Torre',
+						start: '14:00',
+						end: '15:00',
+					},
+				],
+			},
+		}))
+		fleet.ready()
+
+		const { result } = await plan(fleet.mastra)
+
+		expect(result!.openByGoogleOnly).toEqual([
+			expect.stringContaining('Museu do Carmo'),
+		])
+		expect(result!.openByGoogleOnly.join()).not.toMatch(/Rossio|Torre|Palácio/)
+		expect(result!.cannotWork.join()).toContain('Palácio')
+		expect(result!.hoursNotConfirmed).toEqual([
+			expect.stringContaining('Rossio'),
+			expect.stringContaining('Torre'),
+		])
+		expect(result!.hoursNotConfirmed.join()).not.toContain('Museu do Carmo')
+		// Whose word it is stands on the stop's own line too, and no hours text with it.
+		expect(result!.plan).toMatch(/Museu do Carmo.*Google Maps/)
+	})
+
+	it('hands out no id in a DM, where there is no trip to save a plan on', async () => {
+		const fleet = fleetWith(async () => ({ status: 'success', result: checked }))
+		fleet.ready()
+		const answer = await plan(fleet.mastra, undefined, {
+			personId: 'alice',
+			name: 'Alice',
+			place: 'dm',
+			tripIds: [],
+		})
+		expect(answer).toMatchObject({
+			status: 'success',
+			result: {
+				planId: null,
+				plan: expect.stringContaining('Rossio'),
+			},
+		})
 	})
 })
