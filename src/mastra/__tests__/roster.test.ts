@@ -111,6 +111,7 @@ describe('the fleet', () => {
 			'transport',
 		])
 		expect(await concierge.getInstructions()).toContain('never in the shared area, where the travelers\' profiles are')
+		expect(await concierge.getInstructions()).toContain('never reuse a page address from earlier in the conversation')
 		expect(await destinationResearch.getInstructions()).toContain('Never write about a place in the shared area')
 	})
 
