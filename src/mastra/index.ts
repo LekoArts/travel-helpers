@@ -63,7 +63,10 @@ export const mastra = new Mastra({
 	},
 	// Asking another agent takes minutes, so it runs in the background and the
 	// concierge answers in the meantime. At most four such jobs per agent at once.
-	backgroundTasks: { enabled: true, perAgentConcurrency: 4 },
+	// A Discord message waits while its run waits on a job. After a minute without
+	// news the run stops waiting, so the next message is answered at once (and can
+	// stop a plan); the job reports back by itself when it is done.
+	backgroundTasks: { enabled: true, perAgentConcurrency: 4, untilIdleMaxIdleMs: 60_000 },
 	// Studio and every API route need a member of this Mastra organization: a Studio
 	// sign-in or `Authorization: Bearer <token>` from `mastra auth tokens create`.
 	// Discord verifies its own requests and does not go through this.

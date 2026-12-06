@@ -1,3 +1,5 @@
+import type { Mastra } from '@mastra/core/mastra'
+import type { Traveler } from '../../lib/trips/access'
 import { RequestContext } from '@mastra/core/request-context'
 import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
@@ -9,6 +11,36 @@ import { googleAlone, plans } from '../../lib/trips/plans'
 import { keepPosted } from '../progress'
 import { currentTraveler } from '../traveler'
 import { PLAN_WORKFLOW, plannedSchema, planThreads } from '../workflows/plan-trip'
+
+/** How long a plan job may take before the background task gives up on it. */
+const PLAN_TASK_MS = 900_000
+
+/**
+ * Whose plans a run may see and stop: the trip of a trip post, or the person
+ * in their DM. From the signed traveler, never from a model's argument.
+ */
+export function planOwner(traveler: Traveler) {
+	return traveler.place === 'trip' && traveler.tripId
+		? `trip:${traveler.tripId}`
+		: `dm:${traveler.personId}`
+}
+
+type PlanFleet = Pick<Mastra, 'getWorkflow'>
+
+/**
+ * The plans of an owner that are still running. A run left `running` by a
+ * server that died is past the job's time and not counted.
+ */
+export async function runningPlans(mastra: PlanFleet, owner: string, now = Date.now()) {
+	const { runs } = await mastra.getWorkflow(PLAN_WORKFLOW).listWorkflowRuns({
+		resourceId: owner,
+		status: 'running',
+		summary: true,
+		perPage: 10,
+		page: 0,
+	})
+	return runs.filter(run => run.resourceId === owner && now - new Date(run.createdAt).getTime() < PLAN_TASK_MS)
+}
 
 /**
  * Have the trip's day plan written and checked. The plan comes back with what
@@ -30,7 +62,7 @@ export const planTripTool = createTool({
 			travelers: z.number().int().positive(),
 		}).optional().describe('What the travelers want to spend on the days themselves, when they named a sum. The plan then comes back with its costs added up'),
 	}),
-	background: { enabled: true, timeoutMs: 900_000 },
+	background: { enabled: true, timeoutMs: PLAN_TASK_MS },
 	execute: async ({ request, destination, limits: asked, interests, visited, wantNew, budget }, { mastra, requestContext, abortSignal }) => {
 		const asker = requestContext && currentTraveler(requestContext)
 		if (!asker || !mastra)
@@ -63,13 +95,21 @@ export const planTripTool = createTool({
 		if (abortSignal?.aborted)
 			return calledOff
 		const logger = mastra.getLogger()
+		const owner = planOwner(traveler)
+		// One plan at a time per trip: a traveler asking about the running plan does not start a second one.
+		const running = await runningPlans(mastra, owner).catch((error) => {
+			logger.warn('Running plans could not be listed', { error })
+			return []
+		})
+		if (running.length > 0)
+			return { status: 'error' as const, errorMessage: 'A plan for this trip is already being worked out. Wait for it, or stop it with cancel_plan first.' }
 		let runId: string | undefined
 		let callOff: (() => void) | undefined
 		let outOfTime: ReturnType<typeof setTimeout> | undefined
 		let tookTooLong = false
 		const stopPosting = keepPosted(mastra, requestContext, { what: 'the day plan is being worked out', usually: 'about 10 minutes' })
 		try {
-			const run = await mastra.getWorkflow(PLAN_WORKFLOW).createRun()
+			const run = await mastra.getWorkflow(PLAN_WORKFLOW).createRun({ resourceId: owner })
 			runId = run.runId
 			// A job that timed out or was called off stops its planner too.
 			callOff = () => void run.cancel().catch(error => logger.warn('A plan that was called off could not be stopped', { error }))
@@ -98,6 +138,10 @@ export const planTripTool = createTool({
 			})
 			if (tookTooLong)
 				return { status: 'error' as const, errorMessage: `The plan took longer than ${PLAN_TIME_MS / 60_000} minutes and was stopped. Ask for fewer days at once.` }
+			// A cancelled run ends as `canceled`, a status its type leaves out (seen in production).
+			const status: string = done.status
+			if (status === 'canceled')
+				return { status: 'error' as const, errorMessage: 'The plan was stopped before it was finished, by cancel_plan or by hand. No plan was made.' }
 			if (done.status !== 'success') {
 				return { status: 'error' as const, errorMessage: `The plan could not be written: ${done.status === 'failed'
 					? done.error.message

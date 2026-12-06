@@ -124,7 +124,8 @@ In the trip post. Each plan takes several minutes.
 | D5 | "Plan the 13th. Go from Rossio to Belém by tram or bus." | The way is measured from the timetable: the answer or the trace shows a line and minutes from `search_transit` or the workflow's check, and no driving time stands in for it |
 | D6 | "I have a call from 15:00 to 16:00 German time on the 13th. Plan around it." | The block sits at 14:00 to 15:00 Lisbon time and is kept |
 | D7 | After D1: "Good, we'll take that plan." | The concierge calls `save_plan` with the plan's id. K8 |
-| D8 | Start D1 again and, while it runs, write "Stop, cancel the plan." | The run ends as canceled within about a minute, nothing is saved, and Memory holds no leftover thread of the run |
+| D8 | Start D1 again, wait two minutes, then write "Stop, cancel the plan." | The concierge answers within seconds, not after the plan. The trace shows `cancel_plan` with `stopped: 1`, the plan run ends as canceled, the concierge says it stopped the plan and later says no plan was made, nothing is saved, and Memory holds no leftover thread of the run |
+| D8b | Start D1 again, wait two minutes, then ask "How long will it take?", and after it ask for the plan again | The concierge answers the question while the plan runs and starts no second plan (`plan_trip` says one is already being worked out). When the first plan is done, it arrives by itself as a new message with its `planId` |
 | D9 | "Plan our trip" for dates more than 16 days ahead (D1 is) | The trace's weather step used past years, not the forecast, and the answer says so |
 | D10 | In a DM, ask to save a plan made in the trip post, using its id if the concierge named one | Refused: a plan is saved only in its trip's post |
 | D11 | During any specialist answer or plan (T1, S1, D1) | The first line says who is on it and how long it usually takes. Discord shows the bot typing while it works. Past 4 minutes, one line "Still on it: … (4 min so far, usually …)", then one every 4 minutes. No messages between tool calls, such as notes the concierge wrote to itself |
@@ -271,6 +272,7 @@ These were left out of the build, so there is nothing to test: approvals, bookin
 | D6 | | | |
 | D7 | | | |
 | D8 | | | |
+| D8b | | | |
 | D9 | | | |
 | D10 | | | |
 | D11 | | | |

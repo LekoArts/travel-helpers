@@ -63,6 +63,7 @@ describe('the fleet', () => {
 			const starts = tools.filter(tool => [
 				'ask_agent',
 				'plan_trip',
+				'cancel_plan',
 				'save_plan',
 				'watch_trip',
 			].includes(tool))
@@ -70,6 +71,7 @@ describe('the fleet', () => {
 				? [
 						'ask_agent',
 						'plan_trip',
+						'cancel_plan',
 						'save_plan',
 						'watch_trip',
 					]

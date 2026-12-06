@@ -172,7 +172,7 @@
 			<li>For an entry question, take the nationality from the person's profile in a DM, or ask for it, and put it in the question. In a trip post, ask each traveler. What the requirements agent found goes on the trip as the page <code>entry</code>, with the nationality and the date.</li>
 			<li>Pass a booking or working hours given in another place's clock on with its time zone; code converts them.</li>
 		</ul></dd>
-		<dt>Tools</dt><dd><code>ask_agent</code>, <code>plan_trip</code>, <code>save_plan</code>, <code>watch_trip</code>, <code>country</code>, <code>exchange_rate</code>, <code>foreign_office</code>, <code>german_holidays</code>, <code>global_holidays</code>, <code>solar_times</code>, <code>weather</code>, <code>wikipedia_image</code>, <code>web_fetch</code>, <code>web_search</code>, <code>place_page</code></dd>
+		<dt>Tools</dt><dd><code>ask_agent</code>, <code>plan_trip</code>, <code>cancel_plan</code>, <code>save_plan</code>, <code>watch_trip</code>, <code>country</code>, <code>exchange_rate</code>, <code>foreign_office</code>, <code>german_holidays</code>, <code>global_holidays</code>, <code>solar_times</code>, <code>weather</code>, <code>wikipedia_image</code>, <code>web_fetch</code>, <code>web_search</code>, <code>place_page</code></dd>
 		<dt>Knowledge</dt><dd>Edits the shared area and the trips of the run. Holds a person's private area only in that person's DM.</dd>
 		<dt>Voice</dt><dd>Dry, concise, precise. Answers in the language the traveler writes in.</dd>
 		<dt>Model setting</dt><dd><code>CONCIERGE_MODEL</code></dd>
@@ -419,6 +419,7 @@
 	<li><b>Costs</b>, only when a budget was named. The budget agent lists what the plan costs and code adds it up with one dated set of exchange rates.</li>
 	<li><b>Back to the concierge</b> with what still cannot work, the stops whose hours nobody could confirm, what could not be looked up, the assumptions and the unknowns. When the travelers agree, <code>save_plan</code> writes the plan to the trip's page <code>plan</code> as it was checked.</li>
 </ol>
+<p>One plan runs per trip (or per person in a DM) at a time; <code>plan_trip</code> refuses a second. The run is stored with that owner, so <code>cancel_plan</code> stops it when a traveler asks, and only theirs. A Discord message waits while the concierge's run waits on a job, so the run stops waiting after a minute without news (<code>backgroundTasks.untilIdleMaxIdleMs</code>): the next message is answered at once, and the job reports back by itself when it is done.</p>
 <ul>
 	<li><b>Opening hours.</b> The map's hours text is read by the <code>opening_hours</code> parser. Closed during the visit fails the plan. No hours, or hours that cannot be read, make the stop provisional: the traveler hears "hours not confirmed". Hours from the venue's own page outrank the map, and both are shown when they disagree. A booked stop is never judged by hours. For up to 10 stops without hours, the map is asked once more by name.</li>
 	<li><b>Public transport.</b> Up to 8 ways per plan are looked up in the timetable. A way without an answer is not measured and the plan says so. A driving time is never used in its place.</li>

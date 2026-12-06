@@ -35,8 +35,8 @@ const input = {
 	limits: { startDate: '2027-03-13', endDate: '2027-03-14', fixed: [] },
 }
 
-/** A fleet whose plan run is set up when `ready` is called, and ends as `start` says. */
-function fleetWith(start: () => Promise<unknown>) {
+/** A fleet whose plan run is set up when `ready` is called, and ends as `start` says. `running` are plans already under way. */
+function fleetWith(start: () => Promise<unknown>, running: { runId: string, resourceId?: string, createdAt: Date }[] = []) {
 	let ready!: () => void
 	const setUp = new Promise<void>(resolve => (ready = resolve))
 	const run = {
@@ -46,13 +46,14 @@ function fleetWith(start: () => Promise<unknown>) {
 	}
 	const deleteThread = vi.fn(async (_thread: string) => {})
 	const warn = vi.fn()
-	const createRun = vi.fn(async () => {
+	const createRun = vi.fn(async (_options?: { resourceId?: string }) => {
 		await setUp
 		return run
 	})
+	const listWorkflowRuns = vi.fn(async (_query: { resourceId?: string }) => ({ runs: running, total: running.length }))
 	const mastra = {
 		getLogger: () => ({ warn }),
-		getWorkflow: () => ({ createRun }),
+		getWorkflow: () => ({ createRun, listWorkflowRuns }),
 		getAgent: () => ({
 			getMemory: async () => ({ deleteThread }),
 		}),
@@ -61,6 +62,7 @@ function fleetWith(start: () => Promise<unknown>) {
 		mastra,
 		run,
 		createRun,
+		listWorkflowRuns,
 		deleteThread,
 		warn,
 		ready,
@@ -243,6 +245,57 @@ describe('plan_trip', () => {
 		expect(removed(fleet)).toEqual(notes)
 	})
 
+	it('tags the run with its trip, or with the person in a DM', async () => {
+		const fleet = fleetWith(async () => ({
+			status: 'failed',
+			error: new Error('x'),
+		}))
+		fleet.ready()
+		await plan(fleet.mastra)
+		expect(fleet.createRun).toHaveBeenLastCalledWith({ resourceId: 'trip:t1' })
+		expect(fleet.listWorkflowRuns).toHaveBeenLastCalledWith(expect.objectContaining({ resourceId: 'trip:t1', status: 'running' }))
+
+		await plan(fleet.mastra, undefined, {
+			personId: 'alice',
+			name: 'Alice',
+			place: 'dm',
+			tripIds: ['t1'],
+		})
+		expect(fleet.createRun).toHaveBeenLastCalledWith({ resourceId: 'dm:alice' })
+	})
+
+	it('starts no second plan while one runs for the trip', async () => {
+		const fleet = fleetWith(async () => ({ status: 'success' }), [
+			{
+				runId: 'earlier',
+				resourceId: 'trip:t1',
+				createdAt: new Date(Date.now() - 60_000),
+			},
+		])
+		fleet.ready()
+		expect(await plan(fleet.mastra)).toMatchObject({
+			status: 'error',
+			errorMessage: expect.stringContaining('already being worked out'),
+		})
+		expect(fleet.createRun).not.toHaveBeenCalled()
+	})
+
+	it('does not count a run left running by a server that died long ago', async () => {
+		const fleet = fleetWith(async () => ({
+			status: 'failed',
+			error: new Error('x'),
+		}), [
+			{
+				runId: 'stale',
+				resourceId: 'trip:t1',
+				createdAt: new Date(Date.now() - 16 * 60_000),
+			},
+		])
+		fleet.ready()
+		await plan(fleet.mastra)
+		expect(fleet.createRun).toHaveBeenCalled()
+	})
+
 	it('does not ask for a run when it was called off before', async () => {
 		const fleet = fleetWith(async () => ({ status: 'success' }))
 		expect(await plan(fleet.mastra, AbortSignal.abort())).toMatchObject({ status: 'error' })
@@ -262,7 +315,7 @@ describe('plan_trip', () => {
 
 		expect(await answer).toMatchObject({
 			status: 'error',
-			errorMessage: expect.stringContaining('canceled'),
+			errorMessage: expect.stringContaining('stopped before it was finished'),
 		})
 		expect(removed(fleet)).toEqual(notes)
 	})
