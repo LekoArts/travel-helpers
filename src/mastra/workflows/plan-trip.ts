@@ -150,18 +150,30 @@ async function ask<T>({ mastra, requestContext, runId, abortSignal }: Run, agent
 				...KNOWLEDGE_READS,
 			]
 		: undefined
-	const run = await asked.generate(question, {
+	const generate = (prompt: string, tools: string[] | undefined, maxSteps: number) => asked.generate(prompt, {
 		requestContext,
-		...(activeTools && { activeTools }),
+		...(tools && { activeTools: tools }),
 		// One thread per run: two plans written at once do not read each other's drafts.
 		memory: {
 			resource: memoryOwner(traveler),
 			thread: `${agent}:${runId}`,
 		},
 		abortSignal,
-		maxSteps: 30,
+		maxSteps,
 		structuredOutput: { schema },
 	})
+	let run: Awaited<ReturnType<typeof generate>>
+	try {
+		run = await generate(question, activeTools, 30)
+	}
+	catch (error) {
+		// One slip in a long answer ("38:38" for a time) would throw away minutes of work.
+		// The agent gets the refusal, our own words, and sends the answer again, with no tools.
+		const refused = error instanceof Error && /Structured output validation failed/.test(error.message) && !abortSignal.aborted
+		if (!refused)
+			throw error
+		run = await generate(`Your answer was refused: ${error.message}\nSend the whole answer again with that fixed. Change nothing else.`, [], 2)
+	}
 	// Checked here as well: of the answer, what an agent read on the web gets no further than these fields.
 	const answer = schema.safeParse(run.object)
 	if (!answer.success)

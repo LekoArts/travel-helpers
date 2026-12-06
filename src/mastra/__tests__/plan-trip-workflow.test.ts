@@ -280,6 +280,52 @@ describe('plan-trip', () => {
 		expect(asked.find(a => a.agent === 'itinerary')!.question).toContain('Not available for this plan: Places could not be researched')
 	})
 
+	it('sends a draft refused by its schema back once, without tools, in the same thread', async () => {
+		let drafts = 0
+		const { mastra, asked } = fleet({
+			'destination-research': async () => ({
+				candidates: [candidate],
+			}),
+			'itinerary': async () => {
+				if (++drafts === 1)
+					throw new Error('Structured output validation failed: - days.0.stops.12.start: Use 24-hour HH:MM')
+				return good
+			},
+		})
+		const result = await planned(mastra, input)
+		expect(result.plan).toEqual(good)
+		const [first, again] = asked.filter(a => a.agent === 'itinerary')
+		expect(again!.question).toContain('Your answer was refused: Structured output validation failed: - days.0.stops.12.start: Use 24-hour HH:MM')
+		expect(again!.thread).toBe(first!.thread)
+		expect(again!.activeTools).toEqual([])
+		expect(again!.structured).toBe(true)
+	})
+
+	it('sends a refused draft back only once, and not for other failures', async () => {
+		const { mastra, asked } = fleet({
+			'destination-research': async () => ({
+				candidates: [candidate],
+			}),
+			'itinerary': async () => {
+				throw new Error('Structured output validation failed: - days.0.date: Invalid')
+			},
+		})
+		const { done } = await start(mastra, input)
+		expect((await done).status).toBe('failed')
+		expect(asked.filter(a => a.agent === 'itinerary')).toHaveLength(2)
+
+		const other = fleet({
+			'destination-research': async () => ({
+				candidates: [candidate],
+			}),
+			'itinerary': async () => {
+				throw new Error('model down')
+			},
+		})
+		expect((await (await start(other.mastra, input)).done).status).toBe('failed')
+		expect(other.asked.filter(a => a.agent === 'itinerary')).toHaveLength(1)
+	})
+
 	it('refuses a research answer that is not candidates, and plans without it', async () => {
 		const { mastra } = fleet({
 			'destination-research': async () => ({
