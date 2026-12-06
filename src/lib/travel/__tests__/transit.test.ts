@@ -279,6 +279,7 @@ describe('findConnections', () => {
 	afterEach(() => {
 		vi.unstubAllGlobals()
 		vi.unstubAllEnvs()
+		vi.useRealTimers()
 	})
 
 	const transitous = (body: unknown, status = 200) => {
@@ -291,6 +292,11 @@ describe('findConnections', () => {
 		: `${error}`)
 
 	it('asks in UTC for a local time, says who is asking, and answers the same question from the stored answer', async () => {
+		// A day within three weeks, so only that day is asked.
+		vi.useFakeTimers({
+			toFake: ['Date'],
+		})
+		vi.setSystemTime(new Date('2027-07-10T12:00:00Z'))
 		vi.stubEnv('TRAVEL_CONTACT', 'me@example.org')
 		const fetchMock = transitous(lisbon)
 		const from = spot()
@@ -336,6 +342,10 @@ describe('findConnections', () => {
 	})
 
 	it('looks the zone up from the starting position when none is given', async () => {
+		vi.useFakeTimers({
+			toFake: ['Date'],
+		})
+		vi.setSystemTime(new Date('2027-07-10T12:00:00Z'))
 		const fetchMock = vi.fn(async (url: URL | string) => new Response(JSON.stringify(String(url).includes('open-meteo')
 			? { timezone: 'Asia/Taipei' }
 			: lisbon)))
@@ -397,6 +407,115 @@ describe('findConnections', () => {
 			],
 		})
 		expect(await kind(search())).toBe('upstream-invalid')
+	})
+
+	describe('a day weeks ahead', () => {
+		// One itinerary leaving at the time asked, taking `minutes`, on one line.
+		const takes = (at: string, minutes: number, line: string) => ({
+			itineraries: [
+				{
+					startTime: at,
+					endTime: new Date(Date.parse(at) + minutes * 60_000).toISOString(),
+					transfers: 0,
+					legs: [
+						{
+							mode: 'TRAM',
+							routeShortName: line,
+							from: { name: 'Praça da Figueira' },
+							to: { name: 'Belém' },
+							startTime: at,
+							endTime: new Date(Date.parse(at) + minutes * 60_000).toISOString(),
+						},
+					],
+				},
+			],
+		})
+		// Saturday 2026-12-05 is today. The far day is Saturday 2027-02-20, the coming Saturday is 2026-12-12.
+		const answers = (far: number, near: number) => vi.fn(async (url: URL | string) => {
+			const time = new URL(String(url)).searchParams.get('time')!
+			return new Response(JSON.stringify(time.startsWith('2027-02-20')
+				? takes(time, far, 'Linha de Sintra')
+				: takes(time, near, '15E')))
+		})
+		const search = () => ({
+			from: spot(),
+			to: spot(),
+			at: '2027-02-20T09:15',
+			timezone: 'Europe/Lisbon',
+		})
+
+		it('gives the coming week\'s connections, with their date, when the day itself takes much longer', async () => {
+			vi.useFakeTimers({
+				toFake: ['Date'],
+			})
+			vi.setSystemTime(new Date('2026-12-05T10:00:00Z'))
+			const fetchMock = answers(71, 30)
+			vi.stubGlobal('fetch', fetchMock)
+
+			const found = await findConnections(search())
+
+			expect(fetchMock.mock.calls.map(([url]) => new URL(String(url)).searchParams.get('time'))).toEqual([
+				'2027-02-20T09:15:00.000Z',
+				'2026-12-12T09:15:00.000Z',
+			])
+			expect(found.timetableOf).toBe('2026-12-12')
+			expect(found.connections[0]).toMatchObject({ minutes: 30, departure: '2026-12-12T09:15' })
+			expect(found.connections[0]!.legs[0]!.line).toBe('15E')
+		})
+
+		it('keeps the day\'s own timetable when it is about as quick, or when the coming week has none', async () => {
+			vi.useFakeTimers({
+				toFake: ['Date'],
+			})
+			vi.setSystemTime(new Date('2026-12-05T10:00:00Z'))
+			vi.stubGlobal('fetch', answers(44, 30))
+			const close = await findConnections(search())
+			expect(close.timetableOf).toBeUndefined()
+			expect(close.connections[0]!.legs[0]!.line).toBe('Linha de Sintra')
+
+			vi.stubGlobal('fetch', vi.fn(async (url: URL | string) => new URL(String(url)).searchParams.get('time')!.startsWith('2027-02-20')
+				? new Response(JSON.stringify(takes('2027-02-20T09:15:00.000Z', 71, 'Linha de Sintra')))
+				: new Response('Bad Gateway', { status: 502 })))
+			const alone = await findConnections(search())
+			expect(alone.timetableOf).toBeUndefined()
+			expect(alone.connections[0]!.minutes).toBe(71)
+		})
+
+		it('asks only the day itself within three weeks', async () => {
+			vi.useFakeTimers({
+				toFake: ['Date'],
+			})
+			vi.setSystemTime(new Date('2027-02-01T10:00:00Z'))
+			const fetchMock = answers(71, 30)
+			vi.stubGlobal('fetch', fetchMock)
+
+			const found = await findConnections(search())
+
+			expect(fetchMock).toHaveBeenCalledTimes(1)
+			expect(found.timetableOf).toBeUndefined()
+		})
+
+		it('says in a plan\'s way there which date the times are from', async () => {
+			vi.useFakeTimers({
+				toFake: ['Date'],
+			})
+			vi.setSystemTime(new Date('2026-12-05T10:00:00Z'))
+			vi.stubGlobal('fetch', vi.fn(async (url: URL | string) => {
+				const asked = String(url)
+				if (asked.includes('open-meteo'))
+					return new Response(JSON.stringify({ timezone: 'Europe/Lisbon' }))
+				return answers(71, 30)(url)
+			}))
+
+			expect(await connectionFor({
+				from: spot(),
+				to: spot(),
+				at: '2027-02-20T09:15',
+			})).toEqual({
+				minutes: 30,
+				via: '09:15 to 09:45 on 15E, as on 2026-12-12: the day\'s own timetable looked incomplete',
+			})
+		})
 	})
 
 	it('asks nothing for a time that is not one', async () => {

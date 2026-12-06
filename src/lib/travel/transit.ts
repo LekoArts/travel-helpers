@@ -78,6 +78,12 @@ export interface Connections {
 	timezone: string
 	source: string
 	retrievedAt: string
+	/**
+	 * Set when the day asked for looked incomplete: some operators' timetables
+	 * do not reach that far, so the way went round them. The connections are
+	 * then those of this date, the same weekday this week or next.
+	 */
+	timetableOf?: string
 }
 
 export interface ConnectionSearch {
@@ -153,15 +159,45 @@ export function toConnections(answer: unknown, { timezone, asked, arriveBy = fal
 	}
 }
 
+/** Past this many days ahead, one operator's timetable may have run out while another's has not. */
+const SPOTTY_AFTER_DAYS = 21
+/** A way this much longer than the same way in the coming week is taken for lines missing from the timetable. */
+const SPOTTY_FACTOR = 1.5
+
+/** `YYYY-MM-DD` plus whole days. */
+const plusDays = (date: string, days: number): string => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10)
+const weekday = (date: string): number => new Date(`${date}T00:00:00Z`).getUTCDay()
+
 /**
  * Public transport connections between two positions from published
  * timetables: up to three, the earliest to arrive first (or the latest to
  * leave, with `arriveBy`). Planned times, not live ones. Fails as
  * `unsupported-region` where Transitous has no timetable for the area or the
  * date.
+ *
+ * Operators publish for different spans: in Lisbon on 2026-12-06 the trains
+ * reached February 2027 and the metro and trams did not, so a February way
+ * from Rossio to Belém went round by train in 71 minutes, not 30 by tram.
+ * So for a day weeks ahead the same weekday and time in the coming week is
+ * asked too, and when the far day takes much longer, the coming week's
+ * connections are given, marked with `timetableOf`.
  */
-export async function findConnections({ from, to, at, arriveBy = false, timezone }: ConnectionSearch): Promise<Connections> {
-	const zone = timezone ?? await zoneAt(from)
+export async function findConnections(search: ConnectionSearch): Promise<Connections> {
+	const timezone = search.timezone ?? await zoneAt(search.from)
+	const asked = await timetable({ ...search, timezone })
+	const date = search.at.slice(0, 10)
+	const today = toLocal(new Date(), timezone).slice(0, 10)
+	if ((Date.parse(date) - Date.parse(today)) / DAY_MS <= SPOTTY_AFTER_DAYS)
+		return asked
+	const near = plusDays(today, (weekday(date) - weekday(today) + 7) % 7 || 7)
+	const thisWeek = await timetable({ ...search, at: `${near}${search.at.slice(10)}`, timezone }).catch(() => undefined)
+	const quickest = ({ connections }: Connections): number => Math.min(...connections.map(connection => connection.minutes))
+	if (!thisWeek || quickest(asked) <= SPOTTY_FACTOR * quickest(thisWeek))
+		return asked
+	return { ...thisWeek, timetableOf: near }
+}
+
+async function timetable({ from, to, at, arriveBy = false, timezone: zone }: ConnectionSearch & { timezone: string }): Promise<Connections> {
 	const time = toUtc(at, zone)
 	if (!time)
 		throw new Error(`"${at}" is not a date and time in ${zone}`)
@@ -268,12 +304,16 @@ export async function stationNear(point: Point): Promise<Station | undefined> {
  * included, and the connection in words. Nothing when no timetable has one.
  */
 export async function connectionFor(way: { from: Point, to: Point, at: string }): Promise<{ minutes: number, via: string } | undefined> {
-	const first = (await findConnections(way)).connections[0]
+	const { connections, timetableOf } = await findConnections(way)
+	const first = connections[0]
 	if (!first)
 		return undefined
 	const lines = first.legs.filter(leg => leg.mode !== 'WALK').map(leg => leg.line ?? leg.mode.toLowerCase())
+	const borrowed = timetableOf
+		? `, as on ${timetableOf}: the day's own timetable looked incomplete`
+		: ''
 	return {
 		minutes: first.waitMinutes + first.minutes,
-		via: `${first.departure.slice(11)} to ${first.arrival.slice(11)} on ${lines.join(', then ')}`,
+		via: `${first.departure.slice(11)} to ${first.arrival.slice(11)} on ${lines.join(', then ')}${borrowed}`,
 	}
 }
