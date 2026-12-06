@@ -464,7 +464,7 @@
 	<li><b>A run is for one trip.</b> The workflow gives the scout a traveler that holds only that trip, so it reads that trip, the shared area and places, and nothing else.</li>
 	<li><b>Findings come back as data.</b> Ones without a usable link, and repeats of a key, are dropped. Ones the trip has not heard of are held in a ledger so a second run cannot take them.</li>
 	<li><b>The concierge decides per finding</b> whether the trip should hear of it and writes the message. This run has no tools and no conversation, so text from the web cannot make it change Knowledge or ask another agent. It still sees the pinned Knowledge pages, and what it writes is free text.</li>
-	<li><b>The workflow posts.</b> A message with a link in it, or one too long for Discord, is refused. The workflow puts the finding's own link under the message. That link comes from the scout and so from the web: it is checked for shape, not for where it leads.</li>
+	<li><b>The workflow posts.</b> A message with a link in it, or one too long for Discord, is refused. The workflow puts the finding's own link under the message; a weather finding has none, since a forecast has no page of its own. That link comes from the scout and so from the web: it is checked for shape, not for where it leads.</li>
 	<li><b>The ledger remembers.</b> Told and declined findings are never offered again. Others are offered again on the next run, three times at most, except one whose message was on its way when something broke: see the limits below. Each posted message is then added to the trip's conversation, so the concierge knows it when someone replies. That last step can fail without undoing the post.</li>
 </ol>
 <h3 style="margin-top:22px">Watches by rule</h3>

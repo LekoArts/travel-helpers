@@ -18,8 +18,6 @@ export const RULES = {
 	hazardMagnitude: 6,
 	/** GDACS levels that count, lowest first. A level counts as risen when it moves right. */
 	hazardLevels: ['orange', 'red'],
-	/** Where a weather finding points. */
-	weatherUrl: 'https://open-meteo.com/',
 	/** Where a hazard points when its source gave no usable link. */
 	hazardUrl: 'https://www.gdacs.org/',
 } as const
@@ -82,13 +80,19 @@ const FLAG_NAMES: Record<DayFlag['flag'], string> = {
 }
 
 /** `rain (12 mm)`. Words and numbers of this code only. */
-function flagText({ flag, value, unit, because }: DayFlag): string {
+/** Near freezing, what falls may be snow, and the forecast's millimetres count both. */
+const SNOW_POSSIBLE_HIGH_C = 3
+
+function flagText({ flag, value, unit, because }: DayFlag, highC: number): string {
 	const number = unit === '%'
 		? `${value} % chance`
 		: unit === '°C'
 			? `high of ${value} °C`
 			: `${value} ${unit}`
-	return `${FLAG_NAMES[flag]} (${because ?? number})`
+	const name = flag === 'rain' && highC <= SNOW_POSSIBLE_HIGH_C
+		? 'rain or snow'
+		: FLAG_NAMES[flag]
+	return `${name} (${because ?? number})`
 }
 
 /** `Saturday 13 March 2027` for `2027-03-13`. */
@@ -109,12 +113,13 @@ export function weatherState(days: ForecastDay[]): Observed {
 	return Object.fromEntries(days.map((day) => {
 		const flags = [...day.flags].sort((a, b) => a.flag.localeCompare(b.flag))
 		const state = flags.map(flag => flag.flag).join('+')
-		const now = flags.map(flagText).join(', ')
+		const now = flags.map(flag => flagText(flag, day.highC)).join(', ')
 		return [
 			day.date,
 			{
 				state,
-				url: RULES.weatherUrl,
+				// A forecast has no page of its own to point at.
+				url: '',
 				sentence: (before: string | undefined) => {
 					if (state === '')
 						return `The forecast for ${dayName(day.date)} no longer shows ${flagNames(before ?? '')}.`

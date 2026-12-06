@@ -90,7 +90,19 @@ describe('the weather rule', () => {
 		expect(changed).toHaveLength(1)
 		expect(changed[0].sentence).toBe('The forecast for Saturday 13 March 2027 now shows rain (12 mm) (before: nothing of note).')
 		expect(changed[0].key).toBe('t1:weather:38.72,-9.14:2027-03-13:rain:1')
-		expect(changed[0].url).toBe('https://open-meteo.com/')
+		// A forecast has no page of its own; the post carries no link.
+		expect(changed[0].url).toBe('')
+	})
+
+	it('says rain or snow when the day stays near freezing', () => {
+		const { changed } = run({}, weatherState([
+			{
+				...forecastDay('2026-12-09', [rain]),
+				highC: 3,
+			},
+		]))
+
+		expect(changed[0].sentence).toBe('The forecast for Wednesday 9 December 2026 shows rain or snow (12 mm).')
 	})
 
 	it('tells of rain that is gone', () => {

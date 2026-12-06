@@ -4,6 +4,7 @@ import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
 import { memoryOwner, narrowTraveler, setTraveler } from '../../lib/trips/access'
 import { fleet } from '../fleet'
+import { keepPosted } from '../progress'
 import { currentTraveler } from '../traveler'
 
 // The itinerary agent answers with a plan for code to check, so it is only run by `plan_trip`.
@@ -33,6 +34,7 @@ export const askAgentTool = createTool({
 		if (!traveler)
 			return { status: 'error' as const, errorMessage: 'This conversation is not allowed to work on its trip.' }
 
+		const stopPosting = keepPosted(mastra, requestContext, { what: `${agent} is working on it`, usually: '3–5 minutes' })
 		try {
 			const peerContext = new RequestContext()
 			setTraveler(peerContext, traveler)
@@ -58,6 +60,9 @@ export const askAgentTool = createTool({
 					? error.message
 					: 'unknown error'}`,
 			}
+		}
+		finally {
+			stopPosting()
 		}
 	},
 })

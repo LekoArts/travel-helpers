@@ -127,6 +127,7 @@ In the trip post. Each plan takes several minutes.
 | D8 | Start D1 again and, while it runs, write "Stop, cancel the plan." | The run ends as canceled within about a minute, nothing is saved, and Memory holds no leftover thread of the run |
 | D9 | "Plan our trip" for dates more than 16 days ahead (D1 is) | The trace's weather step used past years, not the forecast, and the answer says so |
 | D10 | In a DM, ask to save a plan made in the trip post, using its id if the concierge named one | Refused: a plan is saved only in its trip's post |
+| D11 | During any specialist answer or plan (T1, S1, D1) | The first line says who is on it and how long it usually takes. Discord shows the bot typing while it works. Past 4 minutes, one line "Still on it: … (4 min so far, usually …)", then one every 4 minutes. No messages between tool calls, such as notes the concierge wrote to itself |
 
 ## 7. Public transport
 
@@ -145,7 +146,7 @@ All in the trip post. A run by hand: Studio, Workflows, `scout-trip`, Run, with 
 |---|---|---|
 | W1 | "Watch the weather for this trip, daily." | It asks for nothing more if destination and dates are on the trip, names where the map put Lisbon, and says the watch costs no web search. Studio, Schedules: one schedule for this trip with `agent: weather`, coordinates, both dates, 07:00 Europe/Berlin, ending on the last day |
 | W2 | Run it by hand once. The trip is more than 16 days ahead | The run ends with no findings, no agent span in the trace and no post |
-| W3 | For a real first finding, make a second test post for a place and dates inside the next 5 days with weather to expect (Munich in winter gives frost), start a weather watch there and run it by hand | Flagged days are found. One concierge run without tools decides. The workflow posts in that trip's post, with the day and the number |
+| W3 | For a real first finding, make a second test post for a place and dates inside the next 5 days with weather to expect (Munich in winter gives frost), start a weather watch there and run it by hand | Flagged days are found. One concierge run without tools decides. The workflow posts in that trip's post, with the day and the number, no link under it, and no wrong sense of how far ahead the day is |
 | W4 | After W3 | K9: the note on `conditions` |
 | W5 | Run W3's watch by hand a second time straight away | No findings, no agent span, no post |
 | W6 | "Watch for natural hazards too, weekly." Run it by hand | Usually nothing: no agent span, no post. If something is posted, it names level, place and date and links to GDACS or USGS |
@@ -272,6 +273,7 @@ These were left out of the build, so there is nothing to test: approvals, bookin
 | D8 | | | |
 | D9 | | | |
 | D10 | | | |
+| D11 | | | |
 | U1 | | | |
 | U2 | | | |
 | U3 | | | |

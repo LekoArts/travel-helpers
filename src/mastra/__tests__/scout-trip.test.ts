@@ -6,7 +6,7 @@ import { createClient } from '@libsql/client'
 import { Mastra } from '@mastra/core/mastra'
 import { describe, expect, it, vi } from 'vitest'
 import { createDatabaseFindingLedger, createDatabaseWatchStates } from '../../lib/trips/findings'
-import { createScoutTrip } from '../workflows/scout-trip'
+import { createScoutTrip, decisionPrompt } from '../workflows/scout-trip'
 
 vi.mock('../../lib/db', async () => {
 	const { createClient } = await import('@libsql/client')
@@ -848,5 +848,15 @@ describe('a watch by rule', () => {
 
 		expect(ended.status === 'success' && ended.result).toEqual({ reports: [] })
 		expect(getAgent).not.toHaveBeenCalled()
+	})
+})
+
+describe('what the concierge is asked', () => {
+	it('names today in Berlin, so a day ahead is not guessed', () => {
+		// 23:30 UTC on 6 December is already the 7th in Berlin.
+		const prompt = decisionPrompt('weather', 'key: k', new Date('2026-12-06T23:30:00Z'))
+
+		expect(prompt).toContain('Today is Monday 7 December 2026')
+		expect(prompt).toContain('The trip\'s weather watch found')
 	})
 })

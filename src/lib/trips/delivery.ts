@@ -126,7 +126,9 @@ export async function handOver<F extends Found>(findings: F[], { decide, post, r
 			result.skipped.push(key)
 			continue
 		}
-		const text = `${message}\n${url}`
+		const text = url
+			? `${message}\n${url}`
+			: message
 		// Claimed before the post, so a crash right after Discord took the message cannot post it again.
 		if (claim && !await claim(key).catch(() => false)) {
 			result.failed.push(key)

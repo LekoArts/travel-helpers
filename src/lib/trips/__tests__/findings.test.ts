@@ -234,6 +234,21 @@ describe('findings from the web', () => {
 		expect(message).toContain('key: k')
 		expect(message).toContain('https://example.com/show')
 	})
+
+	it('gives a rule finding\'s sentence once, and no empty link line', () => {
+		const sentence = 'The forecast for Monday 7 December 2026 shows frost all day (high of -1.5 °C).'
+		const message = findingsMessage([
+			{
+				key: 'k',
+				title: sentence,
+				detail: sentence,
+				url: '',
+			},
+		])
+
+		expect(message.split(sentence)).toHaveLength(2)
+		expect(message.endsWith(sentence)).toBe(true)
+	})
 })
 
 describe('where a finding stands', () => {

@@ -47,6 +47,21 @@ describe('handing findings to the concierge', () => {
 		expect(post.remembered).toEqual([`A concert!\n${concert.url}`])
 	})
 
+	it('posts a finding without a link as the message alone', async () => {
+		const post = discord()
+
+		await handOver([
+			{ key: 'frost', url: '' },
+		], {
+			...post,
+			decide: async () => [
+				{ key: 'frost', message: 'Frost on Monday.' },
+			],
+		})
+
+		expect(post.posted).toEqual(['Frost on Monday.'])
+	})
+
 	it('counts a finding as failed when Discord did not take its message, and still posts the others', async () => {
 		const post = discord({
 			down: ['concert'],

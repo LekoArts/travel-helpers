@@ -85,9 +85,7 @@ async function tellTrip(mastra: Mastra, tripId: string, agentId: string, finding
 		...receipts,
 		// Decided outside any conversation: nothing is posted by itself, and no earlier messages are there to leak.
 		decide: async (open) => {
-			const run = await concierge.generate(`${isRuleKind(agentId)
-				? `The trip's ${agentId} watch`
-				: `The ${agentId} agent`} found the following for this trip. Decide for each finding whether the travelers should hear about it now. Give back every key. For a finding worth telling, write the short message to post in the trip's Discord post. Write no links: the finding's link is added under your message. For one that is not, leave the message empty.\n\n${findingsMessage(open)}`, {
+			const run = await concierge.generate(decisionPrompt(agentId, findingsMessage(open)), {
 				requestContext: tripContext(tripId),
 				...DECISION_RUN,
 				structuredOutput: { schema: decisionsSchema },
@@ -116,6 +114,25 @@ async function tellTrip(mastra: Mastra, tripId: string, agentId: string, finding
 			await sent.persisted
 		},
 	})
+}
+
+/** What the concierge is asked when findings come in. */
+export function decisionPrompt(agentId: string, findings: string, now = new Date()): string {
+	const source = isRuleKind(agentId)
+		? `The trip's ${agentId} watch`
+		: `The ${agentId} agent`
+	return `${source} found the following for this trip. Today is ${today(now)}, so say how far ahead a day is from that, not from a guess. Decide for each finding whether the travelers should hear about it now. Give back every key. For a finding worth telling, write the short message to post in the trip's Discord post. Write no links: a finding's link, when it has one, is added under your message. For one that is not, leave the message empty.\n\n${findings}`
+}
+
+/** `Sunday 6 December 2026`, in the clock the watches run on. */
+function today(now: Date): string {
+	return new Intl.DateTimeFormat('en-GB', {
+		weekday: 'long',
+		day: 'numeric',
+		month: 'long',
+		year: 'numeric',
+		timeZone: 'Europe/Berlin',
+	}).format(now).replace(',', '')
 }
 
 type Report = z.infer<typeof reportSchema>

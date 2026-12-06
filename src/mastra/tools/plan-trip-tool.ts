@@ -6,6 +6,7 @@ import { narrowTraveler, setTraveler } from '../../lib/trips/access'
 import { limitsSchema, onPlaceClock, planText } from '../../lib/trips/plan'
 import { MAX_DAYS, PLAN_TIME_MS } from '../../lib/trips/planning'
 import { googleAlone, plans } from '../../lib/trips/plans'
+import { keepPosted } from '../progress'
 import { currentTraveler } from '../traveler'
 import { PLAN_WORKFLOW, plannedSchema, planThreads } from '../workflows/plan-trip'
 
@@ -66,6 +67,7 @@ export const planTripTool = createTool({
 		let callOff: (() => void) | undefined
 		let outOfTime: ReturnType<typeof setTimeout> | undefined
 		let tookTooLong = false
+		const stopPosting = keepPosted(mastra, requestContext, { what: 'the day plan is being worked out', usually: 'about 10 minutes' })
 		try {
 			const run = await mastra.getWorkflow(PLAN_WORKFLOW).createRun()
 			runId = run.runId
@@ -145,6 +147,7 @@ export const planTripTool = createTool({
 			}
 		}
 		finally {
+			stopPosting()
 			clearTimeout(outOfTime)
 			if (callOff)
 				abortSignal?.removeEventListener('abort', callOff)
