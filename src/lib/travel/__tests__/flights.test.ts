@@ -169,9 +169,14 @@ describe('searchFlights', () => {
 		expect(first.offers).toHaveLength(3)
 		expect(again).toEqual(first)
 		expect(await stored()).toBe(1)
-		const kept = String((await database.execute('SELECT data FROM lookup_cache WHERE provider = \'serpapi-flights\'')).rows[0]!.data)
-		expect(kept).not.toContain('test-key')
-		expect(kept).not.toContain('token-a')
+		const row = (await database.execute('SELECT key, data FROM lookup_cache WHERE provider = \'serpapi-flights\'')).rows[0]!
+		for (const kept of [
+			String(row.key),
+			String(row.data),
+		]) {
+			expect(kept).not.toContain('test-key')
+			expect(kept).not.toMatch(/token|google\.com\/travel/)
+		}
 	})
 
 	it('asks one way without a return date, and passes several airports on', async () => {
@@ -222,6 +227,19 @@ describe('searchFlights', () => {
 			},
 		],
 		['no JSON at all', 'oops'],
+		['an empty answer', {}],
+		[
+			'a search still running',
+			{
+				search_metadata: { status: 'Processing' },
+			},
+		],
+		[
+			'a finished search without a list of flights',
+			{
+				search_metadata: { status: 'Success' },
+			},
+		],
 	])('refuses an answer that does not read, and stores nothing: %s', async (_, body) => {
 		vi.stubGlobal('fetch', vi.fn(async () => typeof body === 'string'
 			? new Response(body)
@@ -242,6 +260,19 @@ describe('searchFlights', () => {
 		vi.stubGlobal('fetch', vi.fn(async () => answer({ error: 'Invalid API key.' }, 401)))
 
 		await expect(searchFlights(ask)).rejects.toMatchObject({ kind: 'not-configured', provider: 'serpapi-flights' })
+	})
+
+	it('says a refused key is not set up even when an old answer is kept', async () => {
+		vi.stubGlobal('fetch', vi.fn(async () => answer(berlinLisbon)))
+		await searchFlights(ask)
+		await database.execute('UPDATE lookup_cache SET expires_at = 0 WHERE provider = \'serpapi-flights\'')
+		vi.stubGlobal('fetch', vi.fn(async () => answer({ error: 'Invalid API key.' }, 401)))
+
+		await expect(searchFlights(ask)).rejects.toMatchObject({ kind: 'not-configured', provider: 'serpapi-flights' })
+
+		// A busy server still answers from the old copy, with the date it was read.
+		vi.stubGlobal('fetch', vi.fn(async () => new Response('busy', { status: 503 })))
+		expect((await searchFlights(ask)).offers).toHaveLength(3)
 	})
 
 	it('names a used-up plan or a busy server for what they are', async () => {

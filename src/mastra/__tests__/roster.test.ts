@@ -176,6 +176,7 @@ describe('the fleet', () => {
 		expect(flying).not.toContain('Kiwi')
 		const watching = await dealWatch.getInstructions()
 		expect(watching).toContain('compare like with like')
+		expect(watching).toContain('never with a booked round trip\'s price')
 		expect(watching).toContain('A run that saw no price, could not ask a source, or found nothing changed writes nothing')
 		expect(await concierge.getInstructions()).toContain('start that work over from the question')
 		expect(await itinerary.getInstructions()).toContain('goes on a day without a rain or storm flag when another day of the trip is free of them')

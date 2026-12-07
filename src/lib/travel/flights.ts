@@ -171,14 +171,17 @@ export async function searchFlights({ from, to, departs, returns, adults, curren
 		}
 		if (!body.success)
 			throw new LookupError('upstream-invalid', 'serpapi-flights', 'SerpApi gave an answer that cannot be read')
-		const { error } = body.data
+		const { error, search_metadata: metadata, best_flights: best, other_flights: other } = body.data
 		const found = [
-			...body.data.best_flights ?? [],
-			...body.data.other_flights ?? [],
+			...best ?? [],
+			...other ?? [],
 		]
 		// Google's own words, such as an airport it does not know. Not stored.
 		if (error && !NOTHING_FOUND.test(error))
 			throw new Error(`Google Flights could not search: ${error}`)
+		// Only a finished search with a list of flights, or Google's "no results", is an answer: anything else is not stored as "no flights".
+		if (!error && (metadata?.status !== 'Success' || (best === undefined && other === undefined)))
+			throw new LookupError('upstream-invalid', 'serpapi-flights', 'SerpApi gave an answer that cannot be read')
 		const retrievedAt = new Date().toISOString()
 		const offers = toOffers(body.data, upper, retrievedAt)
 		// Flights were found but none reads: a changed answer, not "no flights".

@@ -262,7 +262,8 @@ export function createLookupCache(client: Client, limits: Record<string, number>
 			})
 		}
 		catch (error) {
-			if (stored)
+			// A key taken away or refused is said as it is, not hidden behind an old answer.
+			if (stored && !(error instanceof LookupError && error.kind === 'not-configured'))
 				return JSON.parse(String(stored.data)) as T
 			throw namedFailure(error, provider)
 		}
