@@ -167,6 +167,8 @@ export const planTripTool = createTool({
 			const { plan, issues, provisional } = earlier
 				? withKeptDays(planned, earlier, asked)
 				: planned
+			// A sum that priced a day the merge left out is no sum of this plan.
+			const pricedLeftOut = Boolean(earlier && costs && planned.plan.days.some(day => day.date < asked.startDate || day.date > asked.endDate))
 			// Kept as checked, so that save_plan can put this plan on the trip and not a retyped one.
 			const planId = traveler.tripId
 				? await plans.keep(traveler.tripId, { plan, issues, provisional }).catch((error) => {
@@ -193,15 +195,19 @@ export const planTripTool = createTool({
 					repaired,
 					// Only with a budget. Added up by code from costs the budget agent named.
 					// With kept days, only the new days are in the sum, so it is not held against the whole budget.
-					costs: costs && keptDays.length > 0
-						? {
-								...costs,
-								withinBudget: undefined,
-								onlyFor: `${asked.startDate} to ${asked.endDate}: the kept days' costs are not in this sum, so it says nothing about the whole trip's budget.`,
-							}
-						: costs,
+					costs: pricedLeftOut
+						? null
+						: costs && keptDays.length > 0
+							? {
+									...costs,
+									withinBudget: undefined,
+									onlyFor: `${asked.startDate} to ${asked.endDate}: the kept days' costs are not in this sum, so it says nothing about the whole trip's budget.`,
+								}
+							: costs,
 					// What a failed lookup kept out of the plan. The travelers should hear it.
-					notConsidered,
+					notConsidered: pricedLeftOut
+						? [...notConsidered, 'The costs were worked out with a day that was not asked for, so they are left out; ask again for them.']
+						: notConsidered,
 				},
 			}
 		}

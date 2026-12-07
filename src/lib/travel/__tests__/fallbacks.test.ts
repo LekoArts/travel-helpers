@@ -193,12 +193,14 @@ describe('finding a position', () => {
 				],
 			},
 		}
-		const street = await findLocation('Rua Augusta 900, Lisbon, sure')
+		const street = await findLocation('Rua Augusta, Lisbon, sure')
+		const houseMissing = await findLocation('Rua Augusta 900, Lisbon')
 
 		expect(unsure?.unsure).toContain('did not find "Seoul Square, Seoul" itself')
 		expect(sure).not.toHaveProperty('unsure')
 		expect(address).not.toHaveProperty('unsure')
 		expect(street).not.toHaveProperty('unsure')
+		expect(houseMissing?.unsure).toContain('did not find "Rua Augusta 900, Lisbon" itself')
 	})
 
 	it('does not ask the second source after a good answer', async () => {

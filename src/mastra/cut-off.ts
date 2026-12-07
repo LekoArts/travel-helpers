@@ -7,8 +7,10 @@ interface Postable {
 /** Words of this code only, posted when a deploy stops the server mid-answer. */
 export const CUT_OFF = 'I am being restarted for an update, and what I was working on here stopped with it. Send "go on" in a minute and I will pick it up again.'
 
-// Conversations with a run or a background job going, and how many in each.
-const busy = new Map<string, { thread: Postable, count: number }>()
+// Conversations with a run or a background job going, and how many in each. One map per process, however often this module is loaded.
+const shared = globalThis as { [key: symbol]: Map<string, { thread: Postable, count: number }> | undefined }
+const KEY = Symbol.for('travel-helpers.busy-conversations')
+const busy = shared[KEY] ??= new Map()
 
 /** Marks a conversation as having work going until the returned function is called. */
 export function working(thread: Postable): () => void {
@@ -27,7 +29,8 @@ export function working(thread: Postable): () => void {
 }
 
 /**
- * Tells every conversation with work going that it was cut off. A deploy
+ * Tells every conversation with work going that it was cut off. Best effort:
+ * the server's own shutdown does not wait for these posts. A deploy
  * stops the old server within seconds, and a run or a day plan stops with it:
  * without this the traveler waits for an answer that never comes.
  */

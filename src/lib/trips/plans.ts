@@ -196,12 +196,19 @@ export function planPage({ plan, issues, provisional, madeAt }: KeptPlan): strin
 export function withKeptDays(fresh: CheckedPlan, earlier: KeptPlan, asked: { startDate: string, endDate: string }): CheckedPlan {
 	const inside = (date: string) => date >= asked.startDate && date <= asked.endDate
 	const keptDays = earlier.plan.days.filter(day => !inside(day.date))
-	if (keptDays.length === 0)
+	const strays = fresh.plan.days.filter(day => !inside(day.date)).map(day => day.date)
+	if (keptDays.length === 0 && strays.length === 0)
 		return fresh
 	const kept = new Set(keptDays.map(day => day.date))
-	const strays = fresh.plan.days.filter(day => !inside(day.date)).map(day => day.date)
 	const checkedOn = new Date(earlier.madeAt).toISOString().slice(0, 10)
-	const fromEarlier = (line: string) => `From the plan checked on ${checkedOn}: ${line}`
+	// A line already marked as an earlier plan's goes on as it is; what an earlier merge said about its own days does not go on.
+	const fromEarlier = (line: string) => line.startsWith('From the plan checked on ')
+		? line
+		: `From the plan checked on ${checkedOn}: ${line}`
+	const bookkeeping = /^(?:\S.* kept from the plan checked on |The planner also wrote )/
+	const earlierLines = (lines: string[]) => kept.size > 0
+		? lines.filter(line => !bookkeeping.test(line)).map(fromEarlier)
+		: []
 	return {
 		plan: {
 			days: [
@@ -210,15 +217,17 @@ export function withKeptDays(fresh: CheckedPlan, earlier: KeptPlan, asked: { sta
 			].sort((a, b) => a.date.localeCompare(b.date)),
 			assumptions: [
 				...fresh.plan.assumptions,
-				`${[...kept].sort().join(', ')} kept from the plan checked on ${checkedOn}.`,
+				...(kept.size > 0
+					? [`${[...kept].sort().join(', ')} kept from the plan checked on ${checkedOn}.`]
+					: []),
 				...(strays.length > 0
 					? [`The planner also wrote ${strays.join(', ')}, which was not asked for; left out.`]
 					: []),
-				...earlier.plan.assumptions.map(fromEarlier),
+				...earlierLines(earlier.plan.assumptions),
 			],
 			unknowns: [
 				...fresh.plan.unknowns,
-				...earlier.plan.unknowns.map(fromEarlier),
+				...earlierLines(earlier.plan.unknowns),
 			],
 		},
 		issues: [

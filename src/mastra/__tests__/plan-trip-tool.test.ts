@@ -557,11 +557,112 @@ describe('plan_trip', () => {
 		expect(merged!.plan.assumptions).toContainEqual(expect.stringMatching(/^The planner also wrote 2027-03-13, which was not asked for; left out\.$/))
 		expect(merged!.plan.assumptions).toContainEqual(expect.stringMatching(/: Hotel near Rossio$/))
 		expect(merged!.plan.unknowns).toContainEqual(expect.stringMatching(/: Whether Ramiro takes walk-ins$/))
+		// The sum priced the Saturday that was left out, so it is no sum of this plan.
+		const result = answer.result as unknown as { costs: unknown, notConsidered: string[] }
+		expect(result.costs).toBeNull()
+		expect(result.notConsidered).toContainEqual(expect.stringContaining('a day that was not asked for'))
+	})
+
+	it('says a sum covers only the new days when others are kept, and gives no verdict on the whole budget', async () => {
+		const { plans } = await import('../../lib/trips/plans')
+		const saturday = checked.plan.days[0]!
+		const earlierId = await plans.keep('t1', {
+			plan: planSchema.parse({
+				days: [
+					saturday,
+					{ ...saturday, date: '2027-03-14' },
+				],
+				assumptions: [],
+				unknowns: [],
+			}),
+			issues: [],
+			provisional: [],
+		})
+		const fleet = fleetWith(async () => ({
+			status: 'success',
+			result: {
+				...checked,
+				plan: {
+					...checked.plan,
+					days: [
+						{ ...saturday, date: '2027-03-14' },
+					],
+				},
+				provisional: [],
+				costs: {
+					currency: 'EUR',
+					total: 90,
+					estimated: 90,
+					perPerson: 90,
+					perDay: 90,
+					byCategory: {},
+					lines: [],
+					ratesFrom: '2026-12-07',
+					rounding: '',
+					budget: 600,
+					withinBudget: true,
+				},
+			},
+		}))
+		fleet.ready()
+
+		const answer = await plan(fleet.mastra, undefined, inPost, {
+			...input,
+			keep: earlierId,
+			limits: { startDate: '2027-03-14', endDate: '2027-03-14', fixed: [] },
+		})
+
 		expect((answer.result as unknown as { costs: unknown }).costs).toMatchObject({
 			total: 90,
 			withinBudget: undefined,
-			onlyFor: expect.stringContaining('2027-03-14 to 2027-03-15'),
+			onlyFor: expect.stringContaining('2027-03-14 to 2027-03-14'),
 		})
+	})
+
+	it('drops a day the planner wrote outside the asked dates even when no earlier day is kept, and does not stack provenance', async () => {
+		const { withKeptDays } = await import('../../lib/trips/plans')
+		const saturday = checked.plan.days[0]!
+		const earlier = {
+			tripId: 't1',
+			madeAt: Date.parse('2026-12-01T10:00:00Z'),
+			issues: [],
+			provisional: [],
+			plan: planSchema.parse({
+				days: [saturday],
+				assumptions: ['2027-03-12 kept from the plan checked on 2026-11-30.', 'From the plan checked on 2026-11-30: Hotel near Rossio'],
+				unknowns: [],
+			}),
+		}
+		const fresh = {
+			plan: planSchema.parse({
+				days: [
+					saturday,
+					{ ...saturday, date: '2027-03-14' },
+				],
+				assumptions: [],
+				unknowns: [],
+			}),
+			issues: [],
+			provisional: [],
+		}
+
+		const all = withKeptDays(fresh, earlier, { startDate: '2027-03-13', endDate: '2027-03-13' })
+		expect(all.plan.days.map(day => day.date)).toEqual(['2027-03-13'])
+		expect(all.plan.assumptions).toEqual(['The planner also wrote 2027-03-14, which was not asked for; left out.'])
+
+		const some = withKeptDays({
+			...fresh,
+			plan: planSchema.parse({
+				...fresh.plan,
+				days: [
+					{ ...saturday, date: '2027-03-14' },
+				],
+			}),
+		}, earlier, { startDate: '2027-03-14', endDate: '2027-03-14' })
+		expect(some.plan.assumptions).toEqual([
+			'2027-03-13 kept from the plan checked on 2026-12-01.',
+			'From the plan checked on 2026-11-30: Hotel near Rossio',
+		])
 	})
 
 	it('refuses to keep days from a plan made for another trip', async () => {

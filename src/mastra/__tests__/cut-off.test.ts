@@ -56,4 +56,13 @@ describe('telling a conversation its answer was cut off', () => {
 		expect(errors).toHaveLength(1)
 		expect(fine.post).toHaveBeenCalledOnce()
 	})
+	it('shares the conversations with work going across reloads of the module, as the one listener sees them', async () => {
+		vi.resetModules()
+		const reloaded = await import('../cut-off')
+		const trip = conversation('reloaded')
+		reloaded.working(trip)
+
+		expect(await tellCutOff(() => {})).toBe(1)
+		expect(trip.post).toHaveBeenCalledOnce()
+	})
 })

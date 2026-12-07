@@ -352,9 +352,14 @@ const COARSE_MATCHES = new Set(['match_by_postcode', 'match_by_city_or_disrict',
  * Whether Geoapify says its match is not the place asked for: "Seoul Square,
  * Seoul" came back as Seoul itself, matched by the city with confidence 0.5.
  */
-function isUnsure(rank: { confidence?: number, match_type?: string } | undefined): boolean {
-	// A street or a building matched with the house number off is still the place asked for; a postcode, a city or a country is not.
-	return rank !== undefined && ((rank.confidence ?? 1) < 0.5 || COARSE_MATCHES.has(rank.match_type ?? ''))
+function isUnsure(rank: { confidence?: number, match_type?: string } | undefined, asked: string): boolean {
+	if (rank === undefined)
+		return false
+	// A street asked for and found is fine; an address whose house the map did not find, only its street, is not.
+	const housePart = /\d/.test(asked.split(',')[0] ?? '')
+	return (rank.confidence ?? 1) < 0.5
+		|| COARSE_MATCHES.has(rank.match_type ?? '')
+		|| (rank.match_type === 'match_by_street' && housePart)
 }
 
 /**
@@ -390,7 +395,7 @@ export async function findLocation(text: string): Promise<FoundLocation | undefi
 			...(found.city && { city: found.city }),
 			timezone: found.timezone?.name ?? '',
 			source: SOURCE,
-			...(isUnsure(found.rank) && {
+			...(isUnsure(found.rank, text) && {
 				unsure: `The map did not find "${text}" itself and gave ${found.name
 					? `"${found.name}"`
 					: 'a place'} (${found.formatted ?? 'no address'}) instead, which may be the town around it or another place of a similar name. Do not use its position as the place asked for: ask again with the street or district, or find the place by its own name.`,
