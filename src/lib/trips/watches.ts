@@ -1,3 +1,5 @@
+import { toLocal, toUtc } from '../travel/zones'
+
 /** The workflow a watch runs. One run checks one trip with one scout. */
 export const WATCH_WORKFLOW = 'scout-trip'
 
@@ -93,6 +95,18 @@ function endOf(until: string, now: number): number | undefined {
 		: end
 }
 
+/** The schedule's next run after `now`, at 07:00 Berlin time; weekly ones on a Monday. */
+function nextRun(every: Every, now: number): number {
+	for (let days = 0; days <= 8; days++) {
+		const day = toLocal(new Date(now + days * DAY_MS), TIMEZONE).slice(0, 10)
+		const at = toUtc(`${day}T07:00`, TIMEZONE)!.getTime()
+		const monday = new Date(`${day}T00:00:00Z`).getUTCDay() === 1
+		if (at > now && (every === 'daily' || monday))
+			return at
+	}
+	throw new Error('No run within eight days')
+}
+
 /** A day of the calendar, written as YYYY-MM-DD. */
 function isDay(text: string): boolean {
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(text))
@@ -132,6 +146,12 @@ export async function startWatch(schedules: WatchSchedules, tripId: string, scou
 		: lastDay
 	if (endAt === undefined)
 		return { started: false, reason: 'The trip\'s last day must be a date in the future, written as YYYY-MM-DD.' }
+	// The scheduler ends a schedule at once when its first run would come after its end, and says nothing.
+	if (nextRun(every, now) > endAt) {
+		return { started: false, reason: `This watch would never run: its next run comes after the trip's last day, ${until}.${every === 'weekly'
+			? ' A daily one would.'
+			: ''}` }
+	}
 	if (isRuleKind(scout)) {
 		if (!place)
 			return { started: false, reason: 'This watch needs the destination and the trip\'s first day.' }

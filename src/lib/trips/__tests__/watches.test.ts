@@ -127,6 +127,22 @@ describe('watches', () => {
 		expect(stored).toEqual([])
 	})
 
+	it('refuses a watch whose first run would come after the trip ends, which the scheduler would end without a word', async () => {
+		const { stored, schedules } = fakeSchedules()
+		// NOW is Thursday 3 December 2026, 13:00 in Berlin: the next Monday run is 7 December at 07:00.
+		const weekly = await startWatch(schedules, 't1', 'event-scout', 'weekly', '2026-12-06', NOW)
+		const sameDay = await startWatch(schedules, 't1', 'event-scout', 'daily', '2026-12-03', NOW)
+
+		expect(weekly).toEqual({
+			started: false,
+			reason: expect.stringContaining('A daily one would.'),
+		})
+		expect(sameDay).toMatchObject({ started: false })
+		expect(stored).toEqual([])
+		expect(await startWatch(schedules, 't1', 'event-scout', 'weekly', '2026-12-07', NOW)).toMatchObject({ started: true })
+		expect(await startWatch(schedules, 't1', 'deal-watch', 'daily', '2026-12-04', NOW)).toMatchObject({ started: true })
+	})
+
 	it('stops only the named scout on the named trip', async () => {
 		const { schedules } = fakeSchedules()
 		await startWatch(schedules, 't1', 'event-scout', 'daily', '2027-03-19', NOW)
