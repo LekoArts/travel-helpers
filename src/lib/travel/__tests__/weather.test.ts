@@ -1,6 +1,96 @@
 import type { HistoricalWeatherResponse, SeasonalForecastResponse } from '../weather'
-import { describe, expect, it } from 'vitest'
-import { aggregateHistoricalData, analyzeSeasonalForecast, keepTravelWindow } from '../weather'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { aggregateHistoricalData, analyzeSeasonalForecast, fetchHistoricalWeather, keepTravelWindow, pastWindows } from '../weather'
+
+vi.mock('../../db', async () => {
+	const { createClient } = await import('@libsql/client')
+	return {
+		database: createClient({ url: ':memory:' }),
+	}
+})
+
+afterEach(() => {
+	vi.unstubAllGlobals()
+})
+
+describe('pastWindows', () => {
+	const now = new Date('2026-12-07T12:00:00Z')
+
+	it('asks for the trip\'s days in each of the last five years, and nothing between', () => {
+		expect(pastWindows('2027-04-10', '2027-04-13', 5, now)).toEqual([
+			{ start: '2021-04-10', end: '2021-04-13' },
+			{ start: '2022-04-10', end: '2022-04-13' },
+			{ start: '2023-04-10', end: '2023-04-13' },
+			{ start: '2024-04-10', end: '2024-04-13' },
+			{ start: '2025-04-10', end: '2025-04-13' },
+		])
+	})
+
+	it('runs a window over the new year into the next, and ends it in the past', () => {
+		expect(pastWindows('2026-12-28', '2027-01-03', 5, now)).toEqual([
+			{ start: '2021-12-28', end: '2022-01-03' },
+			{ start: '2022-12-28', end: '2023-01-03' },
+			{ start: '2023-12-28', end: '2024-01-03' },
+			{ start: '2024-12-28', end: '2025-01-03' },
+		])
+	})
+
+	it('takes 28 February for 29 February in a year without it', () => {
+		expect(pastWindows('2028-02-29', '2028-03-01', 2, now)).toEqual([
+			{ start: '2024-02-29', end: '2024-03-01' },
+			{ start: '2025-02-28', end: '2025-03-01' },
+		])
+	})
+})
+
+describe('fetchHistoricalWeather', () => {
+	it('fetches each year\'s window at once and puts them together in order', async () => {
+		const asked: string[] = []
+		vi.stubGlobal('fetch', vi.fn(async (url: URL | string) => {
+			const start = new URL(String(url)).searchParams.get('start_date')!
+			asked.push(start)
+			await new Promise(resolve => setTimeout(resolve, start.startsWith('2023')
+				? 10
+				: 0))
+			return new Response(JSON.stringify({
+				latitude: 1,
+				longitude: 2,
+				elevation: 3,
+				daily: {
+					time: [start],
+					temperature_2m_max: [20],
+					temperature_2m_min: [10],
+					temperature_2m_mean: [15],
+					precipitation_sum: [0],
+					weather_code: [0],
+					sunshine_duration: [1],
+					daylight_duration: [2],
+				},
+				daily_units: {
+					time: 'iso8601',
+					temperature_2m_max: '°C',
+					temperature_2m_min: '°C',
+					temperature_2m_mean: '°C',
+					precipitation_sum: 'mm',
+					weather_code: 'wmo code',
+					sunshine_duration: 's',
+					daylight_duration: 's',
+				},
+			}))
+		}))
+
+		const answer = await fetchHistoricalWeather({
+			latitude: 1,
+			longitude: 2,
+			startDate: '2027-04-10',
+			endDate: '2027-04-13',
+		}, 3)
+
+		expect(asked).toHaveLength(3)
+		expect(answer.daily.time).toEqual(['2023-04-10', '2024-04-10', '2025-04-10'])
+		expect(answer.daily.temperature_2m_max).toEqual([20, 20, 20])
+	})
+})
 
 describe('weather utilities', () => {
 	describe('aggregateHistoricalData', () => {

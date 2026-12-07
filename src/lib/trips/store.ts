@@ -28,6 +28,7 @@ export function createDatabaseTripStore(client: Client): TripStore {
 	const prepare = () => ready ??= client.batch([
 		'CREATE TABLE IF NOT EXISTS trips (id TEXT PRIMARY KEY, forum_id TEXT NOT NULL, post_id TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL)',
 		'CREATE TABLE IF NOT EXISTS trip_members (trip_id TEXT NOT NULL, person_id TEXT NOT NULL, PRIMARY KEY (trip_id, person_id))',
+		'CREATE INDEX IF NOT EXISTS trip_members_person ON trip_members (person_id, trip_id)',
 	], 'write').catch((error) => {
 		ready = undefined
 		throw error
@@ -37,18 +38,15 @@ export function createDatabaseTripStore(client: Client): TripStore {
 		async tripForPost(forumId, postId) {
 			await prepare()
 			// Two first messages can arrive together; the unique post id keeps one trip.
-			await client.execute({
-				sql: 'INSERT INTO trips (id, forum_id, post_id, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (post_id) DO NOTHING',
+			// The update changes nothing; it is there so the trip that was there comes back, in one round trip.
+			const { rows } = await client.execute({
+				sql: 'INSERT INTO trips (id, forum_id, post_id, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (post_id) DO UPDATE SET post_id = excluded.post_id RETURNING id, forum_id',
 				args: [
 					randomUUID(),
 					forumId,
 					postId,
 					Date.now(),
 				],
-			})
-			const { rows } = await client.execute({
-				sql: 'SELECT id, forum_id FROM trips WHERE post_id = ?',
-				args: [postId],
 			})
 			return {
 				id: String(rows[0].id),

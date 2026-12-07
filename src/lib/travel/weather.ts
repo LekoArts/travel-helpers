@@ -183,40 +183,65 @@ export interface WeatherData {
 	forecast?: WeatherForecastComparison
 }
 
+/** The same day of the month in another year; 29 February becomes the 28th in a year without it. */
+function inYear(date: string, year: number): string {
+	const monthDay = date.slice(5)
+	const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+	return `${year}-${monthDay === '02-29' && !leap
+		? '02-28'
+		: monthDay}`
+}
+
 /**
- * Fetches historical weather data from Open-Meteo API for a given date range across multiple years (5 years by default)
+ * The trip's days in each of the last `yearsBack` years, one window a year
+ * (a window over the new year runs into the next). Only those days are
+ * fetched, all windows at once; a past year's weather does not change, so
+ * each window is kept a month.
+ */
+export function pastWindows(startDate: string, endDate: string, yearsBack = 5, now = new Date()): { start: string, end: string }[] {
+	const lastYear = now.getUTCFullYear() - 1
+	const span = Number(endDate.slice(0, 4)) - Number(startDate.slice(0, 4))
+	return Array.from({ length: yearsBack - span }, (_, i) => lastYear - span - i)
+		.reverse()
+		.map(year => ({
+			start: inYear(startDate, year),
+			end: inYear(endDate, year + span),
+		}))
+}
+
+/**
+ * Fetches the weather of the trip's days in past years from Open-Meteo's archive (5 years by default)
  */
 export async function fetchHistoricalWeather(
 	params: HistoricalWeatherParams,
 	yearsBack = 5,
 ): Promise<HistoricalWeatherResponse> {
 	const { latitude, longitude, startDate, endDate } = params
-	const currentYear = new Date().getFullYear()
-
-	// Calculate the earliest year we need data for
-	const earliestYear = currentYear - yearsBack
-	const adjustedStartDate = startDate.replace(/^\d{4}/, earliestYear.toString())
-
-	// Use the previous year for the end date (current year - 1)
-	const endYear = currentYear - 1
-	const adjustedEndDate = endDate.replace(/^\d{4}/, endYear.toString())
-
-	const url = new URL('https://archive-api.open-meteo.com/v1/archive')
-	url.searchParams.set('latitude', latitude.toString())
-	url.searchParams.set('longitude', longitude.toString())
-	url.searchParams.set('start_date', adjustedStartDate)
-	url.searchParams.set('end_date', adjustedEndDate)
-	url.searchParams.set('daily', DAILY_FIELDS.join(','))
-	url.searchParams.set('timezone', 'auto')
-
-	const { data } = await cachedJson({
-		provider: 'open-meteo',
-		key: `v2:archive:${latitude},${longitude}:${adjustedStartDate}:${adjustedEndDate}`,
-		maxAgeMs: 86400000,
-		url,
-		schema: historicalWeatherSchema,
-	})
-	return data as HistoricalWeatherResponse
+	const years = await Promise.all(pastWindows(startDate, endDate, yearsBack).map(async ({ start, end }) => {
+		const url = new URL('https://archive-api.open-meteo.com/v1/archive')
+		url.searchParams.set('latitude', latitude.toString())
+		url.searchParams.set('longitude', longitude.toString())
+		url.searchParams.set('start_date', start)
+		url.searchParams.set('end_date', end)
+		url.searchParams.set('daily', DAILY_FIELDS.join(','))
+		url.searchParams.set('timezone', 'auto')
+		const { data } = await cachedJson({
+			provider: 'open-meteo',
+			key: `v3:archive:${latitude},${longitude}:${start}:${end}`,
+			maxAgeMs: 30 * 86400000,
+			url,
+			schema: historicalWeatherSchema,
+		})
+		return data as HistoricalWeatherResponse
+	}))
+	const [first] = years
+	if (!first)
+		throw new Error('No past year to compare these dates with.')
+	const daily = Object.fromEntries(['time', ...DAILY_FIELDS].map(field => [
+		field,
+		years.flatMap(year => year.daily[field as keyof DailyWeatherData] as (string | number)[]),
+	])) as unknown as DailyWeatherData
+	return { ...first, daily }
 }
 
 /** Whole days from today until the trip starts; negative once it has started. */
@@ -477,49 +502,49 @@ export async function getWeatherData(
 ): Promise<WeatherData> {
 	if (!(Date.parse(`${startDate}T00:00:00Z`) <= Date.parse(`${endDate}T00:00:00Z`)))
 		throw new Error('The end date must not be before the start date.')
-	const historicalData = await fetchHistoricalWeather({
-		latitude,
-		longitude,
-		startDate,
-		endDate,
-	})
+	const forecastType = getForecastType(startDate)
+	const [historicalData, forecastData] = await Promise.all([
+		fetchHistoricalWeather({
+			latitude,
+			longitude,
+			startDate,
+			endDate,
+		}),
+		forecastType === 'unavailable'
+			? undefined
+			// The seasonal outlook is optional; typical weather still answers without it.
+			: fetchSeasonalForecast({
+					latitude,
+					longitude,
+					startDate,
+					endDate,
+				}).catch(() => undefined),
+	])
 
 	const historicalStats = aggregateHistoricalData(keepTravelWindow(historicalData, startDate, endDate))
 
 	let forecastComparison: WeatherForecastComparison | undefined
-
-	try {
-		const forecastType = getForecastType(startDate)
-
-		if (forecastType === 'unavailable') {
-			forecastComparison = {
-				expectedTempAnomaly: 0,
-				expectedPrecipitationAnomaly: 0,
-				interpretation: {
-					temperature: 'normal',
-					precipitation: 'normal',
-				},
-				forecastType: 'unavailable',
-				reason: daysUntil(startDate) < 0
-					? 'Forecast not available for past dates'
-					: 'Forecast only available up to 7 months in advance',
-			}
-		}
-		else {
-			const forecastData = await fetchSeasonalForecast({
-				latitude,
-				longitude,
-				startDate,
-				endDate,
-			})
-
-			if (forecastData) {
-				forecastComparison = analyzeSeasonalForecast(forecastData, forecastType)
-			}
+	if (forecastType === 'unavailable') {
+		forecastComparison = {
+			expectedTempAnomaly: 0,
+			expectedPrecipitationAnomaly: 0,
+			interpretation: {
+				temperature: 'normal',
+				precipitation: 'normal',
+			},
+			forecastType: 'unavailable',
+			reason: daysUntil(startDate) < 0
+				? 'Forecast not available for past dates'
+				: 'Forecast only available up to 7 months in advance',
 		}
 	}
-	catch {
-		// The seasonal outlook is optional; typical weather still answers without it.
+	else if (forecastData) {
+		try {
+			forecastComparison = analyzeSeasonalForecast(forecastData, forecastType)
+		}
+		catch {
+			// An outlook that cannot be read is left out, as one that did not come.
+		}
 	}
 
 	return {

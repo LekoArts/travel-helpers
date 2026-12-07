@@ -2,7 +2,6 @@ import type { ToolsInput } from '@mastra/core/agent'
 import process from 'node:process'
 import { createCodeMode, isProviderTool, webSearchTool } from '@mastra/core/tools'
 import { PlatformSandbox } from '@mastra/platform'
-import { knowledge } from './knowledge'
 import { PlatformCodeModeTransport } from './platform-code-mode-transport'
 
 /**
@@ -31,17 +30,16 @@ const transport = new PlatformCodeModeTransport()
  * tool call comes back to the host, where the real Mastra tool runs. When Code
  * Mode is unavailable the tools come back unchanged and no instructions are
  * added. Web search is run by the model's provider, not on the host, so a
- * program cannot call it: it stays a direct tool only.
+ * program cannot call it: it stays a direct tool only. Knowledge tools are
+ * direct tools already; repeating their schemas here cost every step about
+ * 2,000 tokens, so programs do not get them.
  */
 export function codeMode(tools: ToolsInput): { tools: ToolsInput, instructions: string } {
 	if (!sandbox)
 		return { tools, instructions: '' }
 
 	const { tool, instructions } = createCodeMode({
-		tools: {
-			...Object.fromEntries(Object.entries(tools).filter(([, tool]) => tool !== webSearchTool && !isProviderTool(tool))),
-			...knowledge?.createTools(),
-		},
+		tools: Object.fromEntries(Object.entries(tools).filter(([, tool]) => tool !== webSearchTool && !isProviderTool(tool))),
 		sandbox,
 		timeout: 180_000,
 		maxCalls: 40,
@@ -53,6 +51,6 @@ export function codeMode(tools: ToolsInput): { tools: ToolsInput, instructions: 
 
 	return {
 		tools: { ...tools, [tool.id]: tool },
-		instructions: `${instructions}\n\nWeb search is not among the functions a program can call: call web_search directly.`,
+		instructions: `${instructions}\n\nWeb search is not among the functions a program can call: call web_search directly. Knowledge is not among them either: call the knowledge_ tools directly.`,
 	}
 }

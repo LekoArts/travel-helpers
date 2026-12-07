@@ -66,6 +66,23 @@ describe('code mode', () => {
 		expect(mode.instructions).toContain('call web_search directly')
 	})
 
+	it('keeps Knowledge tools out of programs, as the agent holds them directly', async () => {
+		vi.stubEnv('MASTRA_PROJECT_ID', platformEnv.MASTRA_PROJECT_ID)
+		vi.stubEnv('MASTRA_ENVIRONMENT_ID', platformEnv.MASTRA_ENVIRONMENT_ID)
+		vi.stubEnv('MASTRA_PLATFORM_ACCESS_TOKEN', platformEnv.MASTRA_PLATFORM_ACCESS_TOKEN)
+		vi.stubEnv('MASTRA_ORGANIZATION_ID', 'org-test')
+		vi.stubEnv('MASTRA_KNOWLEDGE_INSTANCE_ID', 'kn-test')
+
+		const { codeMode } = await import('../code-mode')
+		const mode = codeMode({
+			alpha: { id: 'alpha' },
+		} as never)
+
+		expect(mode.instructions).toContain('external_alpha')
+		expect(mode.instructions).not.toContain('external_knowledge_')
+		expect(mode.instructions).toContain('call the knowledge_ tools directly')
+	})
+
 	it('gives every specialist and scout code mode, and leaves the concierge direct', async () => {
 		vi.stubEnv('MASTRA_PROJECT_ID', platformEnv.MASTRA_PROJECT_ID)
 		vi.stubEnv('MASTRA_ENVIRONMENT_ID', platformEnv.MASTRA_ENVIRONMENT_ID)

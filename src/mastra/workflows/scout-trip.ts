@@ -167,7 +167,8 @@ export function createScoutTrip({ ledger, states, forecast, hazards, zone, tell,
 				told: [],
 			}
 		}
-		const fresh = findings.filter(f => hold.keys.includes(f.key))
+		const held = new Set(hold.keys)
+		const fresh = findings.filter(f => held.has(f.key))
 		let handed: HandedOver | undefined
 		let givenUp: string[] = []
 		try {

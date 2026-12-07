@@ -133,6 +133,7 @@ export function createLookupCache(client: Client, limits: Record<string, number>
 	let ready: Promise<unknown> | undefined
 	const tables = (): Promise<unknown> => ready ??= client.batch([
 		'CREATE TABLE IF NOT EXISTS lookup_cache (provider TEXT NOT NULL, key TEXT NOT NULL, data TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY (provider, key))',
+		'CREATE INDEX IF NOT EXISTS lookup_cache_expires ON lookup_cache (expires_at)',
 		'CREATE TABLE IF NOT EXISTS provider_calls (provider TEXT NOT NULL, day TEXT NOT NULL, calls INTEGER NOT NULL, PRIMARY KEY (provider, day))',
 		'CREATE TABLE IF NOT EXISTS provider_turns (provider TEXT PRIMARY KEY, next_at INTEGER NOT NULL)',
 	], 'write').catch((error: unknown) => {

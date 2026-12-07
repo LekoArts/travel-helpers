@@ -38,9 +38,10 @@ export interface PlanStore {
 
 export function createDatabasePlanStore(client: Client, now: () => number = Date.now): PlanStore {
 	let ready: Promise<unknown> | undefined
-	const prepare = () => ready ??= client.execute(
+	const prepare = () => ready ??= client.batch([
 		'CREATE TABLE IF NOT EXISTS checked_plans (id TEXT PRIMARY KEY, trip_id TEXT NOT NULL, plan TEXT NOT NULL, issues TEXT NOT NULL, made_at INTEGER NOT NULL)',
-	).catch((error) => {
+		'CREATE INDEX IF NOT EXISTS checked_plans_made ON checked_plans (made_at)',
+	], 'write').catch((error) => {
 		ready = undefined
 		throw error
 	})

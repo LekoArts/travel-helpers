@@ -49,14 +49,41 @@ export interface FindingLedger {
 
 export type FindingStatus = 'open' | 'held' | 'posting' | 'told' | 'skipped'
 
+/** Statements sent to the database in one batch, at most. */
+const BATCH = 200
+
+/** A told or skipped finding is kept this long, so it is not told again; past it, the trip is long over. */
+const SETTLED_KEPT_MS = 365 * 24 * 60 * 60 * 1000
+
+/** `items` in runs of `BATCH`, so no batch and no `IN` list grows without bound. */
+function chunks<T>(items: T[]): T[][] {
+	return Array.from({
+		length: Math.ceil(items.length / BATCH),
+	}, (_, i) => items.slice(i * BATCH, (i + 1) * BATCH))
+}
+
 export function createDatabaseFindingLedger(client: Client, now: () => number = Date.now): FindingLedger {
 	let ready: Promise<unknown> | undefined
-	const prepare = () => ready ??= client.execute(
+	const prepare = () => ready ??= client.batch([
 		'CREATE TABLE IF NOT EXISTS scout_finding_ledger (trip_id TEXT NOT NULL, agent_id TEXT NOT NULL, key TEXT NOT NULL, status TEXT NOT NULL, hold_id TEXT NOT NULL, offers INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, PRIMARY KEY (trip_id, agent_id, key))',
-	).catch((error) => {
+		'CREATE INDEX IF NOT EXISTS scout_finding_ledger_at ON scout_finding_ledger (status, at)',
+	], 'write').catch((error) => {
 		ready = undefined
 		throw error
 	})
+	// Findings settled long ago are dropped at most once a day, and no run waits for it.
+	let tidiedAt: number | undefined
+	const tidy = () => {
+		if (tidiedAt !== undefined && now() - tidiedAt < 24 * 60 * 60 * 1000)
+			return
+		tidiedAt = now()
+		client.execute({
+			sql: 'DELETE FROM scout_finding_ledger WHERE status IN (\'told\', \'skipped\') AND at < ?',
+			args: [now() - SETTLED_KEPT_MS],
+		}).catch(() => {
+			tidiedAt = undefined
+		})
+	}
 	const mine = 'trip_id = ? AND agent_id = ? AND status = \'held\' AND hold_id = ?'
 	const move = async (from: string, to: string, tripId: string, agentId: string, hold: Hold, key: string) => {
 		await prepare()
@@ -84,23 +111,25 @@ export function createDatabaseFindingLedger(client: Client, now: () => number = 
 			]
 			if (wanted.length === 0)
 				return { id, keys: [] }
+			tidy()
 			const at = now()
-			// The row is written only when the finding is open or its hold ran out, so the database picks the one winner.
-			const results = await client.batch(wanted.map(key => ({
-				sql: 'INSERT INTO scout_finding_ledger (trip_id, agent_id, key, status, hold_id, at) VALUES (?, ?, ?, \'held\', ?, ?) ON CONFLICT (trip_id, agent_id, key) DO UPDATE SET status = \'held\', hold_id = excluded.hold_id, at = excluded.at WHERE status = \'open\' OR (status = \'held\' AND at <= ?)',
-				args: [
-					tripId,
-					agentId,
-					key,
-					id,
-					at,
-					at - HOLD_MS,
-				],
-			})), 'write')
-			return {
-				id,
-				keys: wanted.filter((_, index) => results[index].rowsAffected > 0),
+			const taken: string[] = []
+			for (const part of chunks(wanted)) {
+				// The row is written only when the finding is open or its hold ran out, so the database picks the one winner.
+				const results = await client.batch(part.map(key => ({
+					sql: 'INSERT INTO scout_finding_ledger (trip_id, agent_id, key, status, hold_id, at) VALUES (?, ?, ?, \'held\', ?, ?) ON CONFLICT (trip_id, agent_id, key) DO UPDATE SET status = \'held\', hold_id = excluded.hold_id, at = excluded.at WHERE status = \'open\' OR (status = \'held\' AND at <= ?)',
+					args: [
+						tripId,
+						agentId,
+						key,
+						id,
+						at,
+						at - HOLD_MS,
+					],
+				})), 'write')
+				taken.push(...part.filter((_, index) => results[index]!.rowsAffected > 0))
 			}
+			return { id, keys: taken }
 		},
 		claim: (tripId, agentId, hold, key) => move('held', 'posting', tripId, agentId, hold, key),
 		async unclaim(tripId, agentId, hold, key) {
@@ -110,17 +139,19 @@ export function createDatabaseFindingLedger(client: Client, now: () => number = 
 			await prepare()
 			if (keys.length === 0)
 				return
-			await client.batch(keys.map(key => ({
-				sql: 'UPDATE scout_finding_ledger SET status = ?, at = ? WHERE trip_id = ? AND agent_id = ? AND hold_id = ? AND key = ? AND status IN (\'held\', \'posting\')',
-				args: [
-					outcome,
-					now(),
-					tripId,
-					agentId,
-					hold.id,
-					key,
-				],
-			})), 'write')
+			for (const part of chunks(keys)) {
+				await client.batch(part.map(key => ({
+					sql: 'UPDATE scout_finding_ledger SET status = ?, at = ? WHERE trip_id = ? AND agent_id = ? AND hold_id = ? AND key = ? AND status IN (\'held\', \'posting\')',
+					args: [
+						outcome,
+						now(),
+						tripId,
+						agentId,
+						hold.id,
+						key,
+					],
+				})), 'write')
+			}
 		},
 		async release(tripId, agentId, hold, { offered = true } = {}) {
 			await prepare()
@@ -142,18 +173,20 @@ export function createDatabaseFindingLedger(client: Client, now: () => number = 
 			await prepare()
 			if (keys.length === 0)
 				return {}
-			const { rows } = await client.execute({
-				sql: `SELECT key, status FROM scout_finding_ledger WHERE trip_id = ? AND agent_id = ? AND key IN (${keys.map(() => '?').join(', ')})`,
-				args: [
-					tripId,
-					agentId,
-					...keys,
-				],
-			})
-			return Object.fromEntries(rows.map(row => [
-				String(row.key),
-				String(row.status) as FindingStatus,
-			]))
+			const found: Record<string, FindingStatus> = {}
+			for (const part of chunks(keys)) {
+				const { rows } = await client.execute({
+					sql: `SELECT key, status FROM scout_finding_ledger WHERE trip_id = ? AND agent_id = ? AND key IN (${part.map(() => '?').join(', ')})`,
+					args: [
+						tripId,
+						agentId,
+						...part,
+					],
+				})
+				for (const row of rows)
+					found[String(row.key)] = String(row.status) as FindingStatus
+			}
+			return found
 		},
 	}
 }
@@ -291,14 +324,19 @@ function clip(text: string, length: number) {
 		: text
 }
 
+/** The most findings one scout run offers; the rest wait for a later run, if they are still there. */
+export const MAX_FINDINGS = 20
+
 /**
  * A finding is text from the open web. Keep only those that point at a web
  * page, and cut the text down so one cannot carry a long set of instructions.
  */
 export function usableFindings(findings: Finding[]): Finding[] {
+	const seen = new Set<string>()
 	return findings
-		.filter(finding => finding.key.trim() !== '' && finding.url.length <= 500 && /^https?:\/\/\S+$/.test(finding.url))
-		.filter((finding, index, all) => all.findIndex(other => other.key === finding.key) === index)
+		.filter(finding => finding.key.trim() !== '' && finding.key.length <= 300 && finding.url.length <= 500 && /^https?:\/\/\S+$/.test(finding.url))
+		.filter(finding => !seen.has(finding.key) && seen.add(finding.key))
+		.slice(0, MAX_FINDINGS)
 		.map(finding => ({
 			...finding,
 			title: clip(finding.title, 200),

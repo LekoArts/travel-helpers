@@ -18,15 +18,26 @@ export interface MessageClaims {
 
 export function createDatabaseMessageClaims(client: Client, now: () => number = Date.now): MessageClaims {
 	let ready: Promise<unknown> | undefined
-	const prepare = () => ready ??= client.execute(`
-		CREATE TABLE IF NOT EXISTS answered_messages (
-			id TEXT PRIMARY KEY,
-			at INTEGER NOT NULL
-		)
-	`).catch((error) => {
+	const prepare = () => ready ??= client.batch([
+		'CREATE TABLE IF NOT EXISTS answered_messages (id TEXT PRIMARY KEY, at INTEGER NOT NULL)',
+		'CREATE INDEX IF NOT EXISTS answered_messages_at ON answered_messages (at)',
+	], 'write').catch((error) => {
 		ready = undefined
 		throw error
 	})
+	// Old claims are dropped at most once an hour, and the message does not wait for it.
+	let tidiedAt: number | undefined
+	const tidy = () => {
+		if (tidiedAt !== undefined && now() - tidiedAt < 60 * 60 * 1000)
+			return
+		tidiedAt = now()
+		client.execute({
+			sql: 'DELETE FROM answered_messages WHERE at < ?',
+			args: [now() - KEEP_MS],
+		}).catch(() => {
+			tidiedAt = undefined
+		})
+	}
 
 	return {
 		async claim(platform, messageId) {
@@ -38,12 +49,8 @@ export function createDatabaseMessageClaims(client: Client, now: () => number = 
 					now(),
 				],
 			})
-			if (rowsAffected > 0) {
-				await client.execute({
-					sql: 'DELETE FROM answered_messages WHERE at < ?',
-					args: [now() - KEEP_MS],
-				}).catch(() => {})
-			}
+			if (rowsAffected > 0)
+				tidy()
 			return rowsAffected > 0
 		},
 	}

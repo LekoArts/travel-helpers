@@ -1,6 +1,6 @@
 import { DiscordAdapter } from '@chat-adapter/discord'
 import { describe, expect, it, vi } from 'vitest'
-import { DISCORD_LIMIT, discordLength, postInParts, splitForDiscord, splitLongDiscordMessages } from '../discord-messages'
+import { CUT_NOTE, DISCORD_LIMIT, discordLength, MOST_POSTED, postInParts, splitForDiscord, splitLongDiscordMessages } from '../discord-messages'
 
 const paragraph = (words: number, word = 'twelve chars') => Array.from<string>({ length: words }).fill(word).join(' ')
 
@@ -19,6 +19,34 @@ function poster() {
 }
 
 describe('splitForDiscord', () => {
+	it('cuts a huge answer quickly, and posts no more than the cap with a note', () => {
+		const huge = Array.from({ length: 600 }, (_, i) => `Part ${i}: ${paragraph(80)}`).join('\n\n')
+		expect(huge.length).toBeGreaterThan(500_000)
+
+		const started = performance.now()
+		const pieces = splitForDiscord(huge)
+		const took = performance.now() - started
+
+		expect(took).toBeLessThan(3000)
+		expect(pieces.join('\n\n').length).toBeLessThanOrEqual(MOST_POSTED + CUT_NOTE.length + 2)
+		expect(pieces.at(-1)).toContain(CUT_NOTE)
+		for (const piece of pieces)
+			expect(discordLength(piece)).toBeLessThanOrEqual(DISCORD_LIMIT)
+	})
+
+	it('cuts a long text in time in step with its length', () => {
+		const time = (words: number) => {
+			const text = paragraph(words)
+			const started = performance.now()
+			splitForDiscord(text)
+			return performance.now() - started
+		}
+		time(500)
+		const small = time(1500)
+		const large = time(3000)
+		expect(large).toBeLessThan(small * 5 + 50)
+	})
+
 	it('leaves a message that fits as one', () => {
 		expect(splitForDiscord('Short answer.')).toEqual(['Short answer.'])
 	})

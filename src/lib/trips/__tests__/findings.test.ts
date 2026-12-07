@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createClient } from '@libsql/client'
 import { describe, expect, it } from 'vitest'
-import { createDatabaseFindingLedger, createDatabaseWatchStates, findingsMessage, usableFindings } from '../findings'
+import { createDatabaseFindingLedger, createDatabaseWatchStates, findingsMessage, MAX_FINDINGS, usableFindings } from '../findings'
 
 function ledger() {
 	const clock = { now: 0 }
@@ -20,6 +20,34 @@ function ledger() {
 const HOUR = 60 * 60 * 1000
 
 describe('the finding ledger', () => {
+	it('holds, settles and reports on more keys than one batch takes', async () => {
+		const findings = ledger().open()
+		const keys = Array.from({ length: 450 }, (_, i) => `k${i}`)
+
+		const hold = await findings.hold('t1', 'event-scout', keys)
+		expect(hold.keys).toEqual(keys)
+		await findings.settle('t1', 'event-scout', hold, keys, 'told')
+
+		const outcomes = await findings.outcomes('t1', 'event-scout', keys)
+		expect(Object.keys(outcomes)).toHaveLength(450)
+		expect(new Set(Object.values(outcomes))).toEqual(new Set(['told']))
+	})
+
+	it('drops findings settled more than a year ago, and keeps open ones', async () => {
+		const { clock, open, status } = ledger()
+		const findings = open()
+		const old = await findings.hold('t1', 'event-scout', ['told', 'open'])
+		await findings.settle('t1', 'event-scout', old, ['told'], 'told')
+		await findings.release('t1', 'event-scout', old, { offered: false })
+
+		clock.now = 366 * 24 * HOUR
+		await open().hold('t1', 'event-scout', ['new'])
+		await new Promise(resolve => setTimeout(resolve, 10))
+
+		expect(await status('told')).toBeUndefined()
+		expect(await status('open')).toBe('open')
+	})
+
 	it('offers a finding until the trip was told about it', async () => {
 		const findings = ledger().open()
 
@@ -198,6 +226,13 @@ describe('findings from the web', () => {
 	}
 
 	it('drops a finding without a web page or a key', () => {
+		expect(usableFindings(Array.from({ length: 30 }, (_, i) => ({
+			key: `k${i}`,
+			title: 't',
+			detail: 'd',
+			url: 'https://example.com',
+		})))).toHaveLength(MAX_FINDINGS)
+
 		const kept = usableFindings([
 			finding,
 			{ ...finding, url: 'javascript:alert(1)' },

@@ -674,6 +674,35 @@ describe('measurePlan', () => {
 		expect(measure).toHaveBeenCalledTimes(1)
 	})
 
+	it('measures several days at once, and no more than four at a time', async () => {
+		let under = 0
+		let most = 0
+		const measure = vi.fn(async (points: unknown[], mode: TravelTimes['mode']) => {
+			most = Math.max(most, ++under)
+			await new Promise(resolve => setTimeout(resolve, 5))
+			under--
+			return matrix(mode, points.length)
+		})
+		const days = planSchema.parse({
+			days: Array.from({ length: 8 }, (_, i) => ({
+				date: `2027-05-0${i + 1}`,
+				theme: '',
+				stops: [
+					stop('A', '09:00', '10:00'),
+					stop('B', '11:00', '12:00'),
+				],
+			})),
+			assumptions: [],
+			unknowns: [],
+		})
+
+		const legs = await measurePlan(days, measure)
+
+		expect(measure).toHaveBeenCalledTimes(8)
+		expect(most).toBe(4)
+		expect(legs.map(leg => leg.date)).toEqual(days.days.map(day => day.date))
+	})
+
 	it('measures each day once per way of moving on the streets, and never public transport as a drive', async () => {
 		const measure = vi.fn(async (points: unknown[], mode: TravelTimes['mode']) => matrix(mode, points.length))
 		const day = plan([

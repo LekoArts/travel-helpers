@@ -176,6 +176,24 @@ export interface Checked {
 
 const located = (stop: Stop): stop is Stop & Point => stop.lat !== null && stop.lon !== null
 
+/** How many lookups of one plan are under way at once. Providers that want one request at a time pace themselves. */
+const AT_ONCE = 4
+
+/** Runs `work` for every item, `AT_ONCE` at a time. Once called off, nothing further starts and the whole fails. */
+async function eachAtOnce<T>(items: readonly T[], work: (item: T) => Promise<void>, signal?: AbortSignal): Promise<void> {
+	let next = 0
+	const worker = async () => {
+		while (next < items.length) {
+			signal?.throwIfAborted()
+			await work(items[next++]!)
+		}
+	}
+	await Promise.all(Array.from({
+		length: Math.min(AT_ONCE, items.length),
+	}, worker))
+	signal?.throwIfAborted()
+}
+
 /** The most stops of one plan whose hours are looked up on the map. */
 export const MAX_HOURS_LOOKUPS = 10
 
@@ -228,10 +246,8 @@ export async function addHours(plan: Plan, findHours: FindHours, signal?: AbortS
 				turns.push(day[round]!)
 		}
 	}
-	let asked = turns.length
-	for (const [d, s] of turns) {
+	await eachAtOnce(turns, async ([d, s]) => {
 		const stop = days[d]!.stops[s]!
-		signal?.throwIfAborted()
 		const found = await findHours({ name: stop.name, lat: stop.lat!, lon: stop.lon! }, 'missing').catch(() => undefined)
 		if (found && typeof found !== 'string' && judgedBy) {
 			// The hours stay off the stop; that they were Google's goes on it, so the plan can say whose word it has.
@@ -242,18 +258,17 @@ export async function addHours(plan: Plan, findHours: FindHours, signal?: AbortS
 		else if (typeof found === 'string' && found) {
 			days[d]!.stops[s] = { ...stop, openingHours: found, hoursSource: 'map' as const }
 		}
-	}
-	for (const stop of days.flatMap(day => day.stops)) {
-		if (!beside || asked >= MAX_HOURS_LOOKUPS)
-			break
-		if (stop.fixed || !hasHours(stop) || stop.hoursSource !== 'official' || !stop.openingHours?.trim() || !located(stop))
-			continue
-		signal?.throwIfAborted()
-		asked++
-		const found = await findHours({ name: stop.name, lat: stop.lat, lon: stop.lon }, 'compare').catch(() => undefined)
+	}, signal)
+	const compared = beside
+		? days.flatMap(day => day.stops)
+				.filter(stop => !stop.fixed && hasHours(stop) && stop.hoursSource === 'official' && stop.openingHours?.trim() && located(stop))
+				.slice(0, MAX_HOURS_LOOKUPS - turns.length)
+		: []
+	await eachAtOnce(compared, async (stop) => {
+		const found = await findHours({ name: stop.name, lat: stop.lat!, lon: stop.lon! }, 'compare').catch(() => undefined)
 		if (typeof found === 'string' && found)
-			beside.set(stop, found)
-	}
+			beside!.set(stop, found)
+	}, signal)
 	signal?.throwIfAborted()
 	return { ...plan, days }
 }
@@ -267,12 +282,16 @@ export async function addHours(plan: Plan, findHours: FindHours, signal?: AbortS
 export async function measureAndCheck(plan: Plan, limits: PlanLimits, measure: Parameters<typeof measurePlan>[1], signal?: AbortSignal, findHours?: Parameters<typeof addHours>[1], connect?: Connect): Promise<Checked & { plan: Plan }> {
 	const mapSays: MapHours = new Map()
 	const judgedBy: JudgedBy = new Map()
-	const timed = findHours
-		? await addHours(plan, findHours, signal, mapSays, judgedBy)
-		: plan
+	// Hours change no stop's place or way there, so both are looked up at once.
+	const [timed, legs] = await Promise.all([
+		findHours
+			? addHours(plan, findHours, signal, mapSays, judgedBy)
+			: plan,
+		measurePlan(plan, measure, signal, connect),
+	])
 	return {
 		plan: timed,
-		...checkPlan(timed, limits, await measurePlan(timed, measure, signal, connect), mapSays, judgedBy),
+		...checkPlan(timed, limits, legs, mapSays, judgedBy),
 	}
 }
 
@@ -313,18 +332,15 @@ const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.tri
 /**
  * Measure every way between two stops of a day that follow each other and
  * both have a position. One request per day and way of moving on the
- * streets. A way by public transport is looked up in the timetable with
+ * streets, `AT_ONCE` under way at a time. A way by public transport is looked up in the timetable with
  * `connect`, leaving when the stop before ends, for the first
  * `MAX_TRANSIT_LOOKUPS` of the plan; it is never measured as a drive. A way
  * whose measurement or lookup fails stays, unmeasured. Once called off, no
  * further request is made and the measuring fails.
  */
 export async function measurePlan(plan: Plan, measure: (points: Point[], mode: TravelMode) => Promise<TravelTimes>, signal?: AbortSignal, connect?: Connect): Promise<Leg[]> {
-	const legs: Leg[] = []
-	let asked = 0
-	for (const day of plan.days) {
+	const days = plan.days.map((day) => {
 		const stops = day.stops.filter(located)
-		const index = new Map(stops.map((stop, i) => [stop, i]))
 		const pairs = day.stops.flatMap((to, i) => {
 			const from = day.stops[i - 1]
 			return from && to.arriveBy && located(from) && located(to)
@@ -333,16 +349,42 @@ export async function measurePlan(plan: Plan, measure: (points: Point[], mode: T
 					]
 				: []
 		})
-		const matrices = new Map<TravelMode, TravelTimes | undefined>()
-		for (const mode of new Set(pairs.flatMap(pair => pair.mode === 'transit'
-			? []
-			: [pair.mode]))) {
-			signal?.throwIfAborted()
-			matrices.set(mode, await measure(stops.map(({ lat, lon }) => ({ lat, lon })), mode).catch(() => undefined))
-			// The request under way is not cut short, but nothing is made of it.
-			signal?.throwIfAborted()
+		return {
+			day,
+			stops,
+			index: new Map(stops.map((stop, i) => [stop, i])),
+			pairs,
+			matrices: new Map<TravelMode, TravelTimes | undefined>(),
 		}
-		for (const { from, to, mode, stop } of pairs) {
+	})
+	const asked = days.flatMap(({ pairs }) => pairs.filter(pair => pair.mode === 'transit')).slice(0, connect
+		? MAX_TRANSIT_LOOKUPS
+		: 0)
+	const found = new Map<(typeof asked)[number], Awaited<ReturnType<Connect>> | undefined>()
+	const requests = [
+		...days.flatMap(entry => [
+			...new Set(entry.pairs.flatMap(pair => pair.mode === 'transit'
+				? []
+				: [pair.mode])),
+		].map(mode => async () => {
+			entry.matrices.set(mode, await measure(entry.stops.map(({ lat, lon }) => ({ lat, lon })), mode).catch(() => undefined))
+		})),
+		...asked.map(pair => async () => {
+			const date = days.find(entry => entry.pairs.includes(pair))!.day.date
+			found.set(pair, await connect!({
+				from: { lat: pair.from.lat, lon: pair.from.lon },
+				to: { lat: pair.to.lat, lon: pair.to.lon },
+				at: `${date}T${pair.from.end}`,
+			}).catch(() => undefined))
+		}),
+	]
+	// A request under way is not cut short once called off, but nothing is made of it.
+	await eachAtOnce(requests, request => request(), signal)
+
+	const legs: Leg[] = []
+	for (const { day, index, pairs, matrices } of days) {
+		for (const pair of pairs) {
+			const { from, to, mode, stop } = pair
 			const way = {
 				date: day.date,
 				stop,
@@ -359,32 +401,27 @@ export async function measurePlan(plan: Plan, measure: (points: Point[], mode: T
 				})
 				continue
 			}
-			if (!connect || asked >= MAX_TRANSIT_LOOKUPS) {
+			const connection = found.get(pair)
+			if (connection) {
+				legs.push({
+					...way,
+					minutes: connection.minutes,
+					km: null,
+					measured: 'timetable',
+					via: connection.via,
+				})
+			}
+			else if (asked.includes(pair) || !connect) {
+				legs.push({ ...way, minutes: null, km: null })
+			}
+			else {
 				legs.push({
 					...way,
 					minutes: null,
 					km: null,
-					...(connect && { unasked: true as const }),
+					unasked: true as const,
 				})
-				continue
 			}
-			signal?.throwIfAborted()
-			asked++
-			const found = await connect({
-				from: { lat: from.lat, lon: from.lon },
-				to: { lat: to.lat, lon: to.lon },
-				at: `${day.date}T${from.end}`,
-			}).catch(() => undefined)
-			signal?.throwIfAborted()
-			legs.push(found
-				? {
-						...way,
-						minutes: found.minutes,
-						km: null,
-						measured: 'timetable',
-						via: found.via,
-					}
-				: { ...way, minutes: null, km: null })
 		}
 	}
 	return legs

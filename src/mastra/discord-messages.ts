@@ -16,6 +16,13 @@ export function discordLength(markdown: string): number {
 
 const fits = (text: string) => discordLength(text) <= DISCORD_LIMIT
 
+/**
+ * Rendering can lengthen a text, and shortens it by little: no start of a
+ * text longer than this, as written, is tried. That keeps each render short,
+ * so cutting takes time in step with the text's length.
+ */
+const MOST_TRIED = DISCORD_LIMIT * 2
+
 /** How many of the first `count` items, at most, still fit; found by halving, as rendering is slow. */
 function mostThatFit(count: number, fitsFirst: (n: number) => boolean): number {
 	let low = 0
@@ -29,14 +36,27 @@ function mostThatFit(count: number, fitsFirst: (n: number) => boolean): number {
 	return low
 }
 
+/** How many of `items`, from `start`, can be tried: at least one, and no more than `MOST_TRIED` characters joined. */
+function triable(items: string[], start: number, between: string): number {
+	let length = items[start]!.length
+	let count = 1
+	while (start + count < items.length && length + between.length + items[start + count]!.length <= MOST_TRIED) {
+		length += between.length + items[start + count]!.length
+		count++
+	}
+	return count
+}
+
 /** The longest start of a text with no place to cut it that still fits. */
 function cutAnywhere(text: string): string[] {
+	const characters = Array.from(text)
 	const pieces: string[] = []
-	let rest = Array.from(text)
-	while (rest.length > 0) {
-		const taken = Math.max(1, mostThatFit(rest.length, n => fits(rest.slice(0, n).join(''))))
-		pieces.push(rest.slice(0, taken).join(''))
-		rest = rest.slice(taken)
+	let start = 0
+	while (start < characters.length) {
+		const window = characters.slice(start, start + MOST_TRIED)
+		const taken = Math.max(1, mostThatFit(window.length, n => fits(window.slice(0, n).join(''))))
+		pieces.push(window.slice(0, taken).join(''))
+		start += taken
 	}
 	return pieces
 }
@@ -44,32 +64,43 @@ function cutAnywhere(text: string): string[] {
 const BREAKS = ['\n\n', '\n', ' ']
 
 function cut(text: string, level: number): string[] {
-	if (fits(text))
+	if (text.length <= MOST_TRIED && fits(text))
 		return [text]
 	const between = BREAKS[level]
 	if (between === undefined)
 		return cutAnywhere(text)
 	const pieces: string[] = []
-	let rest = text.split(between)
-	while (rest.length > 0) {
-		const taken = mostThatFit(rest.length, n => fits(rest.slice(0, n).join(between)))
+	const items = text.split(between)
+	let start = 0
+	while (start < items.length) {
+		const taken = mostThatFit(triable(items, start, between), n => fits(items.slice(start, start + n).join(between)))
 		if (taken === 0) {
-			pieces.push(...cut(rest[0]!, level + 1))
-			rest = rest.slice(1)
+			pieces.push(...cut(items[start]!, level + 1))
+			start++
 			continue
 		}
-		pieces.push(rest.slice(0, taken).join(between))
-		rest = rest.slice(taken)
+		pieces.push(items.slice(start, start + taken).join(between))
+		start += taken
 	}
 	return pieces
 }
+
+/**
+ * The most of one answer that is posted. Past it a reader stops, and every
+ * further message is one more call to Discord, so the rest is cut with a note.
+ */
+export const MOST_POSTED = 40_000
+export const CUT_NOTE = '[The rest was cut: the answer ran past 40,000 characters.]'
 
 /**
  * A long answer as the messages Discord can take, in order: cut between
  * paragraphs, else between lines, else between words.
  */
 export function splitForDiscord(markdown: string): string[] {
-	return cut(markdown, 0).filter(piece => piece.trim())
+	const text = markdown.length > MOST_POSTED
+		? `${markdown.slice(0, MOST_POSTED).replace(/\s+\S*$/, '')}\n\n${CUT_NOTE}`
+		: markdown
+	return cut(text, 0).filter(piece => piece.trim())
 }
 
 type PostMessage = DiscordAdapter['postMessage']
@@ -89,7 +120,7 @@ function textOf(message: Parameters<PostMessage>[1]): { text: string, markdown: 
 export function postInParts(post: PostMessage): PostMessage {
 	return async function (this: DiscordAdapter, threadId, message) {
 		const content = textOf(message)
-		if (!content || fits(content.text))
+		if (!content || (content.text.length <= MOST_TRIED && fits(content.text)))
 			return post.call(this, threadId, message)
 		const [first, ...rest] = splitForDiscord(content.text)
 			.map(piece => content.markdown
