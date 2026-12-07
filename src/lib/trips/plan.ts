@@ -176,7 +176,7 @@ export interface Checked {
 
 const located = (stop: Stop): stop is Stop & Point => stop.lat !== null && stop.lon !== null
 
-/** How many lookups of one plan are under way at once. Providers that want one request at a time pace themselves. */
+/** How many lookups of one kind (hours, ways there) a plan has under way at once; the two kinds run side by side. Providers that want one request at a time pace themselves. */
 const AT_ONCE = 4
 
 /** Runs `work` for every item, `AT_ONCE` at a time. Once called off, nothing further starts and the whole fails. */
@@ -216,6 +216,23 @@ export type JudgedBy = Map<Stop, UnkeptHours>
  */
 export type FindHours = (stop: Point & { name: string }, why: 'missing' | 'compare') => Promise<string | UnkeptHours | undefined>
 
+/** Up to `most` stops that `wanted` marks, as [day, stop], taking from each day in turn so a long plan's last days are not left without any. */
+function dayByDay(wanted: boolean[][], most: number): (readonly [number, number])[] {
+	const wanting = wanted.map((day, d) => day.flatMap((want, s) => want
+		? [
+				[d, s] as const,
+			]
+		: []))
+	const turns: (readonly [number, number])[] = []
+	for (let round = 0; turns.length < most && wanting.some(day => day.length > round); round++) {
+		for (const day of wanting) {
+			if (day[round] && turns.length < most)
+				turns.push(day[round]!)
+		}
+	}
+	return turns
+}
+
 /**
  * The plan with the map's hours on stops that came without any. At most
  * `MAX_HOURS_LOOKUPS` stops are asked for. A lookup that fails or finds
@@ -233,19 +250,7 @@ export async function addHours(plan: Plan, findHours: FindHours, signal?: AbortS
 			? { ...stop, openingHours: null, hoursSource: 'none' as const }
 			: stop),
 	}))
-	// The lookups go to each day in turn, so a long plan's last days are not left without any.
-	const wanting = days.map((day, d) => day.stops.flatMap((stop, s) => stop.fixed || !hasHours(stop) || stop.openingHours?.trim() || !located(stop)
-		? []
-		: [
-				[d, s] as const,
-			]))
-	const turns: (readonly [number, number])[] = []
-	for (let round = 0; turns.length < MAX_HOURS_LOOKUPS && wanting.some(day => day.length > round); round++) {
-		for (const day of wanting) {
-			if (day[round] && turns.length < MAX_HOURS_LOOKUPS)
-				turns.push(day[round]!)
-		}
-	}
+	const turns = dayByDay(days.map(day => day.stops.map(stop => !stop.fixed && hasHours(stop) && !stop.openingHours?.trim() && located(stop))), MAX_HOURS_LOOKUPS)
 	await eachAtOnce(turns, async ([d, s]) => {
 		const stop = days[d]!.stops[s]!
 		const found = await findHours({ name: stop.name, lat: stop.lat!, lon: stop.lon! }, 'missing').catch(() => undefined)
@@ -260,9 +265,8 @@ export async function addHours(plan: Plan, findHours: FindHours, signal?: AbortS
 		}
 	}, signal)
 	const compared = beside
-		? days.flatMap(day => day.stops)
-				.filter(stop => !stop.fixed && hasHours(stop) && stop.hoursSource === 'official' && stop.openingHours?.trim() && located(stop))
-				.slice(0, MAX_HOURS_LOOKUPS - turns.length)
+		? dayByDay(days.map(day => day.stops.map(stop => !stop.fixed && hasHours(stop) && stop.hoursSource === 'official' && Boolean(stop.openingHours?.trim()) && located(stop))), MAX_HOURS_LOOKUPS - turns.length)
+				.map(([d, s]) => days[d]!.stops[s]!)
 		: []
 	await eachAtOnce(compared, async (stop) => {
 		const found = await findHours({ name: stop.name, lat: stop.lat!, lon: stop.lon! }, 'compare').catch(() => undefined)
@@ -317,8 +321,9 @@ const clock = (minutes: number): string => `${String(Math.floor(minutes / 60)).p
  * The plan with stops moved later where the measured way to them takes longer
  * than the plan leaves, each by just enough. A day is changed only when every
  * such way then fits without moving a booking, running past midnight or
- * moving more than `MOST_MOVED`; otherwise it stays as it was, for the
- * planner to mend. What `notes` held
+ * moving more than `MOST_MOVED`, and without leaving later on a way whose
+ * time came from a timetable; otherwise it stays as it was, for the planner
+ * to mend. What `notes` held
  * about a stop is carried to the moved one. `moved` names the changed days.
  */
 export function makeRoom(plan: Plan, legs: Leg[], notes: Map<Stop, unknown>[] = []): { plan: Plan, moved: string[] } {
@@ -333,6 +338,9 @@ export function makeRoom(plan: Plan, legs: Leg[], notes: Map<Stop, unknown>[] = 
 			const counted = leg && leg.minutes !== null && (stop.arriveBy !== 'transit' || leg.measured === 'timetable')
 			if (!counted)
 				continue
+			// A timetable was read for leaving when the stop before ended. Once that stop moved, its time to get here is not known.
+			if (leg.measured === 'timetable' && stops[i - 1] !== day.stops[i - 1])
+				return day
 			const earliest = minutesOf(stops[i - 1]!.end) + leg.minutes!
 			const late = earliest - minutesOf(stop.start)
 			if (late <= 0)

@@ -490,6 +490,80 @@ describe('plan_trip', () => {
 		expect(merged!.plan.assumptions.at(-1)).toMatch(/^2027-03-13 kept from the plan checked on \d{4}-\d{2}-\d{2}\.$/)
 	})
 
+	it('takes the new days from the asked dates, not from what the planner wrote, and keeps the earlier plan\'s caveats', async () => {
+		const { plans } = await import('../../lib/trips/plans')
+		const saturday = checked.plan.days[0]!
+		const day = (date: string, name: string) => ({
+			...saturday,
+			date,
+			stops: [
+				{ ...saturday.stops[0]!, name },
+			],
+		})
+		const earlierId = await plans.keep('t1', {
+			plan: planSchema.parse({
+				days: [
+					day('2027-03-13', 'Rossio'),
+					day('2027-03-14', 'Sé'),
+					day('2027-03-15', 'Old Monday'),
+				],
+				assumptions: ['Hotel near Rossio'],
+				unknowns: ['Whether Ramiro takes walk-ins'],
+			}),
+			issues: [],
+			provisional: [],
+		})
+		// Asked to redo the 14th and 15th; the planner rewrote the 13th too and left out the 15th.
+		const fleet = fleetWith(async () => ({
+			status: 'success',
+			result: {
+				...checked,
+				plan: {
+					...checked.plan,
+					days: [
+						day('2027-03-13', 'Rewritten Saturday'),
+						day('2027-03-14', 'Estrela'),
+					],
+				},
+				provisional: [],
+				costs: {
+					currency: 'EUR',
+					total: 90,
+					estimated: 90,
+					perPerson: 90,
+					perDay: 45,
+					byCategory: {},
+					lines: [],
+					ratesFrom: '2026-12-07',
+					rounding: '',
+					budget: 600,
+					withinBudget: true,
+				},
+			},
+		}))
+		fleet.ready()
+
+		const answer = await plan(fleet.mastra, undefined, inPost, {
+			...input,
+			keep: earlierId,
+			limits: { startDate: '2027-03-14', endDate: '2027-03-15', fixed: [] },
+		})
+
+		const merged = await plans.find(answer.result!.planId!)
+		expect(merged!.plan.days.map(d => [d.date, d.stops[0]!.name])).toEqual([
+			['2027-03-13', 'Rossio'],
+			['2027-03-14', 'Estrela'],
+		])
+		expect(merged!.plan.assumptions).toContainEqual(expect.stringMatching(/^The planner also wrote 2027-03-13, which was not asked for; left out\.$/))
+		expect(merged!.plan.assumptions).toContainEqual(expect.stringMatching(/: Hotel near Rossio$/))
+		expect(merged!.plan.unknowns).toContainEqual(expect.stringMatching(/: Whether Ramiro takes walk-ins$/))
+		expect((answer.result as unknown as { costs: unknown }).costs).toMatchObject({
+			total: 90,
+			withinBudget: undefined,
+			onlyFor: expect.stringContaining('2027-03-14 to 2027-03-15'),
+		})
+	})
+
 	it('refuses to keep days from a plan made for another trip', async () => {
 		const { plans } = await import('../../lib/trips/plans')
 		const theirs = await plans.keep('someone-else', {

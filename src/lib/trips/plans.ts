@@ -186,35 +186,48 @@ export function planPage({ plan, issues, provisional, madeAt }: KeptPlan): strin
 
 /**
  * A plan made for some of a trip's days, put together with the days of an
- * earlier checked plan that it did not cover. What the check found on a kept
- * day stays with it; nothing on a kept day is checked again.
+ * earlier checked plan outside them. The asked dates decide which days are
+ * new: a day the planner wrote outside them is left out, and an asked day it
+ * did not write stays empty, never the earlier one. What the check found on a
+ * kept day stays with it, and what the earlier plan assumed or did not know
+ * comes along, marked as the earlier plan's; nothing on a kept day is checked
+ * again.
  */
-export function withKeptDays(fresh: CheckedPlan, earlier: KeptPlan): CheckedPlan {
-	const planned = new Set(fresh.plan.days.map(day => day.date))
-	const keptDays = earlier.plan.days.filter(day => !planned.has(day.date))
+export function withKeptDays(fresh: CheckedPlan, earlier: KeptPlan, asked: { startDate: string, endDate: string }): CheckedPlan {
+	const inside = (date: string) => date >= asked.startDate && date <= asked.endDate
+	const keptDays = earlier.plan.days.filter(day => !inside(day.date))
 	if (keptDays.length === 0)
 		return fresh
 	const kept = new Set(keptDays.map(day => day.date))
+	const strays = fresh.plan.days.filter(day => !inside(day.date)).map(day => day.date)
 	const checkedOn = new Date(earlier.madeAt).toISOString().slice(0, 10)
+	const fromEarlier = (line: string) => `From the plan checked on ${checkedOn}: ${line}`
 	return {
 		plan: {
 			days: [
 				...keptDays,
-				...fresh.plan.days,
+				...fresh.plan.days.filter(day => inside(day.date)),
 			].sort((a, b) => a.date.localeCompare(b.date)),
 			assumptions: [
 				...fresh.plan.assumptions,
 				`${[...kept].sort().join(', ')} kept from the plan checked on ${checkedOn}.`,
+				...(strays.length > 0
+					? [`The planner also wrote ${strays.join(', ')}, which was not asked for; left out.`]
+					: []),
+				...earlier.plan.assumptions.map(fromEarlier),
 			],
-			unknowns: fresh.plan.unknowns,
+			unknowns: [
+				...fresh.plan.unknowns,
+				...earlier.plan.unknowns.map(fromEarlier),
+			],
 		},
 		issues: [
 			...earlier.issues.filter(issue => issue.date && kept.has(issue.date)),
-			...fresh.issues,
+			...fresh.issues.filter(issue => !issue.date || inside(issue.date)),
 		],
 		provisional: [
 			...earlier.provisional.filter(stop => kept.has(stop.date)),
-			...fresh.provisional,
+			...fresh.provisional.filter(stop => inside(stop.date)),
 		],
 	}
 }

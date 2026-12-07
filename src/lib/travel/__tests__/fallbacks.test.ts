@@ -162,8 +162,43 @@ describe('finding a position', () => {
 		}
 		const sure = await findLocation('Torre de Belém, sure')
 
+		answers = {
+			'api.geoapify.com': {
+				results: [
+					{
+						name: 'Rua Augusta',
+						formatted: 'Rua Augusta 90, Lisbon, Portugal',
+						lat: 38.71,
+						lon: -9.14,
+						country_code: 'pt',
+						timezone: { name: 'Europe/Lisbon' },
+						rank: { confidence: 0.9, match_type: 'match_by_building' },
+					},
+				],
+			},
+		}
+		const address = await findLocation('Rua Augusta 90, Lisbon, sure')
+		answers = {
+			'api.geoapify.com': {
+				results: [
+					{
+						name: 'Rua Augusta',
+						formatted: 'Rua Augusta, Lisbon, Portugal',
+						lat: 38.71,
+						lon: -9.14,
+						country_code: 'pt',
+						timezone: { name: 'Europe/Lisbon' },
+						rank: { confidence: 1, match_type: 'match_by_street' },
+					},
+				],
+			},
+		}
+		const street = await findLocation('Rua Augusta 900, Lisbon, sure')
+
 		expect(unsure?.unsure).toContain('did not find "Seoul Square, Seoul" itself')
 		expect(sure).not.toHaveProperty('unsure')
+		expect(address).not.toHaveProperty('unsure')
+		expect(street).not.toHaveProperty('unsure')
 	})
 
 	it('does not ask the second source after a good answer', async () => {

@@ -123,7 +123,14 @@ mastra.getLogger().info('Travel fleet started', {
 })
 
 // The server's own handler drains and exits; this only tells conversations with work going that it stopped.
-process.once('SIGTERM', () => {
-	void tellCutOff(error => mastra.getLogger().warn('Could not say that an answer was cut off', { error }))
-		.then(told => told > 0 && mastra.getLogger().info('Told conversations their answer was cut off', { told }))
-})
+// Once per process however often this module is loaded, and where nothing else handles the signal (a script), it still ends the process.
+const listening = Symbol.for('travel-helpers.cut-off')
+if (!(globalThis as Record<symbol, unknown>)[listening]) {
+	(globalThis as Record<symbol, unknown>)[listening] = true
+	process.once('SIGTERM', () => {
+		const alone = process.listenerCount('SIGTERM') === 0
+		void tellCutOff(error => mastra.getLogger().warn('Could not say that an answer was cut off', { error }))
+			.then(told => told > 0 && mastra.getLogger().info('Told conversations their answer was cut off', { told }))
+			.finally(() => alone && process.exit(143))
+	})
+}

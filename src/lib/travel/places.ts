@@ -345,12 +345,16 @@ export function worthAskingElsewhere(error: unknown): boolean {
 		&& (error.kind === 'not-configured' || error.kind === 'quota' || error.kind === 'timeout' || error.kind === 'transient')
 }
 
+/** Geoapify's match types that fell back from the place asked for to the area around it. */
+const COARSE_MATCHES = new Set(['match_by_postcode', 'match_by_city_or_disrict', 'match_by_country_or_state'])
+
 /**
  * Whether Geoapify says its match is not the place asked for: "Seoul Square,
  * Seoul" came back as Seoul itself, matched by the city with confidence 0.5.
  */
 function isUnsure(rank: { confidence?: number, match_type?: string } | undefined): boolean {
-	return rank !== undefined && ((rank.confidence ?? 1) < 1 || (rank.match_type !== undefined && rank.match_type !== 'full_match' && rank.match_type !== 'inner_part'))
+	// A street or a building matched with the house number off is still the place asked for; a postcode, a city or a country is not.
+	return rank !== undefined && ((rank.confidence ?? 1) < 0.5 || COARSE_MATCHES.has(rank.match_type ?? ''))
 }
 
 /**

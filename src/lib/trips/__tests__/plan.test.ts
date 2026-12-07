@@ -726,6 +726,29 @@ describe('makeRoom', () => {
 		]).moved).toEqual([])
 	})
 
+	it('does not leave later on a way whose time a timetable gave for the old departure', () => {
+		const day = plan([
+			'2027-05-01',
+			stop('Temple', '09:00', '10:00'),
+			stop('Museum', '10:10', '11:00'),
+			stop('Beach', '11:30', '14:00', { arriveBy: 'transit' }),
+		])
+		// The bus was read for leaving the museum at 11:00; moved to 11:15, that bus may be gone.
+		const bus = {
+			...leg(2, 25, null, 'transit'),
+			measured: 'timetable' as const,
+		}
+
+		expect(makeRoom(day, [
+			leg(1, 25, 2),
+			bus,
+		])).toEqual({ plan: day, moved: [] })
+		expect(makeRoom(day, [
+			leg(1, 5, 1),
+			bus,
+		]).moved).toEqual([])
+	})
+
 	it('keeps what was found about a stop\'s hours on the moved stop', () => {
 		const day = plan([
 			'2027-05-01',

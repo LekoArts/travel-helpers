@@ -165,7 +165,7 @@ export const planTripTool = createTool({
 			const planned = plannedSchema.parse(done.result)
 			const { repaired, costs, notConsidered } = planned
 			const { plan, issues, provisional } = earlier
-				? withKeptDays(planned, earlier)
+				? withKeptDays(planned, earlier, asked)
 				: planned
 			// Kept as checked, so that save_plan can put this plan on the trip and not a retyped one.
 			const planId = traveler.tripId
@@ -192,7 +192,14 @@ export const planTripTool = createTool({
 					unknowns: plan.unknowns,
 					repaired,
 					// Only with a budget. Added up by code from costs the budget agent named.
-					costs,
+					// With kept days, only the new days are in the sum, so it is not held against the whole budget.
+					costs: costs && keptDays.length > 0
+						? {
+								...costs,
+								withinBudget: undefined,
+								onlyFor: `${asked.startDate} to ${asked.endDate}: the kept days' costs are not in this sum, so it says nothing about the whole trip's budget.`,
+							}
+						: costs,
 					// What a failed lookup kept out of the plan. The travelers should hear it.
 					notConsidered,
 				},
