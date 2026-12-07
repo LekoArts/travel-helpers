@@ -310,6 +310,7 @@ export async function measureAndCheck(plan: Plan, limits: PlanLimits, measure: P
  */
 const MOST_MOVED = { stop: 30, day: 45 }
 
+const minutesOf = (clock: string): number => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3))
 const clock = (minutes: number): string => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
 
 /**
@@ -402,7 +403,6 @@ export function repairRequest(asked: string, plan: Plan, issues: Issue[], shorte
 		: ''}${issue.message}`).join('\n')}${orders}\n\nThe plan as it stands:\n${JSON.stringify(plan)}`
 }
 
-const minutesOf = (clock: string): number => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3))
 const weekday = (day: string): string => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' })
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase()
 /**
