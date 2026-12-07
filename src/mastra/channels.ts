@@ -3,6 +3,7 @@ import type { Access } from '../lib/trips/access'
 import { database } from '../lib/db'
 import { decideAccess, memoryOwner, setTraveler } from '../lib/trips/access'
 import { createDatabaseMessageClaims } from '../lib/trips/messages'
+import { working } from './cut-off'
 import { currentTraveler, roster, trips } from './traveler'
 
 const claims = createDatabaseMessageClaims(database)
@@ -42,7 +43,13 @@ const gate: ChannelHandler = async (thread, message, defaultHandler, ctx) => {
 		return
 	}
 	setTraveler(ctx.requestContext, access.traveler)
-	await defaultHandler(thread, message)
+	const done = working(thread)
+	try {
+		await defaultHandler(thread, message)
+	}
+	finally {
+		done()
+	}
 }
 
 /**

@@ -5,6 +5,7 @@ import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { Memory } from '@mastra/memory'
 import { todayInBerlin } from '../../lib/travel/zones'
+import { CUT_OFF } from '../cut-off'
 import { fleet } from '../fleet'
 import { knowledge, knowledgeScopes, persona } from '../knowledge'
 import { modelFor } from '../models'
@@ -60,6 +61,7 @@ export const concierge = new Agent({
 
 How you work:
 - Nobody sees your tool calls, only your text, and every piece of text you write between tool calls is posted as its own message. So write text at two moments only: one short line before the first tool call, and the answer at the end. Between tool calls write nothing, not even a note to yourself. Answer straight away when you can. Write the first line only when the answer will take more than a few seconds, and match it to the wait: for lookups of your own, say what you are checking ("Checking the weather and what is saved on the trip."); when you hand a job to another agent or start a plan, say who is on it and how long it usually takes: an agent 3 to 5 minutes, a day plan about 10. Once ask_agent or plan_trip has started a job, that line is all the traveler needs for now: write nothing after it in that turn unless it is new, such as a question, and never say again that the job is under way. When the job's answer comes back, start with the answer. While they work, Discord shows you typing and a short line comes every few minutes, so do not promise more updates. The travelers can still write to you meanwhile: answer them, and do not start the same job again; the answer comes when it is ready. In the traveler's language.
+- A restart for an update stops whatever runs, and code then tells the conversation: "${CUT_OFF}" You do not see that line. So when a traveler says "go on", or asks again, after a question of theirs that has no answer from you, start that work over from the question: what was found before the restart is lost unless it is in Knowledge.
 - Keep an answer as short as it can be and still complete. When it needs more, write all of it: a long answer goes out as several Discord messages, so never stop to offer the rest.
 - Be quick about Knowledge: read the trip's page and the pages it points to, not the same search twice. Call tools that do not depend on each other together.
 - Use your tools for facts instead of recalling them: country basics (capital, currency, languages, time zones, driving side), exchange rates, German Foreign Office travel advice, public holidays, typical weather for a date range. When the sun rises or sets somewhere, the golden or blue hour, or where on the horizon the sun stands is one call to solar_times and no other agent: it is calculated, for any date. Where to be for it, which viewpoint and how to get up there, goes to photography, which measures the way and reads the weather. Use web search for anything current, and name the source.

@@ -1,6 +1,7 @@
 import type { ChannelContext } from '@mastra/core/channels'
 import type { Mastra } from '@mastra/core/mastra'
 import type { RequestContext } from '@mastra/core/request-context'
+import { working } from './cut-off'
 
 /** Discord shows "typing…" for about 10 seconds after each call. */
 const TYPING_EVERY_MS = 8_000
@@ -93,9 +94,14 @@ export function keepPosted(mastra: Pick<Mastra, 'getAgent' | 'getLogger'>, reque
 		entry = started
 	}
 	entry.jobs.add(job)
+	const stillGoing = working({
+		id: threadId,
+		post: text => thread.post(text),
+	})
 
 	const held = entry
 	return () => {
+		stillGoing()
 		held.jobs.delete(job)
 		if (held.jobs.size > 0 || watched.get(threadId) !== held)
 			return

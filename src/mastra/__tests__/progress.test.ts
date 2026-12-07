@@ -1,5 +1,6 @@
 import { RequestContext } from '@mastra/core/request-context'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { CUT_OFF, tellCutOff } from '../cut-off'
 import { keepPosted, SAME_WAIT_MS, stillWorking, UPDATE_EVERY_MS } from '../progress'
 
 function discordThread() {
@@ -139,5 +140,18 @@ describe('keeping a conversation posted while a job runs', () => {
 			{ what: 'food is working on it', usually: '' },
 		], 5))
 			.toBe('Still on it: transport is working on it, the day plan is being worked out and food is working on it (5 min so far).')
+	})
+})
+
+describe('a background job and a restart', () => {
+	it('counts as work going in its conversation until it ends', async () => {
+		const { thread, mastra } = discordThread()
+		const stop = keepPosted(mastra, inChannel(), transport)
+
+		expect(await tellCutOff(() => {})).toBe(1)
+		expect(thread.posted).toEqual([CUT_OFF])
+
+		stop()
+		expect(await tellCutOff(() => {})).toBe(0)
 	})
 })

@@ -19,6 +19,7 @@ import { photography } from './agents/photography'
 import { requirements } from './agents/requirements'
 import { transport } from './agents/transport'
 import { forumChannelIds, handlers, resolveResourceId, rosterSize } from './channels'
+import { tellCutOff } from './cut-off'
 import { splitLongDiscordMessages } from './discord-messages'
 import { knowledge } from './knowledge'
 import { subscriptionRoutes } from './subscription-routes'
@@ -119,4 +120,10 @@ export const mastra = new Mastra({
 mastra.getLogger().info('Travel fleet started', {
 	...rosterSize,
 	knowledge: Boolean(knowledge),
+})
+
+// The server's own handler drains and exits; this only tells conversations with work going that it stopped.
+process.once('SIGTERM', () => {
+	void tellCutOff(error => mastra.getLogger().warn('Could not say that an answer was cut off', { error }))
+		.then(told => told > 0 && mastra.getLogger().info('Told conversations their answer was cut off', { told }))
 })
