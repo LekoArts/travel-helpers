@@ -1,7 +1,7 @@
 import type { TravelTimes } from '../../travel/routes'
 import type { Leg, Plan, PlanLimits, Stop } from '../plan'
 import { describe, expect, it, vi } from 'vitest'
-import { checkPlan, MAX_TRANSIT_LOOKUPS, measureAndCheck, measurePlan, onPlaceClock, planRequest, planSchema, planText, repairRequest } from '../plan'
+import { checkPlan, makeRoom, MAX_TRANSIT_LOOKUPS, measureAndCheck, measurePlan, onPlaceClock, planRequest, planSchema, planText, repairRequest } from '../plan'
 
 function stop(name: string, start: string, end: string, extra: Partial<Stop> = {}): Stop {
 	return {
@@ -642,6 +642,108 @@ describe('hours from the map', () => {
 	})
 })
 
+describe('makeRoom', () => {
+	it('moves later stops by just as much as a way needs, and says so', () => {
+		const day = plan([
+			'2027-05-01',
+			stop('Temple', '09:00', '10:00'),
+			stop('Museum', '10:10', '11:00'),
+			stop('Lunch', '11:30', '12:30', { kind: 'meal' }),
+		])
+
+		const { plan: roomy, moved } = makeRoom(day, [
+			leg(1, 25, 2),
+			leg(2, 10, 1),
+		])
+
+		expect(moved).toEqual(['2027-05-01'])
+		expect(roomy.days[0]!.stops.map(s => [s.start, s.end])).toEqual([
+			['09:00', '10:00'],
+			['10:25', '11:15'],
+			['11:30', '12:30'],
+		])
+		expect(roomy.assumptions.at(-1)).toContain('2027-05-01')
+		expect(errors(checkPlan(roomy, trip, [
+			leg(1, 25, 2),
+			leg(2, 10, 1),
+		]))).toEqual([])
+	})
+
+	it('leaves a day alone when a booking would have to move, or the day would run past midnight', () => {
+		const booked = plan([
+			'2027-05-01',
+			stop('Temple', '09:00', '10:00'),
+			stop('Dinner', '10:10', '11:00', { fixed: true }),
+		])
+		const late = plan([
+			'2027-05-01',
+			stop('Bar', '22:00', '23:00'),
+			stop('Club', '23:10', '23:55'),
+		])
+
+		expect(makeRoom(booked, [
+			leg(1, 30, 2),
+		])).toEqual({ plan: booked, moved: [] })
+		expect(makeRoom(late, [
+			leg(1, 30, 2),
+		])).toEqual({ plan: late, moved: [] })
+	})
+
+	it('leaves a route that goes back and forth to the planner: no stop moved over 30 minutes, no day over 45', () => {
+		const far = plan([
+			'2027-05-01',
+			stop('Temple', '09:00', '10:00'),
+			stop('Museum', '10:00', '11:00'),
+		])
+		const crossed = plan([
+			'2027-05-01',
+			stop('A', '09:00', '10:00'),
+			stop('B', '10:00', '11:00'),
+			stop('C', '11:25', '12:00'),
+		])
+
+		expect(makeRoom(far, [
+			leg(1, 31, 2),
+		]).moved).toEqual([])
+		expect(makeRoom(far, [
+			leg(1, 30, 2),
+		]).moved).toEqual(['2027-05-01'])
+		expect(makeRoom(crossed, [
+			leg(1, 25, 2),
+			leg(2, 50, 4),
+		]).moved).toEqual([])
+	})
+
+	it('never moves a stop for a way by public transport that no timetable measured', () => {
+		const day = plan([
+			'2027-05-01',
+			stop('Temple', '09:00', '10:00'),
+			stop('Museum', '10:10', '11:00', { arriveBy: 'transit' }),
+		])
+
+		expect(makeRoom(day, [
+			leg(1, 40, null, 'transit'),
+		]).moved).toEqual([])
+	})
+
+	it('keeps what was found about a stop\'s hours on the moved stop', () => {
+		const day = plan([
+			'2027-05-01',
+			stop('Temple', '09:00', '10:00'),
+			stop('Museum', '10:10', '11:00'),
+		])
+		const notes = new Map<Stop, string>([
+			[day.days[0]!.stops[1]!, 'Mo-Su 10:00-18:00'],
+		])
+
+		const { plan: roomy } = makeRoom(day, [
+			leg(1, 30, 2),
+		], [notes])
+
+		expect(notes.get(roomy.days[0]!.stops[1]!)).toBe('Mo-Su 10:00-18:00')
+	})
+})
+
 describe('measurePlan', () => {
 	const matrix = (mode: TravelTimes['mode'], n: number): TravelTimes => ({
 		mode,
@@ -926,6 +1028,32 @@ describe('planText', () => {
 })
 
 describe('sending a plan back', () => {
+	it('moves stops in code when only the time to get there is short, so no repair is needed', async () => {
+		const day = plan([
+			'2027-05-01',
+			stop('Temple', '09:00', '10:00'),
+			stop('Museum', '10:05', '11:00'),
+		])
+		const measure = vi.fn(async (_points: unknown[], mode: TravelTimes['mode']) => ({
+			mode,
+			minutes: [
+				[0, 20],
+				[20, 0],
+			],
+			km: [
+				[0, 1.5],
+				[1.5, 0],
+			],
+			source: 'test',
+			retrievedAt: '',
+		}))
+
+		const found = await measureAndCheck(day, trip, measure)
+
+		expect(errors(found)).toEqual([])
+		expect(found.plan.days[0]!.stops[1]!.start).toBe('10:20')
+	})
+
 	it('checks a plan on the ways it measured', async () => {
 		const day = plan([
 			'2027-05-01',

@@ -289,10 +289,86 @@ export async function measureAndCheck(plan: Plan, limits: PlanLimits, measure: P
 			: plan,
 		measurePlan(plan, measure, signal, connect),
 	])
-	return {
-		plan: timed,
-		...checkPlan(timed, limits, legs, mapSays, judgedBy),
-	}
+	const found = checkPlan(timed, limits, legs, mapSays, judgedBy)
+	if (!found.issues.some(issue => issue.kind === 'travel-time'))
+		return { plan: timed, ...found }
+	// Too little time to get somewhere is often only a clock to move: code does that, and the planner is asked only when it cannot.
+	const { plan: roomy, moved } = makeRoom(timed, legs, [mapSays, judgedBy])
+	const errors = (checked: Checked) => checked.issues.filter(issue => issue.severity === 'error').length
+	const again = moved.length > 0
+		? checkPlan(roomy, limits, legs, mapSays, judgedBy)
+		: undefined
+	return again && errors(again) < errors(found)
+		? { plan: roomy, ...again }
+		: { plan: timed, ...found }
+}
+
+/**
+ * The most code moves one stop, and all of a day's stops together. More than
+ * that is a route that goes back and forth, which the planner has to change,
+ * not the clock.
+ */
+const MOST_MOVED = { stop: 30, day: 45 }
+
+const clock = (minutes: number): string => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+
+/**
+ * The plan with stops moved later where the measured way to them takes longer
+ * than the plan leaves, each by just enough. A day is changed only when every
+ * such way then fits without moving a booking, running past midnight or
+ * moving more than `MOST_MOVED`; otherwise it stays as it was, for the
+ * planner to mend. What `notes` held
+ * about a stop is carried to the moved one. `moved` names the changed days.
+ */
+export function makeRoom(plan: Plan, legs: Leg[], notes: Map<Stop, unknown>[] = []): { plan: Plan, moved: string[] } {
+	const moved: string[] = []
+	const days = plan.days.map((day) => {
+		const stops = [...day.stops]
+		let changed = false
+		let movedBy = 0
+		for (let i = 1; i < stops.length; i++) {
+			const stop = stops[i]!
+			const leg = legs.find(l => l.date === day.date && l.stop === i)
+			const counted = leg && leg.minutes !== null && (stop.arriveBy !== 'transit' || leg.measured === 'timetable')
+			if (!counted)
+				continue
+			const earliest = minutesOf(stops[i - 1]!.end) + leg.minutes!
+			const late = earliest - minutesOf(stop.start)
+			if (late <= 0)
+				continue
+			movedBy += late
+			if (held(stop) || minutesOf(stop.end) + late > 23 * 60 + 59 || late > MOST_MOVED.stop || movedBy > MOST_MOVED.day)
+				return day
+			stops[i] = {
+				...stop,
+				start: clock(minutesOf(stop.start) + late),
+				end: clock(minutesOf(stop.end) + late),
+			}
+			changed = true
+		}
+		if (!changed)
+			return day
+		moved.push(day.date)
+		day.stops.forEach((before, i) => {
+			if (stops[i] !== before) {
+				for (const note of notes) {
+					if (note.has(before))
+						note.set(stops[i]!, note.get(before))
+				}
+			}
+		})
+		return { ...day, stops }
+	})
+	return moved.length === 0
+		? { plan, moved }
+		: {
+				plan: {
+					...plan,
+					days,
+					assumptions: [...plan.assumptions, `Code moved stops later on ${moved.join(', ')} to leave the measured time to get there.`],
+				},
+				moved,
+			}
 }
 
 /** What the planner is asked: the request and what the plan has to hold to. */
