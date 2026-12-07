@@ -45,8 +45,8 @@ const planSchema = z.object({
 export interface TransitLeg {
 	/**
 	 * `WALK`, or what runs: `BUS`, `TRAM`, `SUBWAY`, `HIGHSPEED_RAIL` and the like, as Transitous names it
-	 * from the operator's feed. Passed on as it comes, so it is as wrong as the feed: South Korea's
-	 * national feed lists its buses as trams (read on 2026-12-04).
+	 * from the operator's feed. South Korea's national feed (KTDB) lists its buses as trams (42 of 42 bus
+	 * legs in Seoul on 2026-12-07, its subway right), so a KTDB tram is passed on as a bus.
 	 */
 	mode: string
 	/** The line as it is signed, such as `15E` or `ICE 507`. Null for a walk. */
@@ -137,7 +137,9 @@ export function toConnections(answer: unknown, { timezone, asked, arriveBy = fal
 				: minutesBetween(asked.toISOString(), startTime)),
 			transfers,
 			legs: legs.map(leg => ({
-				mode: leg.mode,
+				mode: leg.mode === 'TRAM' && leg.agencyName?.trim() === 'KTDB'
+					? 'BUS'
+					: leg.mode,
 				line: leg.mode === 'WALK'
 					? null
 					: leg.displayName?.trim() || leg.routeShortName?.trim() || null,

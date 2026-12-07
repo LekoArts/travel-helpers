@@ -173,7 +173,7 @@ describe('toConnections', () => {
 		expect(connection!.legs[0]!.line).toBe('Celta')
 	})
 
-	it('passes the kind of vehicle on as the feed names it, wrong or not: Seoul\'s bus 402 comes as a tram', () => {
+	it('calls Seoul\'s bus 402 a bus, though the KTDB feed lists it as a tram, and leaves other trams alone', () => {
 		// The leg as Transitous gave it on 2026-12-04, Seoul Station to Gangnam: route_type 0 in the KTDB feed.
 		const seoul = {
 			itineraries: [
@@ -200,11 +200,15 @@ describe('toConnections', () => {
 		const [leg] = toConnections(seoul, { ...asked, timezone: 'Asia/Seoul' }).connections[0]!.legs
 
 		expect(leg).toMatchObject({
-			mode: 'TRAM',
+			mode: 'BUS',
 			line: '402',
 			operator: 'KTDB',
 			departure: '2026-12-08T10:05',
 		})
+
+		const carris = structuredClone(seoul)
+		carris.itineraries[0]!.legs[0]!.agencyName = 'Carris'
+		expect(toConnections(carris, { ...asked, timezone: 'Asia/Seoul' }).connections[0]!.legs[0]!.mode).toBe('TRAM')
 	})
 
 	it('says there is no data when no itinerary uses public transport', () => {
