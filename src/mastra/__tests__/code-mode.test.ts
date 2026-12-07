@@ -48,6 +48,24 @@ describe('code mode', () => {
 		expect(mode.instructions).toContain('external_alpha')
 	})
 
+	it('keeps web search a direct tool only, since the provider runs it and a program cannot', async () => {
+		vi.stubEnv('MASTRA_PROJECT_ID', platformEnv.MASTRA_PROJECT_ID)
+		vi.stubEnv('MASTRA_ENVIRONMENT_ID', platformEnv.MASTRA_ENVIRONMENT_ID)
+		vi.stubEnv('MASTRA_PLATFORM_ACCESS_TOKEN', platformEnv.MASTRA_PLATFORM_ACCESS_TOKEN)
+
+		const { webSearchTool } = await import('@mastra/core/tools')
+		const { codeMode } = await import('../code-mode')
+		const mode = codeMode({
+			alpha: { id: 'alpha' },
+			web_search: webSearchTool,
+		} as never)
+
+		expect(Object.keys(mode.tools).sort()).toEqual(['alpha', 'execute_typescript', 'web_search'])
+		expect(mode.instructions).toContain('external_alpha')
+		expect(mode.instructions).not.toContain('external_web_search')
+		expect(mode.instructions).toContain('call web_search directly')
+	})
+
 	it('gives every specialist and scout code mode, and leaves the concierge direct', async () => {
 		vi.stubEnv('MASTRA_PROJECT_ID', platformEnv.MASTRA_PROJECT_ID)
 		vi.stubEnv('MASTRA_ENVIRONMENT_ID', platformEnv.MASTRA_ENVIRONMENT_ID)

@@ -1,6 +1,6 @@
 import type { ToolsInput } from '@mastra/core/agent'
 import process from 'node:process'
-import { createCodeMode } from '@mastra/core/tools'
+import { createCodeMode, isProviderTool, webSearchTool } from '@mastra/core/tools'
 import { PlatformSandbox } from '@mastra/platform'
 import { knowledge } from './knowledge'
 import { PlatformCodeModeTransport } from './platform-code-mode-transport'
@@ -30,7 +30,8 @@ const transport = new PlatformCodeModeTransport()
  * them from a single program. The program runs in the shared sandbox; every
  * tool call comes back to the host, where the real Mastra tool runs. When Code
  * Mode is unavailable the tools come back unchanged and no instructions are
- * added.
+ * added. Web search is run by the model's provider, not on the host, so a
+ * program cannot call it: it stays a direct tool only.
  */
 export function codeMode(tools: ToolsInput): { tools: ToolsInput, instructions: string } {
 	if (!sandbox)
@@ -38,7 +39,7 @@ export function codeMode(tools: ToolsInput): { tools: ToolsInput, instructions: 
 
 	const { tool, instructions } = createCodeMode({
 		tools: {
-			...tools,
+			...Object.fromEntries(Object.entries(tools).filter(([, tool]) => tool !== webSearchTool && !isProviderTool(tool))),
 			...knowledge?.createTools(),
 		},
 		sandbox,
@@ -52,6 +53,6 @@ export function codeMode(tools: ToolsInput): { tools: ToolsInput, instructions: 
 
 	return {
 		tools: { ...tools, [tool.id]: tool },
-		instructions,
+		instructions: `${instructions}\n\nWeb search is not among the functions a program can call: call web_search directly.`,
 	}
 }
