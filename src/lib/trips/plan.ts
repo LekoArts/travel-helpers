@@ -208,34 +208,40 @@ export type FindHours = (stop: Point & { name: string }, why: 'missing' | 'compa
  * it, so the check can show both where they disagree.
  */
 export async function addHours(plan: Plan, findHours: FindHours, signal?: AbortSignal, beside?: MapHours, judgedBy?: JudgedBy): Promise<Plan> {
-	let asked = 0
-	const days = []
-	for (const day of plan.days) {
-		const stops = []
-		for (const drafted of day.stops) {
-			// Only this lookup may say google. A plan that comes saying so, as one sent back for repair does, starts over.
-			const stop = drafted.hoursSource === 'google'
-				? { ...drafted, openingHours: null, hoursSource: 'none' as const }
-				: drafted
-			if (stop.fixed || !hasHours(stop) || stop.openingHours?.trim() || !located(stop) || asked >= MAX_HOURS_LOOKUPS) {
-				stops.push(stop)
-				continue
-			}
-			signal?.throwIfAborted()
-			asked++
-			const found = await findHours({ name: stop.name, lat: stop.lat, lon: stop.lon }, 'missing').catch(() => undefined)
-			if (found && typeof found !== 'string' && judgedBy) {
-				// The hours stay off the stop; that they were Google's goes on it, so the plan can say whose word it has.
-				const judged = { ...stop, hoursSource: 'google' as const }
-				judgedBy.set(judged, found)
-				stops.push(judged)
-				continue
-			}
-			stops.push(typeof found === 'string' && found
-				? { ...stop, openingHours: found, hoursSource: 'map' as const }
-				: stop)
+	// Only this lookup may say google. A plan that comes saying so, as one sent back for repair does, starts over.
+	const days = plan.days.map(day => ({
+		...day,
+		stops: day.stops.map(stop => stop.hoursSource === 'google'
+			? { ...stop, openingHours: null, hoursSource: 'none' as const }
+			: stop),
+	}))
+	// The lookups go to each day in turn, so a long plan's last days are not left without any.
+	const wanting = days.map((day, d) => day.stops.flatMap((stop, s) => stop.fixed || !hasHours(stop) || stop.openingHours?.trim() || !located(stop)
+		? []
+		: [
+				[d, s] as const,
+			]))
+	const turns: (readonly [number, number])[] = []
+	for (let round = 0; turns.length < MAX_HOURS_LOOKUPS && wanting.some(day => day.length > round); round++) {
+		for (const day of wanting) {
+			if (day[round] && turns.length < MAX_HOURS_LOOKUPS)
+				turns.push(day[round]!)
 		}
-		days.push({ ...day, stops })
+	}
+	let asked = turns.length
+	for (const [d, s] of turns) {
+		const stop = days[d]!.stops[s]!
+		signal?.throwIfAborted()
+		const found = await findHours({ name: stop.name, lat: stop.lat!, lon: stop.lon! }, 'missing').catch(() => undefined)
+		if (found && typeof found !== 'string' && judgedBy) {
+			// The hours stay off the stop; that they were Google's goes on it, so the plan can say whose word it has.
+			const judged = { ...stop, hoursSource: 'google' as const }
+			judgedBy.set(judged, found)
+			days[d]!.stops[s] = judged
+		}
+		else if (typeof found === 'string' && found) {
+			days[d]!.stops[s] = { ...stop, openingHours: found, hoursSource: 'map' as const }
+		}
 	}
 	for (const stop of days.flatMap(day => day.stops)) {
 		if (!beside || asked >= MAX_HOURS_LOOKUPS)

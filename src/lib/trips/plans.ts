@@ -183,5 +183,40 @@ export function planPage({ plan, issues, provisional, madeAt }: KeptPlan): strin
 	].join('\n')
 }
 
+/**
+ * A plan made for some of a trip's days, put together with the days of an
+ * earlier checked plan that it did not cover. What the check found on a kept
+ * day stays with it; nothing on a kept day is checked again.
+ */
+export function withKeptDays(fresh: CheckedPlan, earlier: KeptPlan): CheckedPlan {
+	const planned = new Set(fresh.plan.days.map(day => day.date))
+	const keptDays = earlier.plan.days.filter(day => !planned.has(day.date))
+	if (keptDays.length === 0)
+		return fresh
+	const kept = new Set(keptDays.map(day => day.date))
+	const checkedOn = new Date(earlier.madeAt).toISOString().slice(0, 10)
+	return {
+		plan: {
+			days: [
+				...keptDays,
+				...fresh.plan.days,
+			].sort((a, b) => a.date.localeCompare(b.date)),
+			assumptions: [
+				...fresh.plan.assumptions,
+				`${[...kept].sort().join(', ')} kept from the plan checked on ${checkedOn}.`,
+			],
+			unknowns: fresh.plan.unknowns,
+		},
+		issues: [
+			...earlier.issues.filter(issue => issue.date && kept.has(issue.date)),
+			...fresh.issues,
+		],
+		provisional: [
+			...earlier.provisional.filter(stop => kept.has(stop.date)),
+			...fresh.provisional,
+		],
+	}
+}
+
 /** The checked plans of the fleet. `plan_trip` keeps them, `save_plan` reads them. */
 export const plans = createDatabasePlanStore(database)

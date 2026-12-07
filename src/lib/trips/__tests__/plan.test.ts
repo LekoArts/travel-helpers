@@ -607,6 +607,24 @@ describe('hours from the map', () => {
 		expect(checked.provisional).toHaveLength(14)
 	})
 
+	it('shares the ten lookups between the days, so the last day is not left without any', async () => {
+		const day = (date: string) => [
+			date,
+			...Array.from({ length: 8 }, (_, i) => stop(`${date} sight ${i}`, `${String(8 + i).padStart(2, '0')}:00`, `${String(8 + i).padStart(2, '0')}:30`)),
+		] as [string, ...Stop[]]
+		const findHours = vi.fn(async (_stop: { name: string }) => undefined)
+
+		await measureAndCheck(plan(day('2027-03-13'), day('2027-03-14'), day('2027-03-15')), { ...lisbon, endDate: '2027-03-15' }, noWays, undefined, findHours)
+
+		const perDay = (date: string) => findHours.mock.calls.filter(([asked]) => asked.name.startsWith(date)).length
+		expect(findHours).toHaveBeenCalledTimes(10)
+		expect([
+			perDay('2027-03-13'),
+			perDay('2027-03-14'),
+			perDay('2027-03-15'),
+		]).toEqual([4, 3, 3])
+	})
+
 	it('stops asking once the plan is called off', async () => {
 		const day = plan([
 			'2027-03-15',

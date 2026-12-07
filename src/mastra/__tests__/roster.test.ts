@@ -179,6 +179,7 @@ describe('the fleet', () => {
 	it('lets only the concierge save a plan, by its id, and tells those who learn about a place where to keep it', async () => {
 		const speaking = await concierge.getInstructions()
 		expect(speaking).toContain('call save_plan with the plan\'s planId')
+		expect(speaking).toContain('that plan\'s planId under keep')
 		expect(speaking).toContain('Never retype a plan into Knowledge yourself')
 		expect(speaking).toContain('as the page entry')
 

@@ -2,6 +2,7 @@ import type { Traveler } from '../../lib/trips/access'
 import { RequestContext } from '@mastra/core/request-context'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setTraveler } from '../../lib/trips/access'
+import { planSchema } from '../../lib/trips/plan'
 import { planTripTool } from '../tools/plan-trip-tool'
 import { planThreads } from '../workflows/plan-trip'
 
@@ -69,10 +70,10 @@ function fleetWith(start: () => Promise<unknown>, running: { runId: string, reso
 	}
 }
 
-function plan(mastra: unknown, abortSignal?: AbortSignal, traveler: Traveler = inPost) {
+function plan(mastra: unknown, abortSignal?: AbortSignal, traveler: Traveler = inPost, asked: Parameters<NonNullable<typeof planTripTool.execute>>[0] = input as never) {
 	const requestContext = new RequestContext()
 	setTraveler(requestContext, traveler)
-	return planTripTool.execute!(input, { mastra, requestContext, abortSignal } as never) as Promise<{ status: string, errorMessage?: string, result?: { planId: string | null, plan: string, hoursNotConfirmed: string[], openByGoogleOnly: string[], cannotWork: string[] } }>
+	return planTripTool.execute!(asked, { mastra, requestContext, abortSignal } as never) as Promise<{ status: string, errorMessage?: string, result?: { planId: string | null, plan: string, hoursNotConfirmed: string[], openByGoogleOnly: string[], cannotWork: string[] } }>
 }
 
 /** The working notes of every agent a run asks: research, the planner and the costs. */
@@ -414,6 +415,95 @@ describe('plan_trip', () => {
 		expect(answer.status).toBe('success')
 		const kept = await plans.find(answer.result!.planId!)
 		expect(kept).toMatchObject({ tripId: 't1', plan: checked.plan, provisional: checked.provisional })
+	})
+
+	it('plans only the days asked for and keeps the other days of the earlier plan, with what was found on them', async () => {
+		const { plans } = await import('../../lib/trips/plans')
+		const saturday = checked.plan.days[0]!
+		const sunday = {
+			...saturday,
+			date: '2027-03-14',
+			theme: 'Alfama',
+			stops: [
+				{ ...saturday.stops[0]!, name: 'Sé' },
+			],
+		}
+		const earlierId = await plans.keep('t1', {
+			plan: planSchema.parse({
+				days: [saturday, sunday],
+				assumptions: [],
+				unknowns: [],
+			}),
+			issues: [
+				{ severity: 'warning' as const, date: '2027-03-13', message: 'Saturday note' },
+				{ severity: 'warning' as const, date: '2027-03-14', message: 'old Sunday note' },
+			],
+			provisional: [
+				{
+					date: '2027-03-13',
+					name: 'Rossio',
+					start: '10:00',
+					end: '11:00',
+				},
+			],
+		})
+		const monday = {
+			...saturday,
+			date: '2027-03-15',
+			theme: 'Lapa',
+			stops: [
+				{ ...saturday.stops[0]!, name: 'Estrela' },
+			],
+		}
+		const fleet = fleetWith(async () => ({
+			status: 'success',
+			result: {
+				...checked,
+				plan: {
+					...checked.plan,
+					days: [sunday, monday],
+				},
+				provisional: [],
+			},
+		}))
+		fleet.ready()
+		const answer = await plan(fleet.mastra, undefined, inPost, {
+			...input,
+			keep: earlierId,
+			limits: { startDate: '2027-03-14', endDate: '2027-03-15', fixed: [] },
+		})
+		expect(answer.status).toBe('success')
+		const told = (fleet.run.start.mock.calls[0] as unknown as [{ inputData: { request: string } }])[0].inputData.request
+		expect(told).toContain('2027-03-13: Rossio')
+		expect(told).not.toContain('2027-03-14: Sé')
+		const merged = await plans.find(answer.result!.planId!)
+		expect(merged!.plan.days.map(day => day.date)).toEqual(['2027-03-13', '2027-03-14', '2027-03-15'])
+		expect(merged!.issues.map(issue => issue.message)).toEqual(['Saturday note'])
+		expect(merged!.provisional).toEqual([
+			{
+				date: '2027-03-13',
+				name: 'Rossio',
+				start: '10:00',
+				end: '11:00',
+			},
+		])
+		expect(merged!.plan.assumptions.at(-1)).toMatch(/^2027-03-13 kept from the plan checked on \d{4}-\d{2}-\d{2}\.$/)
+	})
+
+	it('refuses to keep days from a plan made for another trip', async () => {
+		const { plans } = await import('../../lib/trips/plans')
+		const theirs = await plans.keep('someone-else', {
+			plan: planSchema.parse(checked.plan),
+			issues: [],
+			provisional: [],
+		})
+		const fleet = fleetWith(async () => ({ status: 'success', result: checked }))
+		fleet.ready()
+		expect(await plan(fleet.mastra, undefined, inPost, { ...input, keep: theirs })).toMatchObject({
+			status: 'error',
+			errorMessage: expect.stringContaining('another trip'),
+		})
+		expect(fleet.run.start).not.toHaveBeenCalled()
 	})
 
 	it('tells the concierge which stops are open by Google Maps alone, apart from those nobody settled', async () => {

@@ -7,7 +7,7 @@ import { findLocation } from '../../lib/travel/places'
 import { narrowTraveler, setTraveler } from '../../lib/trips/access'
 import { limitsSchema, onPlaceClock, planText } from '../../lib/trips/plan'
 import { MAX_DAYS, PLAN_TIME_MS } from '../../lib/trips/planning'
-import { googleAlone, plans } from '../../lib/trips/plans'
+import { googleAlone, plans, withKeptDays } from '../../lib/trips/plans'
 import { keepPosted } from '../progress'
 import { currentTraveler } from '../traveler'
 import { PLAN_WORKFLOW, plannedSchema, planThreads } from '../workflows/plan-trip'
@@ -61,9 +61,10 @@ export const planTripTool = createTool({
 			currency: z.string().length(3).describe('ISO 4217 code, for example "EUR"'),
 			travelers: z.number().int().positive(),
 		}).optional().describe('What the travelers want to spend on the days themselves, when they named a sum. The plan then comes back with its costs added up'),
+		keep: z.string().optional().describe('To add or redo some days of a plan the travelers already have: the planId of that plan. Give startDate and endDate for the days to plan only; the other days of that plan are kept as they were checked, and the result is the whole plan, ready to save'),
 	}),
 	background: { enabled: true, timeoutMs: PLAN_TASK_MS },
-	execute: async ({ request, destination, limits: asked, interests, visited, wantNew, budget }, { mastra, requestContext, abortSignal }) => {
+	execute: async ({ request: told, destination, limits: asked, interests, visited, wantNew, budget, keep }, { mastra, requestContext, abortSignal }) => {
 		const asker = requestContext && currentTraveler(requestContext)
 		if (!asker || !mastra)
 			return { status: 'error' as const, errorMessage: 'Planning only works in a conversation with a traveler.' }
@@ -75,6 +76,17 @@ export const planTripTool = createTool({
 		const traveler = narrowTraveler(asker, asker.tripId)
 		if (!traveler)
 			return { status: 'error' as const, errorMessage: 'This conversation is not allowed to work on its trip.' }
+
+		// The days of an earlier plan that stay. Only a plan made for this trip, and the travelers hear when it is gone.
+		const earlier = keep
+			? await plans.find(keep).catch(() => undefined)
+			: undefined
+		if (keep && (!earlier || earlier.tripId !== traveler.tripId))
+			return { status: 'error' as const, errorMessage: 'That earlier plan is not kept any more, or was made for another trip. Plan all the days again.' }
+		const keptDays = earlier?.plan.days.filter(day => day.date < asked.startDate || day.date > asked.endDate) ?? []
+		const request = keptDays.length > 0
+			? `${told}\n\nThese days are planned already and stay as they are; do not plan them, and do not visit their places again: ${keptDays.map(day => `${day.date}: ${day.stops.map(stop => stop.name).join(', ')}`).join('; ')}.`
+			: told
 
 		// Hours given on another clock are turned into the destination's here, by code, before anything plans around them.
 		let limits = asked
@@ -150,7 +162,11 @@ export const planTripTool = createTool({
 			// Called off just as the run ended well: nothing is kept for saving, and nothing is handed back as a plan.
 			if (abortSignal?.aborted)
 				return { status: 'error' as const, errorMessage: 'The plan was called off.' }
-			const { plan, issues, provisional, repaired, costs, notConsidered } = plannedSchema.parse(done.result)
+			const planned = plannedSchema.parse(done.result)
+			const { repaired, costs, notConsidered } = planned
+			const { plan, issues, provisional } = earlier
+				? withKeptDays(planned, earlier)
+				: planned
 			// Kept as checked, so that save_plan can put this plan on the trip and not a retyped one.
 			const planId = traveler.tripId
 				? await plans.keep(traveler.tripId, { plan, issues, provisional }).catch((error) => {
