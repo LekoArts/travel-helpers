@@ -136,9 +136,16 @@ export const locationsSchema = z.object({
 	results: z.array(propertiesSchema.extend({
 		rank: z.object({
 			confidence: z.number().optional(),
+			confidence_building_level: z.number().optional(),
 			match_type: z.string().optional(),
 		}).optional(),
 	})),
+	/** How Geoapify read the question: `housenumber` is set when it asked for one building. */
+	query: z.object({
+		parsed: z.object({
+			housenumber: z.string().optional(),
+		}).optional(),
+	}).optional(),
 })
 export const placesSchema = z.object({
 	features: z.array(z.object({
@@ -351,15 +358,17 @@ const COARSE_MATCHES = new Set(['match_by_postcode', 'match_by_city_or_disrict',
 /**
  * Whether Geoapify says its match is not the place asked for: "Seoul Square,
  * Seoul" came back as Seoul itself, matched by the city with confidence 0.5.
+ * An address whose house it did not find comes back as a full match of the
+ * street, with no confidence in the building: Geoapify's own reading of the
+ * question says whether a house was asked for, so "West 42nd Street" is a
+ * street and "Rua Augusta, 900" an address.
  */
-function isUnsure(rank: { confidence?: number, match_type?: string } | undefined, asked: string): boolean {
+function isUnsure(rank: z.infer<typeof locationsSchema>['results'][number]['rank'], askedHouse: boolean): boolean {
 	if (rank === undefined)
 		return false
-	// A street asked for and found is fine; an address whose house the map did not find, only its street, is not.
-	const housePart = /\d/.test(asked.split(',')[0] ?? '')
 	return (rank.confidence ?? 1) < 0.5
 		|| COARSE_MATCHES.has(rank.match_type ?? '')
-		|| (rank.match_type === 'match_by_street' && housePart)
+		|| (askedHouse && (rank.match_type === 'match_by_street' || (rank.confidence_building_level ?? 0) < 0.5))
 }
 
 /**
@@ -369,15 +378,16 @@ function isUnsure(rank: { confidence?: number, match_type?: string } | undefined
  */
 export async function findLocation(text: string): Promise<FoundLocation | undefined> {
 	let results: z.infer<typeof locationsSchema>['results'] | undefined
+	let query: z.infer<typeof locationsSchema>['query']
 	let firstFailure: LookupError | undefined
 	try {
-		// v3 keeps the city, which v2 answers did not.
-		({ results } = await geoapify('/v1/geocode/search', {
+		// v3 keeps the city, which v2 answers did not; v4 keeps how Geoapify read the question.
+		({ results, query } = await geoapify('/v1/geocode/search', {
 			text,
 			limit: '1',
 			format: 'json',
 			lang: 'en',
-		}, locationsSchema, POSITION_MAX_AGE_MS, 'v3'))
+		}, locationsSchema, POSITION_MAX_AGE_MS, 'v4'))
 	}
 	catch (error) {
 		if (!worthAskingElsewhere(error))
@@ -395,7 +405,7 @@ export async function findLocation(text: string): Promise<FoundLocation | undefi
 			...(found.city && { city: found.city }),
 			timezone: found.timezone?.name ?? '',
 			source: SOURCE,
-			...(isUnsure(found.rank, text) && {
+			...(isUnsure(found.rank, Boolean(query?.parsed?.housenumber)) && {
 				unsure: `The map did not find "${text}" itself and gave ${found.name
 					? `"${found.name}"`
 					: 'a place'} (${found.formatted ?? 'no address'}) instead, which may be the town around it or another place of a similar name. Do not use its position as the place asked for: ask again with the street or district, or find the place by its own name.`,

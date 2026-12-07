@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LookupError } from '../../cache'
-import { connectionFor, findConnections, stationNear, toConnections, toStation } from '../transit'
+import { connectionFor, findConnections, PASSED, stationNear, toConnections, toStation } from '../transit'
 import { toLocal, toUtc, zoneAt } from '../zones'
 // Recorded from api.transitous.org on 2026-12-04, Rossio to Torre de Belém, reduced to the fields kept.
 import lisbon from './__fixtures__/transitous-lisbon.json'
@@ -507,6 +507,24 @@ describe('findConnections', () => {
 			expect(fetchMock).toHaveBeenCalledTimes(2)
 			expect(found).toMatchObject({ timetableOf: '2026-12-07', notYetPublished: true })
 			expect(found.connections[0]!.departure).toBe('2026-12-07T09:15')
+		})
+
+		it('says a day gone has passed, not that its timetable is not out yet, and asks no other day', async () => {
+			vi.useFakeTimers({
+				toFake: ['Date'],
+			})
+			vi.setSystemTime(new Date('2026-12-05T10:00:00Z'))
+			const fetchMock = vi.fn(async () => new Response(JSON.stringify({ error: 'Search interval [2026-11-01 09:00, 2026-11-01 11:00] is outside of loaded timetable [2026-12-03, 2027-01-28]' }), { status: 400 }))
+			vi.stubGlobal('fetch', fetchMock)
+
+			const failure = await findConnections({
+				...search(),
+				at: '2026-11-01T09:15',
+			}).catch(error => error)
+
+			expect(fetchMock).toHaveBeenCalledTimes(1)
+			expect(failure).toMatchObject({ kind: 'unsupported-region', message: PASSED })
+			expect(failure.message).not.toContain('yet')
 		})
 
 		it('asks only the day itself within three weeks', async () => {

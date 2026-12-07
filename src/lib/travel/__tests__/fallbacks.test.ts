@@ -162,45 +162,53 @@ describe('finding a position', () => {
 		}
 		const sure = await findLocation('Torre de Belém, sure')
 
-		answers = {
+		// The next three are the shapes Geoapify gave live on 2026-12-07.
+		const geocoded = (name: string, formatted: string, rank: object, housenumber?: string) => ({
 			'api.geoapify.com': {
 				results: [
 					{
-						name: 'Rua Augusta',
-						formatted: 'Rua Augusta 90, Lisbon, Portugal',
+						name,
+						formatted,
 						lat: 38.71,
 						lon: -9.14,
 						country_code: 'pt',
 						timezone: { name: 'Europe/Lisbon' },
-						rank: { confidence: 0.9, match_type: 'match_by_building' },
+						rank,
 					},
 				],
+				query: {
+					parsed: {
+						...(housenumber && { housenumber }),
+						street: name.toLowerCase(),
+					},
+				},
 			},
-		}
+		})
+		answers = geocoded('Rua Augusta', 'Rua Augusta 90, Lisbon, Portugal', { confidence: 1, confidence_building_level: 1, match_type: 'full_match' }, '90')
 		const address = await findLocation('Rua Augusta 90, Lisbon, sure')
-		answers = {
-			'api.geoapify.com': {
-				results: [
-					{
-						name: 'Rua Augusta',
-						formatted: 'Rua Augusta, Lisbon, Portugal',
-						lat: 38.71,
-						lon: -9.14,
-						country_code: 'pt',
-						timezone: { name: 'Europe/Lisbon' },
-						rank: { confidence: 1, match_type: 'match_by_street' },
-					},
-				],
-			},
-		}
+		answers = geocoded('West 42nd Street', 'West 42nd Street, New York, NY 10036, United States of America', { confidence: 1, confidence_street_level: 1, match_type: 'full_match' })
+		const numberedStreet = await findLocation('West 42nd Street, New York')
+		answers = geocoded('Rua Augusta', 'Rua Augusta, Lisbon, Portugal', { confidence: 1, match_type: 'match_by_street' })
 		const street = await findLocation('Rua Augusta, Lisbon, sure')
+		answers = geocoded('Rua Augusta', 'Rua Augusta 900, 1100-050 Lisbon, Portugal', {
+			confidence: 0.5,
+			confidence_street_level: 1,
+			confidence_building_level: 0,
+			match_type: 'full_match',
+		}, '900')
 		const houseMissing = await findLocation('Rua Augusta 900, Lisbon')
+		const houseMissingApart = await findLocation('Rua Augusta, 900, Lisbon')
+		answers = geocoded('Rua Augusta', 'Rua Augusta, Lisbon, Portugal', { confidence: 1, match_type: 'match_by_street' }, '900')
+		const houseFellBack = await findLocation('Rua Augusta 900, Lisbon, again')
 
 		expect(unsure?.unsure).toContain('did not find "Seoul Square, Seoul" itself')
 		expect(sure).not.toHaveProperty('unsure')
 		expect(address).not.toHaveProperty('unsure')
 		expect(street).not.toHaveProperty('unsure')
+		expect(numberedStreet).not.toHaveProperty('unsure')
 		expect(houseMissing?.unsure).toContain('did not find "Rua Augusta 900, Lisbon" itself')
+		expect(houseMissingApart?.unsure).toContain('did not find "Rua Augusta, 900, Lisbon" itself')
+		expect(houseFellBack?.unsure).toContain('did not find "Rua Augusta 900, Lisbon, again" itself')
 	})
 
 	it('does not ask the second source after a good answer', async () => {

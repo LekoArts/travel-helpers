@@ -13,6 +13,8 @@ export function contactAgent(): string {
 const SOURCE = 'Transitous (transitous.org), from operators\' published timetables'
 /** What is said when the timetables have no way between two points. */
 export const NOT_PUBLISHED = 'No published timetable covers that date yet.'
+/** What is said for a day already gone that the timetables no longer hold. */
+export const PASSED = 'That date has passed, and the published timetables no longer cover it.'
 export const NO_CONNECTION = 'No public transport connection was found between these two points.'
 /** How many connections one answer holds. */
 const MAX_CONNECTIONS = 3
@@ -198,8 +200,13 @@ export async function findConnections(search: ConnectionSearch): Promise<Connect
 		asked = await timetable({ ...search, timezone })
 	}
 	catch (error) {
+		if (!(error instanceof LookupError && error.message === NOT_PUBLISHED))
+			throw error
+		// Out of range is a day gone or a day not out yet: only the second is "not published".
+		if (date < today)
+			throw new LookupError('unsupported-region', 'transitous', PASSED, { cause: error })
 		// Months ahead nothing is published yet. This week's same weekday is the guide, in one request, so nobody sweeps the day for one.
-		if (!(error instanceof LookupError && error.message === NOT_PUBLISHED && date > today))
+		if (date === today)
 			throw error
 		return {
 			...await sameDayThisWeek(),
