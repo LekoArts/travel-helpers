@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { searchFlightsTool } from '../../../mastra/tools/search-flights-tool'
+import { HOUR_MS } from '../../cache'
 import { database } from '../../db'
 import { explain } from '../errors'
 import { searchFlights, serpAnswerSchema, toOffers } from '../flights'
@@ -142,7 +143,7 @@ describe('searchFlights', () => {
 		expect(fetched).not.toHaveBeenCalled()
 	})
 
-	it('asks Google Flights for a round trip with the key, and keeps the answer an hour', async () => {
+	it('asks Google Flights for a round trip with the key, and keeps the answer 12 hours', async () => {
 		const fetched = vi.fn(async () => answer(berlinLisbon))
 		vi.stubGlobal('fetch', fetched)
 
@@ -169,7 +170,9 @@ describe('searchFlights', () => {
 		expect(first.offers).toHaveLength(3)
 		expect(again).toEqual(first)
 		expect(await stored()).toBe(1)
-		const row = (await database.execute('SELECT key, data FROM lookup_cache WHERE provider = \'serpapi-flights\'')).rows[0]!
+		const row = (await database.execute('SELECT key, data, expires_at FROM lookup_cache WHERE provider = \'serpapi-flights\'')).rows[0]!
+		expect(Number(row.expires_at) - Date.now()).toBeGreaterThan(12 * HOUR_MS - 60_000)
+		expect(Number(row.expires_at) - Date.now()).toBeLessThanOrEqual(12 * HOUR_MS)
 		for (const kept of [
 			String(row.key),
 			String(row.data),

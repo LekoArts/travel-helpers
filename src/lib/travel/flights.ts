@@ -10,9 +10,15 @@ const MAX_OFFERS = 10
 
 /**
  * SerpApi's free plan: 250 searches a month, shared by everything that uses the key.
- * A search SerpApi answers from its own hour-long cache is not billed, and ours keeps an answer an hour too.
+ * A search SerpApi answers from its own hour-long cache is not billed.
  */
 const MONTHLY_CAP = 240
+
+/**
+ * How long an answer is kept: searches are few, and every offer says when it
+ * was read. Not a day, so a morning price watch reads a price from that day.
+ */
+const KEEP_MS = 12 * HOUR_MS
 
 const airportSchema = z.object({
 	id: z.string(),
@@ -134,8 +140,8 @@ const NOTHING_FOUND = /hasn't returned any results/i
 
 /**
  * Flights between two airports on given days, with the prices Google Flights
- * shows now, through SerpApi. No booking link: the fleet gives none. Kept an
- * hour: a fare changes, and every offer says when it was read. For a return
+ * shows now, through SerpApi. No booking link: the fleet gives none. Kept 12
+ * hours: a fare changes, and every offer says when it was read. For a return
  * trip one search gives the flights out with the price of the whole trip;
  * the way back is chosen on Google Flights.
  */
@@ -156,7 +162,7 @@ export async function searchFlights({ from, to, departs, returns, adults, curren
 		currency: upper,
 		hl: 'en',
 	}
-	return lookups.cached('serpapi-flights', `offers:${JSON.stringify(params)}`, HOUR_MS, async () => {
+	return lookups.cached('serpapi-flights', `offers:${JSON.stringify(params)}`, KEEP_MS, async () => {
 		const url = `${SEARCH}?${new URLSearchParams({ ...params, api_key: key })}`
 		const res = await fetch(url, {
 			signal: AbortSignal.timeout(60_000),
