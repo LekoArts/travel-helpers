@@ -12,6 +12,7 @@ export function contactAgent(): string {
 
 const SOURCE = 'Transitous (transitous.org), from operators\' published timetables'
 /** What is said when the timetables have no way between two points. */
+export const NOT_PUBLISHED = 'No published timetable covers that date yet.'
 export const NO_CONNECTION = 'No public transport connection was found between these two points.'
 /** How many connections one answer holds. */
 const MAX_CONNECTIONS = 3
@@ -79,11 +80,13 @@ export interface Connections {
 	source: string
 	retrievedAt: string
 	/**
-	 * Set when the day asked for looked incomplete: some operators' timetables
-	 * do not reach that far, so the way went round them. The connections are
-	 * then those of this date, the same weekday this week or next.
+	 * Set when the day asked for looked incomplete, or no published timetable
+	 * reaches it yet: the connections are then those of this date, the same
+	 * weekday this week or next.
 	 */
 	timetableOf?: string
+	/** Set when no published timetable reaches the day asked for yet. */
+	notYetPublished?: true
 }
 
 export interface ConnectionSearch {
@@ -186,13 +189,27 @@ const weekday = (date: string): number => new Date(`${date}T00:00:00Z`).getUTCDa
  */
 export async function findConnections(search: ConnectionSearch): Promise<Connections> {
 	const timezone = search.timezone ?? await zoneAt(search.from)
-	const asked = await timetable({ ...search, timezone })
 	const date = search.at.slice(0, 10)
 	const today = toLocal(new Date(), timezone).slice(0, 10)
+	const near = plusDays(today, (weekday(date) - weekday(today) + 7) % 7 || 7)
+	const sameDayThisWeek = () => timetable({ ...search, at: `${near}${search.at.slice(10)}`, timezone })
+	let asked: Connections
+	try {
+		asked = await timetable({ ...search, timezone })
+	}
+	catch (error) {
+		// Months ahead nothing is published yet. This week's same weekday is the guide, in one request, so nobody sweeps the day for one.
+		if (!(error instanceof LookupError && error.message === NOT_PUBLISHED && date > today))
+			throw error
+		return {
+			...await sameDayThisWeek(),
+			timetableOf: near,
+			notYetPublished: true,
+		}
+	}
 	if ((Date.parse(date) - Date.parse(today)) / DAY_MS <= SPOTTY_AFTER_DAYS)
 		return asked
-	const near = plusDays(today, (weekday(date) - weekday(today) + 7) % 7 || 7)
-	const thisWeek = await timetable({ ...search, at: `${near}${search.at.slice(10)}`, timezone }).catch(() => undefined)
+	const thisWeek = await sameDayThisWeek().catch(() => undefined)
 	const quickest = ({ connections }: Connections): number => Math.min(...connections.map(connection => connection.minutes))
 	if (!thisWeek || quickest(asked) <= SPOTTY_FACTOR * quickest(thisWeek))
 		return asked
@@ -225,7 +242,7 @@ async function timetable({ from, to, at, arriveBy = false, timezone: zone }: Con
 			}).safeParse(answer)
 			// A date before or after the timetables it has loaded.
 			if (res.status === 400 && said.success && /outside of loaded timetable/i.test(said.data.error))
-				throw new LookupError('unsupported-region', 'transitous', 'No published timetable covers that date yet.')
+				throw new LookupError('unsupported-region', 'transitous', NOT_PUBLISHED)
 			throw httpFailure('transitous', res.status, `Transitous request failed (${res.status})`)
 		}
 		// Checked before it replaces a stored answer.
@@ -306,13 +323,13 @@ export async function stationNear(point: Point): Promise<Station | undefined> {
  * included, and the connection in words. Nothing when no timetable has one.
  */
 export async function connectionFor(way: { from: Point, to: Point, at: string }): Promise<{ minutes: number, via: string } | undefined> {
-	const { connections, timetableOf } = await findConnections(way)
+	const { connections, timetableOf, notYetPublished } = await findConnections(way)
 	const first = connections[0]
 	if (!first)
 		return undefined
 	const lines = first.legs.filter(leg => leg.mode !== 'WALK').map(leg => leg.line ?? leg.mode.toLowerCase())
 	const borrowed = timetableOf
-		? `, as on ${timetableOf}: the day's own timetable looked incomplete`
+		? `, as on ${timetableOf}: ${notYetPublished ? 'the day\'s timetable is not published yet' : 'the day\'s own timetable looked incomplete'}`
 		: ''
 	return {
 		minutes: first.waitMinutes + first.minutes,

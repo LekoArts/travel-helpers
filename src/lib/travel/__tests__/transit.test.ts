@@ -485,6 +485,30 @@ describe('findConnections', () => {
 			expect(alone.connections[0]!.minutes).toBe(71)
 		})
 
+		it('gives this week\'s same weekday, in one more request, for a date no timetable reaches yet', async () => {
+			vi.useFakeTimers({
+				toFake: ['Date'],
+			})
+			vi.setSystemTime(new Date('2026-12-05T10:00:00Z'))
+			const fetchMock = vi.fn(async (url: URL | string) => {
+				const time = new URL(String(url)).searchParams.get('time')!
+				return time.startsWith('2028-')
+					? new Response(JSON.stringify({ error: 'Search interval [2028-03-13 09:00, 2028-03-13 11:00] is outside of loaded timetable [2026-12-03, 2027-01-28]' }), { status: 400 })
+					: new Response(JSON.stringify(takes(time, 30, '15E')))
+			})
+			vi.stubGlobal('fetch', fetchMock)
+
+			// Monday 2028-03-13; the coming Monday is 2026-12-07.
+			const found = await findConnections({
+				...search(),
+				at: '2028-03-13T09:15',
+			})
+
+			expect(fetchMock).toHaveBeenCalledTimes(2)
+			expect(found).toMatchObject({ timetableOf: '2026-12-07', notYetPublished: true })
+			expect(found.connections[0]!.departure).toBe('2026-12-07T09:15')
+		})
+
 		it('asks only the day itself within three weeks', async () => {
 			vi.useFakeTimers({
 				toFake: ['Date'],
