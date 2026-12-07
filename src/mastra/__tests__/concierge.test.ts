@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { whereYouAre } from '../agents/concierge'
+import { concierge, whereYouAre } from '../agents/concierge'
 
 const people = [
 	{ id: 'ada', name: 'Ada', discordId: '111' },
@@ -44,7 +44,44 @@ describe('whereYouAre', () => {
 		expect(text).not.toContain('authorId')
 	})
 
+	it('keeps what was set for one trip on the trip and needs unspoken in a trip post', () => {
+		const text = whereYouAre({
+			personId: 'ada',
+			name: 'Ada',
+			place: 'trip',
+			tripId: 't1',
+			tripIds: ['t1'],
+		}, people)
+		expect(text).toContain('one that would hold on another trip too')
+		expect(text).toContain('goes on the trip, not on a profile')
+		expect(text).toContain('never repeat it here')
+		expect(text).not.toContain('what they picked, booked or paid, add it')
+	})
+
 	it('says nothing on a run without a traveler', () => {
 		expect(whereYouAre(undefined, people)).toBe('')
+	})
+})
+
+describe('concierge rules', () => {
+	it('puts trip facts on the trip and only stated, lasting facts on a profile', async () => {
+		const text = await concierge.getInstructions()
+		expect(text).toContain('everything booked, chosen or set for this trip')
+		expect(text).toContain('never add an interest, a need or a fact they did not state')
+		expect(text).toContain('Nothing that belongs to one trip goes there.')
+	})
+
+	it('saves a change of dates on the trip at once and moves the watches with it', async () => {
+		const text = await concierge.getInstructions()
+		expect(text).toContain('write it on the trip\'s page in that same turn, before anything else')
+		expect(text).toContain('start each again with the new dates')
+	})
+
+	it('knows today, counts from it, and leaves distances to be measured', async () => {
+		const text = await concierge.getInstructions()
+		expect(text).toMatch(/Today is \w+day \d{1,2} \w+ \d{4}\./)
+		expect(text).toContain('Never judge from your own estimate whether places are too far apart')
+		expect(text).toContain('never say again that the job is under way')
+		expect(text).toContain('Never present as settled what the travelers have not chosen')
 	})
 })

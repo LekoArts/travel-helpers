@@ -12,7 +12,7 @@ import { z } from 'zod'
 import { database } from '../../lib/db'
 import { getForecast } from '../../lib/travel/forecast'
 import { hazardsNear } from '../../lib/travel/hazards'
-import { toLocal, zoneAt } from '../../lib/travel/zones'
+import { todayInBerlin, toLocal, zoneAt } from '../../lib/travel/zones'
 import { FLEET_PERSON, setTraveler } from '../../lib/trips/access'
 import { DECISION_RUN, handOver } from '../../lib/trips/delivery'
 import { createDatabaseFindingLedger, createDatabaseWatchStates, findingsMessage, usableFindings } from '../../lib/trips/findings'
@@ -121,18 +121,7 @@ export function decisionPrompt(agentId: string, findings: string, now = new Date
 	const source = isRuleKind(agentId)
 		? `The trip's ${agentId} watch`
 		: `The ${agentId} agent`
-	return `${source} found the following for this trip. Today is ${today(now)}, so say how far ahead a day is from that, not from a guess. Decide for each finding whether the travelers should hear about it now. Give back every key. For a finding worth telling, write the short message to post in the trip's Discord post. Write no links: a finding's link, when it has one, is added under your message. For one that is not, leave the message empty.\n\n${findings}`
-}
-
-/** `Sunday 6 December 2026`, in the clock the watches run on. */
-function today(now: Date): string {
-	return new Intl.DateTimeFormat('en-GB', {
-		weekday: 'long',
-		day: 'numeric',
-		month: 'long',
-		year: 'numeric',
-		timeZone: 'Europe/Berlin',
-	}).format(now).replace(',', '')
+	return `${source} found the following for this trip. Today is ${todayInBerlin(now)}, so say how far ahead a day is from that, not from a guess. Decide for each finding whether the travelers should hear about it now. Give back every key. For a finding worth telling, write the short message to post in the trip's Discord post. Write no links: a finding's link, when it has one, is added under your message. For one that is not, leave the message empty.\n\n${findings}`
 }
 
 type Report = z.infer<typeof reportSchema>

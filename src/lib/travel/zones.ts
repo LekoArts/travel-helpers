@@ -51,6 +51,17 @@ export function toLocal(at: Date | string, zone: string): string {
 	return new Date(shown(new Date(at).getTime(), zone)).toISOString().slice(0, 16)
 }
 
+/** `Sunday 6 December 2026` in Berlin, the fleet's own clock. */
+export function todayInBerlin(now = new Date()): string {
+	return new Intl.DateTimeFormat('en-GB', {
+		weekday: 'long',
+		day: 'numeric',
+		month: 'long',
+		year: 'numeric',
+		timeZone: 'Europe/Berlin',
+	}).format(now).replace(',', '')
+}
+
 const zoneSchema = z.object({
 	timezone: z.string().min(1),
 })
