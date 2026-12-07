@@ -1,14 +1,10 @@
 import { execFile } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-// Minimal client for the Mastra Platform Knowledge MCP (OAuth + Streamable HTTP). No dependencies.
-// node scripts/knowledge-mcp.mjs login            -> opens the browser, stores a token in the OS temp dir (0600)
-// node scripts/knowledge-mcp.mjs tools            -> lists tools
-// node scripts/knowledge-mcp.mjs call <tool> '<json args>'
-// node scripts/knowledge-mcp.mjs preview <instanceId>              -> previews docs/architecture/knowledge/scopes.json, stores nothing
-// node scripts/knowledge-mcp.mjs apply <instanceId> <previewId>    -> applies that same file; only after the preview was approved
-// node scripts/knowledge-mcp.mjs pages <instanceId> [write]        -> shows the pages in docs/architecture/knowledge/pending-pages.json; writes them only with `write`
-// node scripts/knowledge-mcp.mjs check <instanceId>                -> explain_access for a scout and the concierge across all areas
+// Applies docs/architecture/knowledge/pending-pages.json through the Platform Knowledge MCP (OAuth + Streamable HTTP). No dependencies.
+// Everything else (reading pages, one-off fixes, scope rules) goes through the Knowledge MCP connected to your coding agent.
+// node scripts/knowledge-mcp.mjs login                      -> opens the browser, stores a token in the OS temp dir (0600)
+// node scripts/knowledge-mcp.mjs pages <instanceId> [write] -> shows the pending pages with the version each has now; writes them only with `write`
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -171,71 +167,7 @@ else {
 		capabilities: {},
 		clientInfo: { name: 'travel-helpers-knowledge-setup', version: '0.1.0' },
 	})
-	if (cmd === 'tools') {
-		for (const t of (await rpc('tools/list', {})).tools) {
-			console.log(`${t.name}\t${JSON.stringify(t.inputSchema?.properties
-				? Object.keys(t.inputSchema.properties)
-				: [])}`)
-		}
-	}
-	else if (cmd === 'schema') {
-		console.log(JSON.stringify((await rpc('tools/list', {})).tools.find(t => t.name === name), null, 1))
-	}
-	else if (cmd === 'preview' || cmd === 'apply') {
-		const scopes = JSON.parse(readFileSync(new URL('../docs/architecture/knowledge/scopes.json', import.meta.url), 'utf8'))
-		if (cmd === 'apply' && !args)
-			throw new Error('apply needs the previewId that preview returned')
-		print(await rpc('tools/call', {
-			name: cmd === 'apply'
-				? 'apply_knowledge_config'
-				: 'preview_knowledge_config',
-			arguments: {
-				instanceId: name,
-				scopes,
-				...(cmd === 'apply'
-					? { previewId: args }
-					: {}),
-			},
-		}))
-	}
-	else if (cmd === 'check') {
-		const { organizationId: org } = JSON.parse((await rpc('tools/call', { name: 'whoami', arguments: {} })).content[0].text)
-		// Example ids only; explain_access evaluates rules and stores nothing.
-		const trip = id => `trip:${org}:${id}`
-		const runs = {
-			'scout working on the Lisbon trip': [
-				`org:${org}`,
-				trip('lisbon'),
-				'agent:event-scout',
-			],
-			'concierge working for alice (on the Lisbon trip)': [
-				`org:${org}`,
-				`org:${org}:edit`,
-				trip('lisbon'),
-				`${trip('lisbon')}:edit`,
-				`private:${org}:alice`,
-				'agent:concierge',
-			],
-		}
-		const targets = [
-			`org:${org}`,
-			`place:${org}:lisbon`,
-			trip('lisbon'),
-			trip('tokyo'),
-			`private:${org}:alice`,
-			`private:${org}:bob`,
-		]
-		for (const [who, principals] of Object.entries(runs)) {
-			for (const scope of targets) {
-				console.log(`\n## ${who} -> ${scope}`)
-				print(await rpc('tools/call', {
-					name: 'explain_access',
-					arguments: { instanceId: name, principals, scope },
-				}))
-			}
-		}
-	}
-	else if (cmd === 'pages') {
+	if (cmd === 'pages') {
 		const { organizationId: org } = JSON.parse((await rpc('tools/call', { name: 'whoami', arguments: {} })).content[0].text)
 		if (typeof org !== 'string' || !org)
 			throw new Error('whoami named no organization')
@@ -305,15 +237,7 @@ else {
 				throw new Error(`${ref} was not written. The pages after it were not tried.`)
 		}
 	}
-	else if (cmd === 'call') {
-		print(await rpc('tools/call', {
-			name,
-			arguments: args
-				? JSON.parse(args)
-				: {},
-		}))
-	}
 	else {
-		console.log('usage: login | tools | schema <tool> | call <tool> [json] | preview <instanceId> | apply <instanceId> <previewId> | check <instanceId>')
+		console.log('usage: login | pages <instanceId> [write]')
 	}
 }

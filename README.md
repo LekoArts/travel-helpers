@@ -43,6 +43,8 @@ Open <http://localhost:4111>. Studio lets you talk to the concierge without Disc
 
 The local file is `.local.env`, not `.env`: `mastra deploy` reads `.env` and `.env.*` files for the variables it uploads, and the platform already sets the database. Deploy with `--env-file .env.production`. `pnpm dev` blanks `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`, so a local server always uses `mastra.db`. To reach the production database, run `node scripts/prod-db.mjs sql "<statement>"` or `node scripts/prod-db.mjs <command>`: it reads the connection from the platform each time, because every deploy gets a new token.
 
+Read and fix Knowledge through the Knowledge MCP (`https://platform.mastra.ai/v1/mcp?toolsets=knowledge`) connected to your coding agent. The personas, role rules and shared pages are kept in `docs/architecture/knowledge/pending-pages.json`; after changing them, apply them with `node scripts/knowledge-mcp.mjs login`, then `node scripts/knowledge-mcp.mjs pages <instanceId> write`. The scope rules are recorded in `docs/architecture/knowledge/scopes.json`; change them through the MCP's preview and apply.
+
 Fill these keys in `.local.env` before you start:
 
 | Key                       | Use                                    |
