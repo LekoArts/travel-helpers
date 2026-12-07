@@ -22,6 +22,8 @@ export interface FoundLocation extends Point {
 	timezone: string
 	/** Which map service answered. */
 	source: string
+	/** Set when the map says its match is not the place asked for, but the town around it or a near namesake. */
+	unsure?: string
 }
 
 /** A place from the map. A field that is missing means the map does not say, not "no". */
@@ -131,7 +133,12 @@ const propertiesSchema = z.object({
 })
 type GeoapifyProperties = z.infer<typeof propertiesSchema>
 export const locationsSchema = z.object({
-	results: z.array(propertiesSchema),
+	results: z.array(propertiesSchema.extend({
+		rank: z.object({
+			confidence: z.number().optional(),
+			match_type: z.string().optional(),
+		}).optional(),
+	})),
 })
 export const placesSchema = z.object({
 	features: z.array(z.object({
@@ -339,6 +346,14 @@ export function worthAskingElsewhere(error: unknown): boolean {
 }
 
 /**
+ * Whether Geoapify says its match is not the place asked for: "Seoul Square,
+ * Seoul" came back as Seoul itself, matched by the city with confidence 0.5.
+ */
+function isUnsure(rank: { confidence?: number, match_type?: string } | undefined): boolean {
+	return rank !== undefined && ((rank.confidence ?? 1) < 1 || (rank.match_type !== undefined && rank.match_type !== 'full_match' && rank.match_type !== 'inner_part'))
+}
+
+/**
  * Find a place name or address on the map. Nothing when the map does not
  * know it. Asks Photon, then Open-Meteo, when Geoapify has no key or is out of
  * requests, slow or down.
@@ -371,6 +386,11 @@ export async function findLocation(text: string): Promise<FoundLocation | undefi
 			...(found.city && { city: found.city }),
 			timezone: found.timezone?.name ?? '',
 			source: SOURCE,
+			...(isUnsure(found.rank) && {
+				unsure: `The map did not find "${text}" itself and gave ${found.name
+					? `"${found.name}"`
+					: 'a place'} (${found.formatted ?? 'no address'}) instead, which may be the town around it or another place of a similar name. Do not use its position as the place asked for: ask again with the street or district, or find the place by its own name.`,
+			}),
 		}
 	}
 	// Geoapify is not set up, cannot answer, or does not know the name.

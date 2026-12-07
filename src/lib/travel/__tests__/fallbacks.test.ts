@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { findPlacesTool } from '../../../mastra/tools/find-places-tool'
 import { DAILY_LIMITS, LookupError } from '../../cache'
 import { findLocation } from '../places'
 import { fromValhalla, travelTimes } from '../routes'
@@ -124,6 +125,47 @@ afterEach(() => {
 })
 
 describe('finding a position', () => {
+	it('says so when the map gives the town around a place, or a namesake, instead of the place', async () => {
+		// Geoapify's answer for "Seoul Square, Seoul" on 2026-12-07: the city, matched by the city.
+		answers = {
+			'api.geoapify.com': {
+				results: [
+					{
+						name: 'Seoul',
+						formatted: 'Seoul, South Korea',
+						lat: 37.5667,
+						lon: 126.9783,
+						country_code: 'kr',
+						city: 'Seoul',
+						timezone: { name: 'Asia/Seoul' },
+						rank: { confidence: 0.5, match_type: 'match_by_city_or_disrict' },
+					},
+				],
+			},
+		}
+		const unsure = await findLocation('Seoul Square, Seoul')
+
+		answers = {
+			'api.geoapify.com': {
+				results: [
+					{
+						name: 'Torre de Belém',
+						formatted: 'Torre de Belém, Lisbon, Portugal',
+						lat: 38.69,
+						lon: -9.21,
+						country_code: 'pt',
+						timezone: { name: 'Europe/Lisbon' },
+						rank: { confidence: 1, match_type: 'full_match' },
+					},
+				],
+			},
+		}
+		const sure = await findLocation('Torre de Belém, sure')
+
+		expect(unsure?.unsure).toContain('did not find "Seoul Square, Seoul" itself')
+		expect(sure).not.toHaveProperty('unsure')
+	})
+
 	it('does not ask the second source after a good answer', async () => {
 		answers = { 'api.geoapify.com': lisbon }
 
@@ -349,5 +391,30 @@ describe('fromValhalla', () => {
 			],
 		}, 'now', 1)).toThrow(LookupError)
 		expect(() => fromValhalla('walk', { error: 'Path distance exceeds the max distance limit' }, 'now', 2)).toThrow(LookupError)
+	})
+})
+
+describe('find_places when the map is out of requests', () => {
+	it('still gives the position from the second source, and says the search around it failed', async () => {
+		const porto = structuredClone(photon)
+		Object.assign(porto.features[0]!.properties, { name: 'Torre dos Clérigos', city: 'Porto' })
+		answers = { 'api.geoapify.com': 429, 'photon.komoot.io': porto, 'geocoding-api.open-meteo.com': zones }
+
+		const answer = await findPlacesTool.execute!({
+			near: 'Torre dos Clérigos',
+			kinds: ['sights'],
+			radiusKm: 1,
+			limit: 5,
+			rank: 'near',
+		}, {} as never)
+
+		expect(answer).toMatchObject({
+			status: 'success',
+			result: {
+				around: { name: 'Torre dos Clérigos', source: 'OpenStreetMap via Photon' },
+				places: [],
+				placesFailed: expect.any(String),
+			},
+		})
 	})
 })

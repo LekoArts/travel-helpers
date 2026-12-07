@@ -22,19 +22,32 @@ export const findPlacesTool = createTool({
 			const around = await findLocation(near)
 			if (!around)
 				return { status: 'error' as const, errorMessage: `Could not find "${near}" on the map` }
-			return {
-				status: 'success' as const,
-				result: {
-					around,
-					places: await findPlaces({
+			try {
+				return {
+					status: 'success' as const,
+					result: {
 						around,
-						kinds,
-						radiusM: radiusKm * 1000,
-						limit,
-						rank,
-						name,
-					}),
-				},
+						places: await findPlaces({
+							around,
+							kinds,
+							radiusM: radiusKm * 1000,
+							limit,
+							rank,
+							name,
+						}),
+					},
+				}
+			}
+			catch (error) {
+				// The position may have come from a second source; it is worth having even when the search around it failed.
+				return {
+					status: 'success' as const,
+					result: {
+						around,
+						places: [],
+						placesFailed: explain(error),
+					},
+				}
 			}
 		}
 		catch (error) {
