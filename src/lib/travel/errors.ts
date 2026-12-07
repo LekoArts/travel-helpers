@@ -24,7 +24,7 @@ const LOOKS_UP: Record<string, string> = {
 	'kakao-category': 'Kakao Map place',
 	'kakao-transit': 'Kakao Map route',
 	'ticketmaster': 'events',
-	'kiwi': 'flights',
+	'serpapi-flights': 'flight search',
 	'gdacs': 'natural hazards',
 	'usgs': 'earthquake',
 }

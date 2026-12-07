@@ -1,68 +1,47 @@
+import process from 'node:process'
 import { z } from 'zod'
 import { HOUR_MS, httpFailure, LookupError, lookups } from '../cache'
-import { contactAgent } from './transit'
 
-/** Kiwi.com's own MCP server for flight search. Public, no key, no account. */
-const KIWI_MCP = 'https://mcp.kiwi.com'
+/** SerpApi's Google Flights search. Needs `SERPAPI_API_KEY`. */
+const SEARCH = 'https://serpapi.com/search.json'
 
-/** The most offers one answer holds. Kiwi sends about fifteen. */
+/** The most offers one answer holds. */
 const MAX_OFFERS = 10
 
-const segmentSchema = z.object({
-	from: z.string(),
-	to: z.string(),
-	departureTime: z.string(),
-	arrivalTime: z.string(),
-	carrierName: z.string().nullish().catch(undefined),
-	flightNumber: z.string().nullish().catch(undefined),
-})
-
-const legSchema = z.object({
-	from: z.string(),
-	to: z.string(),
-	departureTime: z.string(),
-	arrivalTime: z.string(),
-	durationSeconds: z.number().int().nonnegative(),
-	stops: z.number().int().nonnegative(),
-	segments: z.array(segmentSchema).min(1),
-})
-
 /**
- * The fields read from one itinerary of `search-flight`, written from a live
- * answer on 2026-12-05 (Berlin to Lisbon). Times are on each airport's own
- * clock, without an offset.
+ * SerpApi's free plan: 250 searches a month, shared by everything that uses the key.
+ * A search SerpApi answers from its own hour-long cache is not billed, and ours keeps an answer an hour too.
  */
+const MONTHLY_CAP = 240
+
+const airportSchema = z.object({
+	id: z.string(),
+	/** `YYYY-MM-DD HH:MM` on the airport's own clock. */
+	time: z.string().regex(/^\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}$/),
+})
+
+const segmentSchema = z.object({
+	departure_airport: airportSchema,
+	arrival_airport: airportSchema,
+	airline: z.string().nullish().catch(undefined),
+	flight_number: z.string().nullish().catch(undefined),
+})
+
+/** One itinerary of `best_flights` or `other_flights`, from SerpApi's documented Google Flights answer. */
 const itinerarySchema = z.object({
+	flights: z.array(segmentSchema).min(1),
+	total_duration: z.number().int().nonnegative(),
 	price: z.number().positive(),
-	outbound: legSchema,
-	inbound: legSchema.nullish().catch(undefined),
-	baggage: z.object({
-		personalItem: z.number().int(),
-		cabinBag: z.number().int(),
-		checkedBag: z.number().int(),
-	}).nullish().catch(undefined),
 })
 
-/** What `search-flight` puts in `structuredContent` when it searched. A price without its currency is not read. */
-export const kiwiAnswerSchema = z.object({
-	currency: z.string().regex(/^[A-Z]{3}$/),
-	itineraries: z.array(z.unknown()),
-})
-
-/** Set instead when Kiwi could not search, such as for a place it does not know. */
-const kiwiRefusalSchema = z.object({
-	error: z.string().min(1),
-})
-
-/** One JSON-RPC answer to `tools/call`. */
-const rpcSchema = z.object({
-	result: z.object({
-		isError: z.boolean().optional(),
-		structuredContent: z.unknown(),
+/** The parts of an answer read. An answer with an `error` and no flights is Google finding nothing, or a refusal. */
+export const serpAnswerSchema = z.object({
+	search_metadata: z.object({
+		status: z.string().optional(),
 	}).optional(),
-	error: z.object({
-		message: z.string(),
-	}).optional(),
+	best_flights: z.array(z.unknown()).optional(),
+	other_flights: z.array(z.unknown()).optional(),
+	error: z.string().optional(),
 })
 
 export interface FlightLeg {
@@ -73,30 +52,29 @@ export interface FlightLeg {
 	arrives: string
 	minutes: number
 	stops: number
-	/** Airline and number of each flight, such as "Ryanair FR1142". */
+	/** Airline and number of each flight, such as "Ryanair FR 1142". */
 	flights: string[]
 }
 
 export interface FlightOffer {
-	/** For all travelers together, in `currency`. */
+	/** For all travelers together, in `currency`. For a return trip, the cheapest round trip that starts with `outbound`. */
 	price: number
 	currency: string
 	outbound: FlightLeg
-	inbound?: FlightLeg
-	/** Bags included for all travelers together, as Kiwi counts them. */
-	bags?: { personal: number, cabin: number, checked: number }
 	/** Who had this price and when it was read. Fares change; this is no hold. */
 	seen: string
 }
 
 export interface Flights {
 	offers: FlightOffer[]
+	/** Set for a return trip: the price covers both ways, and the way back is chosen on Google Flights. */
+	roundTrip?: string
 	source: string
 	retrievedAt: string
 }
 
 export interface FlightSearch {
-	/** IATA code, city or airport name, such as `BER` or "Berlin". */
+	/** IATA code of the airport, such as `BER`. Several may be joined by commas. */
 	from: string
 	to: string
 	/** `YYYY-MM-DD`. */
@@ -107,122 +85,112 @@ export interface FlightSearch {
 	currency?: string
 }
 
-/** `YYYY-MM-DD` as Kiwi wants it, `DD/MM/YYYY`. */
-function kiwiDate(day: string): string {
-	const [year, month, date] = day.split('-')
-	return `${date}/${month}/${year}`
+/** `2027-03-12 7:05` as `2027-03-12T07:05`. */
+function localTime(time: string): string {
+	const [day, clock] = time.split(' ')
+	return `${day}T${clock.padStart(5, '0')}`
 }
 
-function toLeg(leg: z.infer<typeof legSchema>): FlightLeg {
+function toLeg(itinerary: z.infer<typeof itinerarySchema>): FlightLeg {
+	const first = itinerary.flights[0]
+	const last = itinerary.flights.at(-1)!
 	return {
-		from: leg.from,
-		to: leg.to,
-		departs: leg.departureTime.slice(0, 16),
-		arrives: leg.arrivalTime.slice(0, 16),
-		minutes: Math.round(leg.durationSeconds / 60),
-		stops: leg.stops,
-		flights: leg.segments.map(segment => [segment.carrierName, segment.flightNumber].filter(Boolean).join(' ')).filter(Boolean),
+		from: first.departure_airport.id,
+		to: last.arrival_airport.id,
+		departs: localTime(first.departure_airport.time),
+		arrives: localTime(last.arrival_airport.time),
+		minutes: itinerary.total_duration,
+		stops: itinerary.flights.length - 1,
+		flights: itinerary.flights.map(flight => [flight.airline, flight.flight_number].filter(Boolean).join(' ')).filter(Boolean),
 	}
 }
 
 /** The offers of an answer, cheapest first. An itinerary that does not read is left out on its own. */
-export function toOffers(answer: z.infer<typeof kiwiAnswerSchema>, retrievedAt: string): FlightOffer[] {
-	const { currency } = answer
-	const seen = `Kiwi.com, read ${retrievedAt.slice(0, 16).replace('T', ' ')} UTC`
-	return answer.itineraries
+export function toOffers(answer: z.infer<typeof serpAnswerSchema>, currency: string, retrievedAt: string): FlightOffer[] {
+	const seen = `Google Flights, read ${retrievedAt.slice(0, 16).replace('T', ' ')} UTC`
+	return [
+		...answer.best_flights ?? [],
+		...answer.other_flights ?? [],
+	]
 		.flatMap((item) => {
 			const parsed = itinerarySchema.safeParse(item)
-			if (!parsed.success)
-				return []
-			const { price, outbound, inbound, baggage } = parsed.data
-			return [
-				{
-					price,
-					currency,
-					outbound: toLeg(outbound),
-					...(inbound && {
-						inbound: toLeg(inbound),
-					}),
-					...(baggage && {
-						bags: { personal: baggage.personalItem, cabin: baggage.cabinBag, checked: baggage.checkedBag },
-					}),
-					seen,
-				},
-			]
+			return parsed.success
+				? [
+						{
+							price: parsed.data.price,
+							currency,
+							outbound: toLeg(parsed.data),
+							seen,
+						},
+					]
+				: []
 		})
 		.sort((a, b) => a.price - b.price)
 		.slice(0, MAX_OFFERS)
 }
 
-/** The JSON-RPC message in an answer that came as server-sent events or as plain JSON. */
-function rpcBody(text: string): unknown {
-	const data = text.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trim())
-	try {
-		return JSON.parse(data.length > 0
-			? data.join('')
-			: text)
-	}
-	catch {
-		return undefined
-	}
-}
+/** What SerpApi says when Google Flights had nothing for the search: an answer, not a failure. */
+const NOTHING_FOUND = /hasn't returned any results/i
 
 /**
- * Flights between two places on given days, with prices Kiwi.com shows now.
- * Kiwi's booking links are left out: the fleet gives none. Asked through Kiwi's public MCP server with a plain
- * HTTP request, no key. Kept an hour: a fare changes, and every offer says
- * when it was read.
+ * Flights between two airports on given days, with the prices Google Flights
+ * shows now, through SerpApi. No booking link: the fleet gives none. Kept an
+ * hour: a fare changes, and every offer says when it was read. For a return
+ * trip one search gives the flights out with the price of the whole trip;
+ * the way back is chosen on Google Flights.
  */
 export async function searchFlights({ from, to, departs, returns, adults, currency = 'EUR' }: FlightSearch): Promise<Flights> {
-	const args = {
-		flyFrom: from.trim(),
-		flyTo: to.trim(),
-		departureDate: kiwiDate(departs),
-		...(returns && {
-			returnDate: kiwiDate(returns),
-		}),
-		adults,
-		currency: currency.toUpperCase(),
-		locale: 'en',
+	const key = process.env.SERPAPI_API_KEY
+	if (!key)
+		throw new LookupError('not-configured', 'serpapi-flights', 'SERPAPI_API_KEY is not set')
+	const upper = currency.toUpperCase()
+	const params = {
+		engine: 'google_flights',
+		departure_id: from.trim().toUpperCase(),
+		arrival_id: to.trim().toUpperCase(),
+		outbound_date: departs,
+		...(returns
+			? { return_date: returns, type: '1' }
+			: { type: '2' }),
+		adults: String(adults),
+		currency: upper,
+		hl: 'en',
 	}
-	// v2: answers kept before booking links were left out are never read again.
-	return lookups.cached('kiwi', `offers-v2:${JSON.stringify(args)}`, HOUR_MS, async () => {
-		const res = await fetch(KIWI_MCP, {
-			method: 'POST',
-			headers: {
-				'Content-Type': 'application/json',
-				'Accept': 'application/json, text/event-stream',
-				'User-Agent': contactAgent(),
-			},
-			body: JSON.stringify({
-				jsonrpc: '2.0',
-				id: 1,
-				method: 'tools/call',
-				params: { name: 'search-flight', arguments: args },
-			}),
-			signal: AbortSignal.timeout(30_000),
+	return lookups.cached('serpapi-flights', `offers:${JSON.stringify(params)}`, HOUR_MS, async () => {
+		const url = `${SEARCH}?${new URLSearchParams({ ...params, api_key: key })}`
+		const res = await fetch(url, {
+			signal: AbortSignal.timeout(60_000),
 		})
-		if (!res.ok)
-			throw httpFailure('kiwi', res.status, `Kiwi.com request failed (${res.status})`)
-		// Checked before it is stored. Only the fields above are kept.
-		const rpc = rpcSchema.safeParse(rpcBody(await res.text()))
-		const content = rpc.data?.result?.structuredContent
-		// Kiwi's own words, such as a place it does not know. Not stored.
-		const refusal = kiwiRefusalSchema.safeParse(content)
-		if (rpc.success && refusal.success)
-			throw new Error(`Kiwi.com could not search: ${refusal.data.error}`)
-		const answer = kiwiAnswerSchema.safeParse(content)
-		if (!rpc.success || rpc.data.error || rpc.data.result?.isError || !answer.success)
-			throw new LookupError('upstream-invalid', 'kiwi', 'Kiwi.com gave an answer that cannot be read')
+		const body = serpAnswerSchema.safeParse(await res.json().catch(() => undefined))
+		if (res.status === 401)
+			throw new LookupError('not-configured', 'serpapi-flights', 'SerpApi does not accept the key')
+		if (!res.ok && !(body.success && body.data.error && NOTHING_FOUND.test(body.data.error))) {
+			throw httpFailure('serpapi-flights', res.status, `SerpApi request failed (${res.status})${body.data?.error
+				? `: ${body.data.error}`
+				: ''}`)
+		}
+		if (!body.success)
+			throw new LookupError('upstream-invalid', 'serpapi-flights', 'SerpApi gave an answer that cannot be read')
+		const { error } = body.data
+		const found = [
+			...body.data.best_flights ?? [],
+			...body.data.other_flights ?? [],
+		]
+		// Google's own words, such as an airport it does not know. Not stored.
+		if (error && !NOTHING_FOUND.test(error))
+			throw new Error(`Google Flights could not search: ${error}`)
 		const retrievedAt = new Date().toISOString()
-		const offers = toOffers(answer.data, retrievedAt)
+		const offers = toOffers(body.data, upper, retrievedAt)
 		// Flights were found but none reads: a changed answer, not "no flights".
-		if (answer.data.itineraries.length > 0 && offers.length === 0)
-			throw new LookupError('upstream-invalid', 'kiwi', 'Kiwi.com gave an answer that cannot be read')
+		if (found.length > 0 && offers.length === 0)
+			throw new LookupError('upstream-invalid', 'serpapi-flights', 'SerpApi gave an answer that cannot be read')
 		return {
 			offers,
-			source: 'Kiwi.com',
+			...(returns && {
+				roundTrip: `Prices are for the round trip, back on ${returns}. The way back is chosen on Google Flights; its times are not here.`,
+			}),
+			source: 'Google Flights through SerpApi',
 			retrievedAt,
 		}
-	})
+	}, { monthlyCap: MONTHLY_CAP })
 }

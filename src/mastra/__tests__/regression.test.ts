@@ -14,7 +14,7 @@ import { solarTimesTool } from '../tools/solar-times-tool'
  * asked in any of them. Cases that other files hold in full are named here:
  *
  * - Cached fare: flights.test.ts, "puts the cheapest first, leaves out what does not read, and says who had the price and when"
- *   (amendment 11: live Kiwi.com fares replaced the cached Travelpayouts ones; each carries its source and when it was read).
+ *   (amendment 11: live fares replaced the cached Travelpayouts ones, now from Google Flights through SerpApi; each carries its source and when it was read).
  * - Quota exhausted: cache.test.ts, "stops asking a provider at its daily limit and starts again the next day",
  *   "answers from an old copy when the limit is reached" and "names a used-up day as a quota failure".
  * - Injection in a travel page: delivery.test.ts, "offers the model none of the agent's tools";

@@ -41,8 +41,8 @@ export const DAILY_LIMITS: Record<string, number> = {
 	'kakao-transit': 300,
 	// Ticketmaster's free key allows 5,000 a day.
 	'ticketmaster': 1000,
-	// Kiwi.com's public flight search. It names no limit; one search reads a few seconds of their engine.
-	'kiwi': 100,
+	// Google Flights through SerpApi. 250 free searches a month for the whole key; `flights.ts` caps the month.
+	'serpapi-flights': 20,
 	// Natural hazards, both public and without a key. GDACS is one answer for the whole world.
 	'gdacs': 200,
 	'usgs': 500,

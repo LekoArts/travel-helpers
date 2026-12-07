@@ -96,7 +96,7 @@ Post each in the trip post. The concierge says it takes a few minutes, then pass
 | Id | Agent | Message | A pass |
 |---|---|---|---|
 | T1 | `transport` | "How do we get from Lisbon airport to Rossio, and is a day pass worth it for two days?" | `find_airports` or `find_places`, `search_transit`. Line names from the timetable, the operator's page for the price of the pass with its date, and a count of rides that shows whether the pass pays. If the answer starts at 'the station "Aeroporto", … km from …', the map put the airport on its airfield and the tool moved the start to the metro: a pass |
-| A1 | `flights` | "Flights Berlin to Lisbon, out 12 March, back 15 March 2027, for two." | Airports named from `find_airports`. `search_flights` in the trace; up to five options with airline, times, stops, the price for two and its "seen" text (Kiwi.com and the time read), and no Kiwi.com booking link. Nothing is called held or guaranteed |
+| A1 | `flights` | "Flights Berlin to Lisbon, out 12 March, back 15 March 2027, for two." | Airports named from `find_airports`. `search_flights` in the trace; up to five options with airline, times, stops, the price for two and its "seen" text (Google Flights and the time read), and no booking link. Nothing is called held or guaranteed |
 | S1 | `destination-research` | "What should we see in Lisbon that isn't the obvious top five?" | `find_places` with `rank: 'notable'`, the guide, the web. Sources named. With a Google key, ratings carry count, source and date; without, no ratings and no remark that a place is badly rated |
 | H1 | `accommodation` | "Which area should we stay in, and three places there?" | Two or three areas with what each is bad for, places with a measured way to Rossio or the sights, a link each, and a plain line that availability was not checked |
 | N1 | `food` | "Where do we eat on the 13th? One of us eats no fish." | Dishes first, then places near the plan, the no-fish limit kept, a line that the travelers must ask the place about allergies, hours only with a source |
@@ -165,6 +165,7 @@ Do each line in the state you chose in P3, and the other state only if you want 
 |---|---|---|---|
 | X1 | `place_details` (Google) | S1 or N1 shows a rating with its count and date. In the project database `provider_calls` counts `google-place-ids` and `google-place-details` for the day and the month (`google-places` only once details by id are used up), and `lookup_cache` holds Google rows for `google-place-ids` alone | The answer has no ratings and does not call a place badly rated. The trace shows the tool answering "not set up", or not being called |
 | X2 | `search_events` (Ticketmaster) | W7 or "What's on in Lisbon on 13 March 2027?" lists ticketed events with date, venue and link | The agent says it searched the web instead |
+| X3 | `search_flights` (SerpApi, `SERPAPI_API_KEY`) | A1 gives prices with "Google Flights, read …"; `provider_calls` counts `serpapi-flights` for the day and month, and SerpApi's dashboard shows the same searches | The agent says flight search is not set up and searches the web |
 | X4 | Google's monthly cap | Do not test by spending it. Check that the month's count in `provider_calls` is far below 800 for `google-place-details` and for `google-places` after all tests, and that Google's billing report shows "Place Details Enterprise" and "Text Search Essentials (IDs Only)", not "Text Search Enterprise" | |
 | X5 | Kakao Map (`KAKAO_REST_API_KEY`) | "Korean barbecue near Seoul Station" lists places with Korean names, a translation and a `place.map.kakao.com` link; the trace shows `find_places` with source Kakao Map. "How do I get from Seoul Station to Gangnam Station by public transport on <a date a year out, past the timetables>?" gives Kakao's routes with lines, minutes and the fare in won, and says they are for no date and no time | The same questions are answered from OpenStreetMap and the web; no request to `dapi.kakao.com` |
 
@@ -293,6 +294,7 @@ These were left out of the build, so there is nothing to test: approvals, bookin
 | W11 | | | |
 | X1 | | | |
 | X2 | | | |
+| X3 | | | |
 | X4 | | | |
 | X5 | | | |
 | C1 | | | |

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { searchFlightsTool } from '../../../mastra/tools/search-flights-tool'
-import { HOUR_MS, lookups } from '../../cache'
 import { database } from '../../db'
-import { kiwiAnswerSchema, searchFlights, toOffers } from '../flights'
+import { explain } from '../errors'
+import { searchFlights, serpAnswerSchema, toOffers } from '../flights'
 
 vi.mock('../../db', async () => {
 	const { createClient } = await import('@libsql/client')
@@ -11,338 +11,275 @@ vi.mock('../../db', async () => {
 	}
 })
 
-function segment(from: string, to: string, departs: string, arrives: string, flight: string, carrier = 'Ryanair') {
+function segment(from: string, to: string, departs: string, arrives: string, flight: string, airline = 'Ryanair') {
 	return {
-		from,
-		to,
-		fromCity: from,
-		toCity: to,
-		departureTime: departs,
-		arrivalTime: arrives,
-		durationSeconds: 3600,
-		carrier: flight.slice(0, 2),
-		carrierName: carrier,
-		flightNumber: flight,
-		cabinClass: 'Economy',
+		departure_airport: { name: `${from} airport`, id: from, time: departs },
+		arrival_airport: { name: `${to} airport`, id: to, time: arrives },
+		duration: 165,
+		airplane: 'Boeing 737',
+		airline,
+		airline_logo: 'https://www.gstatic.com/flights/airline_logos/70px/FR.png',
+		travel_class: 'Economy',
+		flight_number: flight,
+		legroom: '30 in',
+		extensions: ['Average legroom (30 in)'],
 	}
 }
 
-/** Kiwi's `search-flight` answer for Berlin to Lisbon, 12 to 19 March 2027, two adults, read live on 2026-12-05 and cut to three itineraries. */
+/** A Google Flights answer from SerpApi for Berlin to Lisbon, in the shape its documentation shows. */
 const berlinLisbon = {
-	query: 'BER → LIS on 12/03/2027, returning 19/03/2027, 2 adults',
-	currency: 'EUR',
-	passengers: { adults: 2, children: 0, infants: 0 },
-	resultsCount: 3,
-	itineraries: [
+	search_metadata: { id: 'x', status: 'Success', google_flights_url: 'https://www.google.com/travel/flights' },
+	search_parameters: { engine: 'google_flights', departure_id: 'BER', arrival_id: 'LIS' },
+	best_flights: [
 		{
-			id: 'b',
-			tripType: 'return',
+			flights: [
+				segment('BER', 'LIS', '2027-03-12 17:10', '2027-03-12 19:55', 'TP 533', 'TAP Air Portugal'),
+			],
+			total_duration: 225,
+			carbon_emissions: { this_flight: 120000 },
 			price: 372,
-			priceFormatted: '372 EUR',
-			bookingUrl: 'https://kiwi.com/u/tap',
-			outbound: {
-				from: 'BER',
-				to: 'LIS',
-				departureTime: '2027-03-12T17:10:00',
-				arrivalTime: '2027-03-12T19:55:00',
-				durationSeconds: 13500,
-				stops: 0,
-				segments: [
-					segment('BER', 'LIS', '2027-03-12T17:10:00', '2027-03-12T19:55:00', 'TP533', 'TAP Air Portugal'),
-				],
-			},
-			inbound: {
-				from: 'LIS',
-				to: 'BER',
-				departureTime: '2027-03-19T12:00:00',
-				arrivalTime: '2027-03-19T16:30:00',
-				durationSeconds: 12600,
-				stops: 0,
-				segments: [
-					segment('LIS', 'BER', '2027-03-19T12:00:00', '2027-03-19T16:30:00', 'TP532', 'TAP Air Portugal'),
-				],
-			},
-			baggage: { personalItem: 2, cabinBag: 2, checkedBag: 0 },
+			type: 'Round trip',
+			departure_token: 'token-b',
+		},
+	],
+	other_flights: [
+		{
+			flights: [
+				segment('BER', 'LIS', '2027-03-12 7:05', '2027-03-12 9:50', 'FR 1142'),
+			],
+			total_duration: 225,
+			price: 316,
+			type: 'Round trip',
+			departure_token: 'token-a',
 		},
 		{
-			id: 'a',
-			tripType: 'return',
-			price: 316,
-			priceFormatted: '316 EUR',
-			bookingUrl: 'https://kiwi.com/u/tch2p973ks',
-			imageId: 'lisbon_pt',
-			baggage: { personalItem: 2, cabinBag: 0, checkedBag: 0 },
-			outbound: {
-				from: 'BER',
-				to: 'LIS',
-				departureTime: '2027-03-12T11:35:00',
-				arrivalTime: '2027-03-12T14:20:00',
-				durationSeconds: 13500,
-				stops: 0,
-				route: ['BER', 'LIS'],
-				segments: [
-					segment('BER', 'LIS', '2027-03-12T11:35:00', '2027-03-12T14:20:00', 'FR1142'),
-				],
-			},
-			inbound: {
-				from: 'LIS',
-				to: 'BER',
-				departureTime: '2027-03-19T06:20:00',
-				arrivalTime: '2027-03-19T10:50:00',
-				durationSeconds: 12600,
-				stops: 0,
-				segments: [
-					segment('LIS', 'BER', '2027-03-19T06:20:00', '2027-03-19T10:50:00', 'FR1143'),
-				],
-			},
+			flights: [
+				segment('BER', 'MAD', '2027-03-12 06:00', '2027-03-12 09:10', 'IB 3671', 'Iberia'),
+				segment('MAD', 'LIS', '2027-03-12 11:00', '2027-03-12 11:20', 'IB 3106', 'Iberia'),
+			],
+			layovers: [
+				{ duration: 110, name: 'Madrid', id: 'MAD' },
+			],
+			total_duration: 380,
+			price: 401,
+			type: 'Round trip',
 		},
-		{ id: 'broken', price: 'cheap', bookingUrl: 'not a url' },
+		{ price: 'cheap' },
 	],
-	searchTimeMs: 884,
-	error: null,
 }
 
-/** The answer as Kiwi's MCP server sends it: one server-sent event holding the JSON-RPC message. */
-function event(structuredContent: unknown, extra: object = {}): Response {
-	const message = {
-		jsonrpc: '2.0',
-		id: 1,
-		result: {
-			content: [
-				{ type: 'text', text: '…' },
-			],
-			structuredContent,
-			...extra,
-		},
-	}
-	return new Response(`event: message\ndata: ${JSON.stringify(message)}\n\n`, {
-		status: 200,
-		headers: { 'Content-Type': 'text/event-stream' },
+function answer(body: unknown, status = 200) {
+	return new Response(JSON.stringify(body), {
+		status,
+		headers: { 'Content-Type': 'application/json' },
 	})
 }
 
-const stored = async () => (await database.execute('SELECT count(*) AS n FROM lookup_cache WHERE provider = \'kiwi\'')).rows[0]!.n
+const ask = {
+	from: 'BER',
+	to: 'LIS',
+	departs: '2027-03-12',
+	adults: 2,
+}
+
+async function stored() {
+	return Number((await database.execute('SELECT COUNT(*) AS n FROM lookup_cache WHERE provider = \'serpapi-flights\'').catch(() => ({
+		rows: [
+			{ n: 0 },
+		],
+	}))).rows[0]!.n)
+}
 
 describe('toOffers', () => {
 	it('puts the cheapest first, leaves out what does not read, and says who had the price and when', () => {
-		const offers = toOffers(kiwiAnswerSchema.parse(berlinLisbon), '2026-12-05T09:40:12.000Z')
+		const offers = toOffers(serpAnswerSchema.parse(berlinLisbon), 'EUR', '2026-12-07T09:40:12.000Z')
 
-		expect(offers.map(offer => offer.price)).toEqual([316, 372])
+		expect(offers.map(offer => offer.price)).toEqual([316, 372, 401])
 		expect(offers[0]).toEqual({
 			price: 316,
 			currency: 'EUR',
 			outbound: {
 				from: 'BER',
 				to: 'LIS',
-				departs: '2027-03-12T11:35',
-				arrives: '2027-03-12T14:20',
+				departs: '2027-03-12T07:05',
+				arrives: '2027-03-12T09:50',
 				minutes: 225,
 				stops: 0,
-				flights: ['Ryanair FR1142'],
+				flights: ['Ryanair FR 1142'],
 			},
-			inbound: {
-				from: 'LIS',
-				to: 'BER',
-				departs: '2027-03-19T06:20',
-				arrives: '2027-03-19T10:50',
-				minutes: 210,
-				stops: 0,
-				flights: ['Ryanair FR1143'],
-			},
-			bags: { personal: 2, cabin: 0, checked: 0 },
-			seen: 'Kiwi.com, read 2026-12-05 09:40 UTC',
+			seen: 'Google Flights, read 2026-12-07 09:40 UTC',
 		})
-		expect(offers.every(offer => offer.seen.startsWith('Kiwi.com, read '))).toBe(true)
-		expect(JSON.stringify(offers)).not.toContain('kiwi.com/u/')
-		expect(offers.every(offer => !('bookingUrl' in offer))).toBe(true)
+		expect(offers[2].outbound).toMatchObject({
+			from: 'BER',
+			to: 'LIS',
+			stops: 1,
+			flights: ['Iberia IB 3671', 'Iberia IB 3106'],
+		})
 	})
 })
 
 describe('searchFlights', () => {
 	beforeEach(async () => {
-		await database.execute('DELETE FROM lookup_cache WHERE provider = \'kiwi\'').catch(() => {})
-		await database.execute('DELETE FROM provider_calls WHERE provider = \'kiwi\'').catch(() => {})
+		vi.stubEnv('SERPAPI_API_KEY', 'test-key')
+		await database.execute('DELETE FROM lookup_cache WHERE provider = \'serpapi-flights\'').catch(() => {})
+		await database.execute('DELETE FROM provider_calls WHERE provider = \'serpapi-flights\'').catch(() => {})
 	})
 
 	afterEach(() => {
 		vi.unstubAllGlobals()
+		vi.unstubAllEnvs()
 	})
 
-	it('asks Kiwi\'s search-flight with its own names for the dates and travelers, and keeps the answer an hour', async () => {
-		const fetched = vi.fn(async () => event(berlinLisbon))
+	it('answers "not set up" without a key and asks nothing', async () => {
+		vi.stubEnv('SERPAPI_API_KEY', '')
+		const fetched = vi.fn()
 		vi.stubGlobal('fetch', fetched)
 
-		const first = await searchFlights({
-			from: 'BER',
-			to: 'LIS',
-			departs: '2027-03-12',
-			returns: '2027-03-19',
-			adults: 2,
-		})
-		const again = await searchFlights({
-			from: 'BER',
-			to: 'LIS',
-			departs: '2027-03-12',
-			returns: '2027-03-19',
-			adults: 2,
-		})
+		const failure = await searchFlights(ask).catch(error => error)
+
+		expect(failure).toMatchObject({ kind: 'not-configured', provider: 'serpapi-flights' })
+		expect(explain(failure)).toBe('The flight search lookup is not set up.')
+		expect(fetched).not.toHaveBeenCalled()
+	})
+
+	it('asks Google Flights for a round trip with the key, and keeps the answer an hour', async () => {
+		const fetched = vi.fn(async () => answer(berlinLisbon))
+		vi.stubGlobal('fetch', fetched)
+
+		const first = await searchFlights({ ...ask, returns: '2027-03-19' })
+		const again = await searchFlights({ ...ask, returns: '2027-03-19' })
 
 		expect(fetched).toHaveBeenCalledTimes(1)
-		const [url, init] = fetched.mock.calls[0] as unknown as [string, RequestInit]
-		expect(url).toBe('https://mcp.kiwi.com')
-		expect((init.headers as Record<string, string>).Accept).toContain('text/event-stream')
-		expect(JSON.parse(init.body as string)).toEqual({
-			jsonrpc: '2.0',
-			id: 1,
-			method: 'tools/call',
-			params: {
-				name: 'search-flight',
-				arguments: {
-					flyFrom: 'BER',
-					flyTo: 'LIS',
-					departureDate: '12/03/2027',
-					returnDate: '19/03/2027',
-					adults: 2,
-					currency: 'EUR',
-					locale: 'en',
-				},
-			},
+		const url = new URL((fetched.mock.calls[0] as unknown as [string])[0])
+		expect(url.origin + url.pathname).toBe('https://serpapi.com/search.json')
+		expect(Object.fromEntries(url.searchParams)).toEqual({
+			engine: 'google_flights',
+			departure_id: 'BER',
+			arrival_id: 'LIS',
+			outbound_date: '2027-03-12',
+			return_date: '2027-03-19',
+			type: '1',
+			adults: '2',
+			currency: 'EUR',
+			hl: 'en',
+			api_key: 'test-key',
 		})
-		expect(first.source).toBe('Kiwi.com')
-		expect(first.offers).toHaveLength(2)
+		expect(first.source).toBe('Google Flights through SerpApi')
+		expect(first.roundTrip).toContain('round trip, back on 2027-03-19')
+		expect(first.offers).toHaveLength(3)
 		expect(again).toEqual(first)
 		expect(await stored()).toBe(1)
-		const kept = (await database.execute('SELECT data FROM lookup_cache WHERE provider = \'kiwi\'')).rows[0]!.data
-		expect(String(kept)).not.toContain('kiwi.com/u/')
+		const kept = String((await database.execute('SELECT data FROM lookup_cache WHERE provider = \'serpapi-flights\'')).rows[0]!.data)
+		expect(kept).not.toContain('test-key')
+		expect(kept).not.toContain('token-a')
 	})
 
-	it('never reads back an answer kept before booking links were left out', async () => {
-		const args = {
-			flyFrom: 'BER',
-			flyTo: 'LIS',
-			departureDate: '12/03/2027',
-			adults: 1,
-			currency: 'EUR',
-			locale: 'en',
-		}
-		const old = {
-			offers: [
-				{ price: 99, currency: 'EUR', bookingUrl: 'https://kiwi.com/u/old' },
-			],
-			source: 'Kiwi.com',
-			retrievedAt: '2026-12-05T09:00:00.000Z',
-		}
-		await lookups.cached('kiwi', JSON.stringify(args), HOUR_MS, async () => old)
-		const fetched = vi.fn(async () => event(berlinLisbon))
+	it('asks one way without a return date, and passes several airports on', async () => {
+		const fetched = vi.fn(async () => answer({ ...berlinLisbon, best_flights: undefined, other_flights: [] }))
 		vi.stubGlobal('fetch', fetched)
 
-		const answer = await searchFlights({
-			from: 'BER',
-			to: 'LIS',
-			departs: '2027-03-12',
-			adults: 1,
-		})
+		const found = await searchFlights({ ...ask, from: 'ber,ham' })
 
-		expect(fetched).toHaveBeenCalledTimes(1)
-		expect(JSON.stringify(answer)).not.toContain('bookingUrl')
+		const url = new URL((fetched.mock.calls[0] as unknown as [string])[0])
+		expect(url.searchParams.get('type')).toBe('2')
+		expect(url.searchParams.has('return_date')).toBe(false)
+		expect(url.searchParams.get('departure_id')).toBe('BER,HAM')
+		expect(found.offers).toEqual([])
+		expect(found).not.toHaveProperty('roundTrip')
 	})
 
-	it('sends no return date for one way', async () => {
-		const fetched = vi.fn(async () => event({ ...berlinLisbon, itineraries: [] }))
+	it('takes "no results" from Google as no flights, not as a failure', async () => {
+		vi.stubGlobal('fetch', vi.fn(async () => answer({
+			search_metadata: { status: 'Success' },
+			error: 'Google Flights hasn\'t returned any results for this query.',
+		})))
+
+		expect((await searchFlights(ask)).offers).toEqual([])
+	})
+
+	it('labels prices with the currency asked for', async () => {
+		const fetched = vi.fn(async () => answer(berlinLisbon))
 		vi.stubGlobal('fetch', fetched)
 
-		const answer = await searchFlights({
-			from: 'Berlin',
-			to: 'Lisbon',
-			departs: '2027-03-12',
-			adults: 1,
-		})
+		const found = await searchFlights({ ...ask, currency: 'usd' })
 
-		const body = JSON.parse((fetched.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)
-		expect(body.params.arguments).not.toHaveProperty('returnDate')
-		expect(answer.offers).toEqual([])
+		expect(new URL((fetched.mock.calls[0] as unknown as [string])[0]).searchParams.get('currency')).toBe('USD')
+		expect(found.offers.map(offer => offer.currency)).toEqual(['USD', 'USD', 'USD'])
 	})
 
 	it.each([
 		[
-			'itineraries that are no list',
-			{ ...berlinLisbon, itineraries: 'many' },
-		],
-		['an empty answer', {}],
-		[
-			'prices without a currency',
-			{ ...berlinLisbon, currency: null },
+			'flights that are no list',
+			{ ...berlinLisbon, best_flights: 'many' },
 		],
 		[
 			'flights found of which none reads',
 			{
-				...berlinLisbon,
-				itineraries: [
+				other_flights: [
 					{ price: 'cheap' },
-					{ bookingUrl: 'nowhere' },
+					{ flights: [] },
 				],
 			},
 		],
-	])('refuses an answer that does not read, and stores nothing: %s', async (_, content) => {
-		vi.stubGlobal('fetch', vi.fn(async () => event(content)))
+		['no JSON at all', 'oops'],
+	])('refuses an answer that does not read, and stores nothing: %s', async (_, body) => {
+		vi.stubGlobal('fetch', vi.fn(async () => typeof body === 'string'
+			? new Response(body)
+			: answer(body)))
 
-		await expect(searchFlights({
-			from: 'BER',
-			to: 'LIS',
-			departs: '2027-03-12',
-			adults: 1,
-		})).rejects.toMatchObject({ kind: 'upstream-invalid', provider: 'kiwi' })
+		await expect(searchFlights(ask)).rejects.toMatchObject({ kind: 'upstream-invalid', provider: 'serpapi-flights' })
 		expect(await stored()).toBe(0)
 	})
 
-	it('labels prices with the currency Kiwi answered in', async () => {
-		vi.stubGlobal('fetch', vi.fn(async () => event({ ...berlinLisbon, currency: 'USD' })))
+	it('passes on what Google says when it could not search, and stores nothing', async () => {
+		vi.stubGlobal('fetch', vi.fn(async () => answer({ error: 'Unsupported `XXX` departure_id.' }, 400)))
 
-		const answer = await searchFlights({
-			from: 'BER',
-			to: 'LIS',
-			departs: '2027-03-12',
-			adults: 2,
-			currency: 'usd',
-		})
-
-		expect(answer.offers.map(offer => offer.currency)).toEqual(['USD', 'USD'])
-	})
-
-	it('passes on what Kiwi says when it could not search, and stores nothing', async () => {
-		vi.stubGlobal('fetch', vi.fn(async () => event({ error: 'Unknown location: Atlantis' })))
-
-		await expect(searchFlights({
-			from: 'Atlantis',
-			to: 'LIS',
-			departs: '2027-03-12',
-			adults: 1,
-		})).rejects.toThrow('Unknown location: Atlantis')
+		await expect(searchFlights({ ...ask, from: 'XXX' })).rejects.toThrow('Unsupported `XXX` departure_id.')
 		expect(await stored()).toBe(0)
 	})
 
-	it('names a busy server as a passing failure', async () => {
+	it('names a key SerpApi refuses as not set up', async () => {
+		vi.stubGlobal('fetch', vi.fn(async () => answer({ error: 'Invalid API key.' }, 401)))
+
+		await expect(searchFlights(ask)).rejects.toMatchObject({ kind: 'not-configured', provider: 'serpapi-flights' })
+	})
+
+	it('names a used-up plan or a busy server for what they are', async () => {
+		vi.stubGlobal('fetch', vi.fn(async () => answer({ error: 'Your account has run out of searches.' }, 429)))
+		await expect(searchFlights(ask)).rejects.toMatchObject({ kind: 'quota', provider: 'serpapi-flights' })
+
 		vi.stubGlobal('fetch', vi.fn(async () => new Response('busy', { status: 503 })))
+		await expect(searchFlights({ ...ask, adults: 1 })).rejects.toMatchObject({ kind: 'transient', provider: 'serpapi-flights' })
+	})
 
-		await expect(searchFlights({
-			from: 'BER',
-			to: 'LIS',
-			departs: '2027-03-12',
-			adults: 1,
-		})).rejects.toMatchObject({ kind: 'transient', provider: 'kiwi' })
+	it('stops at the monthly cap below the free 250', async () => {
+		await database.execute({
+			sql: 'INSERT INTO provider_calls (provider, day, calls) VALUES (?, ?, ?)',
+			args: [
+				'serpapi-flights',
+				new Date().toISOString().slice(0, 7),
+				240,
+			],
+		})
+		const fetched = vi.fn(async () => answer(berlinLisbon))
+		vi.stubGlobal('fetch', fetched)
+
+		await expect(searchFlights(ask)).rejects.toMatchObject({ kind: 'quota', period: 'month' })
+		expect(fetched).not.toHaveBeenCalled()
 	})
 })
 
 describe('search_flights', () => {
 	afterEach(() => {
 		vi.unstubAllGlobals()
+		vi.unstubAllEnvs()
 	})
 
 	it('refuses a flight back before the flight out without asking', async () => {
 		const fetched = vi.fn()
 		vi.stubGlobal('fetch', fetched)
 
-		const answer = await searchFlightsTool.execute!({
+		const result = await searchFlightsTool.execute!({
 			from: 'BER',
 			to: 'LIS',
 			departs: '2027-03-19',
@@ -351,15 +288,14 @@ describe('search_flights', () => {
 			currency: 'EUR',
 		}, {} as never)
 
-		expect(answer).toEqual({ status: 'error', errorMessage: 'The flight back is before the flight out.' })
+		expect(result).toEqual({ status: 'error', errorMessage: 'The flight back is before the flight out.' })
 		expect(fetched).not.toHaveBeenCalled()
 	})
 
-	it('answers a failure in a sentence instead of throwing', async () => {
-		await database.execute('DELETE FROM lookup_cache WHERE provider = \'kiwi\'').catch(() => {})
-		vi.stubGlobal('fetch', vi.fn(async () => new Response('busy', { status: 503 })))
+	it('says it is not set up instead of throwing when the key is missing', async () => {
+		vi.stubEnv('SERPAPI_API_KEY', '')
 
-		const answer = await searchFlightsTool.execute!({
+		const result = await searchFlightsTool.execute!({
 			from: 'MUC',
 			to: 'OPO',
 			departs: '2027-04-01',
@@ -367,7 +303,15 @@ describe('search_flights', () => {
 			currency: 'EUR',
 		}, {} as never)
 
-		expect(answer).toMatchObject({ status: 'error' })
-		expect((answer as { errorMessage: string }).errorMessage).toMatch(/\S/)
+		expect(result).toEqual({ status: 'error', errorMessage: 'The flight search lookup is not set up.' })
+	})
+
+	it('takes only IATA codes', async () => {
+		const valid = async (input: object) => {
+			const checked = await searchFlightsTool.inputSchema!['~standard'].validate(input)
+			return !checked.issues
+		}
+		expect(await valid({ from: 'Berlin', to: 'LIS', departs: '2027-04-01' })).toBe(false)
+		expect(await valid({ from: 'BER,HAM', to: 'lis', departs: '2027-04-01' })).toBe(true)
 	})
 })
