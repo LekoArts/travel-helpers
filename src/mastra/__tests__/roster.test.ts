@@ -180,6 +180,7 @@ describe('the fleet', () => {
 		const speaking = await concierge.getInstructions()
 		expect(speaking).toContain('call save_plan with the plan\'s planId')
 		expect(speaking).toContain('that plan\'s planId under keep')
+		expect(speaking).toContain('a limit on one lookup, such as the map\'s, says nothing about another')
 		expect(speaking).toContain('Never retype a plan into Knowledge yourself')
 		expect(speaking).toContain('as the page entry')
 
