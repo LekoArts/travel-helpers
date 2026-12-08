@@ -463,7 +463,7 @@ const cost = createStep({
 				? 'traveler'
 				: 'travelers'} over ${days} ${days === 1
 				? 'day'
-				: 'days'}: entry to each stop, each meal, getting around, the stay when the plan names it. Getting there is not part of it. Return the costs only, each in its own currency; do not add or convert, code does that. Mark a cost as an estimate unless a page showed its price for these dates.\n\nThe plan:\n${planText(inputData.plan)}`, z.object({
+				: 'days'}: entry to each stop, each meal, getting around, and a stay only when the plan names the place by name. Getting there, and a stay the travelers only mention or have not chosen, are not part of it. Return the costs only, each in its own currency; do not add or convert, code does that. Mark a cost as an estimate unless a page showed its price for these dates.\n\nThe plan:\n${planText(inputData.plan)}`, z.object({
 				costs: z.array(costSchema),
 			}), { place: destination })
 			abortSignal.throwIfAborted()
