@@ -291,6 +291,61 @@ describe('plan-trip', () => {
 		expect(asked.find(a => a.agent === 'itinerary')!.question).toContain('"name":"Castelo de São Jorge"')
 	})
 
+	it('puts research\'s unplaced candidates on the map only where the map found the place nearby', async () => {
+		const at = (name: string, lat: number, lon: number, unsure?: string) => ({
+			name,
+			address: `${name}, Lisbon`,
+			lat,
+			lon,
+			countryCode: 'PT',
+			timezone: 'Europe/Lisbon',
+			source: 'test',
+			...(unsure && { unsure }),
+		})
+		vi.mocked(findLocation).mockImplementation(async (text: string) => ({
+			'Lisbon, Portugal': at('Lisbon', 38.72, -9.14),
+			'Palácio Fronteira, Lisbon, Portugal': at('Palácio Fronteira', 38.7404, -9.1833),
+			'Casa Guesswork, Lisbon, Portugal': at('Rua Augusta', 38.71, -9.137, 'The map did not find it'),
+			'Somewhere Vague, Lisbon, Portugal': at('Lisbon', 38.72, -9.14),
+			'Fronteira Porto, Lisbon, Portugal': at('Fronteira', 41.15, -8.61),
+		} as Record<string, ReturnType<typeof at>>)[text])
+		const unplaced = (name: string) => ({
+			...candidate,
+			name,
+			lat: null,
+			lon: null,
+			wikidata: null,
+		})
+		const { mastra, asked } = fleet({
+			'destination-research': async () => ({
+				candidates: [
+					candidate,
+					...[
+						'Palácio Fronteira',
+						'Casa Guesswork',
+						'Somewhere Vague',
+						'Fronteira Porto',
+						'Not On The Map',
+					].map(unplaced),
+				],
+			}),
+			'itinerary': async () => good,
+		})
+		await planned(mastra, input)
+
+		const draft = asked.find(a => a.agent === 'itinerary')!.question
+		const line = (name: string) => draft.split('\n').find(l => l.includes(`"name":"${name}"`))!
+		expect(line('Palácio Fronteira')).toContain('"lat":38.7404,"lon":-9.1833')
+		for (const name of [
+			'Casa Guesswork',
+			'Somewhere Vague',
+			'Fronteira Porto',
+			'Not On The Map',
+		])
+			expect(line(name)).toContain('"lat":null,"lon":null')
+		expect(line('Castelo de São Jorge')).toContain('"lat":38.7139,"lon":-9.1335')
+	})
+
 	it('lets research read Knowledge but not write it, and leaves the planner its tools', async () => {
 		const { mastra, asked } = fleet({
 			'destination-research': async () => ({

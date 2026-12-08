@@ -180,7 +180,7 @@ const located = (stop: Stop): stop is Stop & Point => stop.lat !== null && stop.
 const AT_ONCE = 4
 
 /** Runs `work` for every item, `AT_ONCE` at a time. Once called off, nothing further starts and the whole fails. */
-async function eachAtOnce<T>(items: readonly T[], work: (item: T) => Promise<void>, signal?: AbortSignal): Promise<void> {
+export async function eachAtOnce<T>(items: readonly T[], work: (item: T) => Promise<void>, signal?: AbortSignal): Promise<void> {
 	let next = 0
 	const worker = async () => {
 		while (next < items.length) {

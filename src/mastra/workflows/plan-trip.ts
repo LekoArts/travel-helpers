@@ -1,10 +1,12 @@
 import type { Mastra } from '@mastra/core/mastra'
 import type { RequestContext } from '@mastra/core/request-context'
 import type { CountryCode } from '../../lib/travel/country-list'
+import type { Candidate } from '../../lib/trips/candidates'
 import type { Checked, Plan } from '../../lib/trips/plan'
 import type { Gathered } from '../../lib/trips/planning'
 import { createStep, createWorkflow } from '@mastra/core/workflows'
 import { z } from 'zod'
+import { distanceKm } from '../../lib/travel/airports'
 import { getEuroRates } from '../../lib/travel/currency'
 import { getForecast } from '../../lib/travel/forecast'
 import { getGlobalHolidays } from '../../lib/travel/holidays'
@@ -16,7 +18,7 @@ import { getWeatherData } from '../../lib/travel/weather'
 import { memoryOwner } from '../../lib/trips/access'
 import { candidateSchema, MAX_CANDIDATES, mergeCandidates, rankCandidates, researchSchema, visitedStops } from '../../lib/trips/candidates'
 import { addUpAt, costSchema } from '../../lib/trips/costs'
-import { issueSchema, limitsSchema, measureAndCheck, planSchema, planText, provisionalSchema, repairRequest } from '../../lib/trips/plan'
+import { eachAtOnce, issueSchema, limitsSchema, measureAndCheck, planSchema, planText, provisionalSchema, repairRequest } from '../../lib/trips/plan'
 import { dayWeather, draftRequest, forecastReaches, shorterDays, tripDays } from '../../lib/trips/planning'
 import { currentTraveler } from '../traveler'
 
@@ -189,6 +191,40 @@ async function ask<T>({ mastra, requestContext, runId, abortSignal }: Run, agent
 		: answer.data
 }
 
+/** How far from the destination a candidate's position may be and still be taken as that place. */
+const CANDIDATE_WITHIN_KM = 40
+
+/**
+ * Candidates with positions where research had none. Research often names a place without
+ * looking it up, and the planner then spends minutes finding each one. The map's answer is
+ * taken only when it found the place itself, near the destination; otherwise the position
+ * stays null.
+ */
+async function located(candidates: Candidate[], destination: string, signal: AbortSignal): Promise<Candidate[]> {
+	const unplaced = candidates.flatMap((candidate, i) => candidate.lat === null || candidate.lon === null
+		? [i]
+		: [])
+	if (unplaced.length === 0)
+		return candidates
+	const centre = await findLocation(destination).catch(() => undefined)
+	if (!centre)
+		return candidates
+	const placed = [...candidates]
+	await eachAtOnce(unplaced, async (i) => {
+		const candidate = placed[i]!
+		const found = await findLocation(`${candidate.name}, ${destination}`).catch(() => undefined)
+		const itself = found && !found.unsure && !(found.lat === centre.lat && found.lon === centre.lon)
+		if (itself && distanceKm(found, centre) <= CANDIDATE_WITHIN_KM) {
+			placed[i] = {
+				...candidate,
+				lat: found.lat,
+				lon: found.lon,
+			}
+		}
+	}, signal)
+	return placed
+}
+
 /** A branch of the gathering: what it found, or nothing and a note. A run that was called off still ends. */
 async function branch<T extends { note: string | null }>(run: Run, without: T, find: () => Promise<T>): Promise<T> {
 	try {
@@ -227,7 +263,7 @@ Read the place's page in Knowledge before any lookup. What it holds comes first:
 					: undefined,
 			})
 			return {
-				candidates: candidates.slice(0, MAX_CANDIDATES),
+				candidates: await located(candidates.slice(0, MAX_CANDIDATES), destination, abortSignal),
 				note: null,
 			}
 		})

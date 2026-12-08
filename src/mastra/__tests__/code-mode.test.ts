@@ -29,7 +29,7 @@ describe('code mode', () => {
 
 		expect(codeModeAvailable).toBe(false)
 		expect(codeMode(tools as never)).toEqual({ tools, instructions: '' })
-	})
+	}, 30_000) // the first import loads Mastra, which takes seconds while the whole suite runs
 
 	it('adds execute_typescript and its instructions when Platform is configured', async () => {
 		vi.stubEnv('MASTRA_PROJECT_ID', platformEnv.MASTRA_PROJECT_ID)
