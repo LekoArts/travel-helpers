@@ -1,16 +1,17 @@
 import type { AgentConfig } from '@mastra/core/agent'
 import process from 'node:process'
+import { createClient } from '@libsql/client'
 import { refreshAnthropicToken } from '@mastra/code-sdk/auth/providers/anthropic'
 import { opencodeClaudeMaxProvider } from '@mastra/code-sdk/providers/claude-max'
-import { database } from '../lib/db'
+import { signInDatabase } from '../lib/db'
 import { createSecrets } from '../lib/secrets'
 import { createSubscriptionStore } from '../lib/subscription'
 
 /** The name the Claude sign-in is kept under. The provider code looks it up by this name. */
 export const CLAUDE = 'anthropic'
 
-/** Subscription sign-ins of this deployment, kept in the project database. */
-export const subscriptions = createSubscriptionStore(database, refreshAnthropicToken, createSecrets(process.env.SUBSCRIPTION_SECRET_KEY))
+/** Subscription sign-ins of this deployment: in the project database on Turso, in one file per machine locally. */
+export const subscriptions = createSubscriptionStore(createClient(signInDatabase()), refreshAnthropicToken, createSecrets(process.env.SUBSCRIPTION_SECRET_KEY))
 
 const GATEWAY_MODEL = 'mastra/openai/gpt-6.1-sol'
 const DEFAULT_MODEL = 'claude-subscription/claude-opus-5-5'

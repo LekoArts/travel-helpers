@@ -2,13 +2,14 @@
 // Sign a running server in to a Claude Pro/Max subscription, and check it.
 //
 //   node scripts/claude-login.mjs status
-//   node scripts/claude-login.mjs login          opens nothing: prints a link, asks for the code
+//   node scripts/claude-login.mjs login          opens the link (macOS) or prints it, asks for the code
 //   node scripts/claude-login.mjs check [model]  one small request on the subscription
 //   node scripts/claude-login.mjs search [model] the same, with a web search
 //
 // Talks to the deployed server by default. Set TRAVEL_API_URL=http://localhost:4111
 // for `pnpm dev`. Needs TRAVEL_API_TOKEN in .local.env (a Mastra API token).
 
+import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import process from 'node:process'
 import { createInterface } from 'node:readline/promises'
@@ -58,6 +59,12 @@ else if (command === 'login') {
 		process.exit(1)
 	}
 	console.log(`Open this link, sign in with the Claude account that has the subscription, and approve:\n\n${started.url}\n`)
+	// A terminal wraps the long link, and copying it can take the line breaks along. Hand it over whole.
+	if (process.platform === 'darwin') {
+		spawnSync('open', [started.url])
+		spawnSync('pbcopy', { input: started.url })
+		console.log('It is open in your browser and on the clipboard.\n')
+	}
 	const prompt = createInterface({ input: process.stdin, output: process.stdout })
 	const code = (await prompt.question('Paste the code Claude shows: ')).trim()
 	prompt.close()
