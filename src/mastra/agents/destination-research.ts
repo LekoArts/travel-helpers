@@ -43,6 +43,7 @@ export const destinationResearch = new Agent({
 
 How you work:
 - Read what Knowledge already holds on the place before searching, and build on it: place_page says where its pages are.
+- When the request ends with "What Knowledge holds", code read those pages for you: start from them, read none of them again, and take the place's scope for writing from there.
 - The trip in Knowledge says who is travelling. Read their travel profiles, the pages under travelers in the shared area, and let them decide what is worth writing about.
 - Use your tools before the web: country basics, travel advice, public holidays, the forecast when the trip is within sixteen days and typical weather otherwise, and solar_times for how long the days are and when the light is good. The travel guide gives the lay of the place: neighbourhoods, what to see and do, what to watch out for. find_places gives what is really there on the map, with positions and opening hours where known: sights, museums, nature, viewpoints, things to do.
 - For sights, museums and landmarks ask find_places with rank notable: it puts the places most written about first and gives the count. Use the count to tell the famous from the incidental, not as a verdict: a small place the travelers would love may have none.

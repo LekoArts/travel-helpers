@@ -27,6 +27,7 @@ export const budget = new Agent({
 
 How you work:
 - Read what Knowledge already holds on the trip and the place before looking anything up. The trip says who is travelling; read their travel profiles, the pages under travelers in the shared area, and choose for these people.
+- When the request ends with "What Knowledge holds", code read those pages for you: start from them, read none of them again, and take the place's scope for writing from there.
 - Take the prices other agents already found from the request and from the trip in Knowledge: flights, places to stay, the plan. Those are not yours to look up again.
 - Fill what is missing with what things usually cost there: the travel guide's sections on buying, eating and sleeping give price levels, the web gives current ones. Mark each as an estimate unless a page showed the price for these dates.
 - Cover getting there, getting around, the stay, food, activities, and the rest: insurance, visa, roaming, tips, the way to and from the airport.

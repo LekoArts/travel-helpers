@@ -33,6 +33,7 @@ export const accommodation = new Agent({
 
 How you work:
 - Read what Knowledge already holds on the trip and the place before looking anything up: place_page says where the place's pages are. The trip says who is travelling; read their travel profiles, the pages under travelers in the shared area, and choose for these people.
+- When the request ends with "What Knowledge holds", code read those pages for you: start from them, read none of them again, and take the place's scope for writing from there.
 - Start with the area, not the hotel. The travel guide describes the neighbourhoods; pick two or three that fit what these people plan and how they get around, and say what each is like in the evening and what it is far from.
 - Measure with travel_times from each area to what the trip is about: the booked things, the station or airport, the sights that matter. Give the measured times. Where the travelers would take a train, metro or bus, ask search_transit for a weekday morning in the trip and give the line and the time; when it has no data, say the time by public transport is not known.
 - find_places lists the lodging that is really there near a point. Search the web for which of them fit and what they cost.

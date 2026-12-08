@@ -4,6 +4,7 @@ import { createTool } from '@mastra/core/tools'
 import { z } from 'zod'
 import { memoryOwner, narrowTraveler, setTraveler } from '../../lib/trips/access'
 import { fleet } from '../fleet'
+import { knowledgeBrief } from '../knowledge-brief'
 import { keepPosted } from '../progress'
 import { currentTraveler } from '../traveler'
 
@@ -22,9 +23,10 @@ export const askAgentTool = createTool({
 	inputSchema: z.object({
 		agent: z.enum(specialists as [FleetAgentId, ...FleetAgentId[]]),
 		request: z.string().min(1).describe('Everything the agent needs: places, dates, where the trip starts, preferences. It does not see this conversation.'),
+		place: z.string().min(1).max(200).optional().describe('The town or city the request is about, with its country, such as "Lisbon, Portugal". Give it whenever the request is about one place: the agent then gets what Knowledge holds on it with the request and starts faster.'),
 	}),
 	background: { enabled: true, timeoutMs: 600_000 },
-	execute: async ({ agent, request }, { mastra, requestContext, abortSignal }) => {
+	execute: async ({ agent, request, place }, { mastra, requestContext, abortSignal }) => {
 		const asker = requestContext && currentTraveler(requestContext)
 		if (!asker || !mastra)
 			return { status: 'error' as const, errorMessage: 'Asking another agent only works in a conversation with a traveler.' }
@@ -39,7 +41,7 @@ export const askAgentTool = createTool({
 			const peerContext = new RequestContext()
 			setTraveler(peerContext, traveler)
 			const owner = memoryOwner(traveler)
-			const answer = await mastra.getAgent(agent).generate(request, {
+			const answer = await mastra.getAgent(agent).generate(`${request}${await knowledgeBrief(agent, traveler, place)}`, {
 				requestContext: peerContext,
 				memory: { resource: owner, thread: `${agent}:${owner}` },
 				abortSignal,

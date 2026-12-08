@@ -247,7 +247,7 @@ describe('plan-trip', () => {
 		const draft = asked.find(a => a.agent === 'itinerary')!.question
 		expect(draft.match(/"name":"Castelo de São Jorge"/g)).toHaveLength(1)
 		expect(draft.indexOf('Castelo de São Jorge')).toBeLessThan(draft.indexOf('Sé de Lisboa'))
-		expect(asked.find(a => a.agent === 'destination-research')!.question).toContain('Read the place\'s page in Knowledge before any lookup')
+		expect(asked.find(a => a.agent === 'destination-research')!.question).toContain('Start from what Knowledge holds on the place')
 	})
 
 	it('asks research once more, without tools, when it sends a fraction of the list', async () => {

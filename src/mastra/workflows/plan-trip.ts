@@ -20,6 +20,7 @@ import { candidateSchema, MAX_CANDIDATES, mergeCandidates, rankCandidates, resea
 import { addUpAt, costSchema } from '../../lib/trips/costs'
 import { eachAtOnce, issueSchema, limitsSchema, measureAndCheck, planSchema, planText, provisionalSchema, repairRequest } from '../../lib/trips/plan'
 import { dayWeather, draftRequest, forecastReaches, shorterDays, tripDays } from '../../lib/trips/planning'
+import { knowledgeBrief } from '../knowledge-brief'
 import { currentTraveler } from '../traveler'
 
 export const PLAN_WORKFLOW = 'plan-trip'
@@ -140,10 +141,14 @@ const CODE_MODE_TOOL = 'execute_typescript'
  * `readOnly` leaves the agent its own tools and Knowledge's reading ones: what it
  * read on the web while planning cannot reach a page.
  */
-async function ask<T>({ mastra, requestContext, runId, abortSignal }: Run, agent: Asked, question: string, schema: z.ZodType<T>, { readOnly = false, short }: { readOnly?: boolean, short?: (answer: T) => string | undefined } = {}): Promise<T> {
+async function ask<T>({ mastra, requestContext, runId, abortSignal }: Run, agent: Asked, question: string, schema: z.ZodType<T>, { readOnly = false, short, place }: { readOnly?: boolean, short?: (answer: T) => string | undefined, place?: string } = {}): Promise<T> {
 	const traveler = currentTraveler(requestContext)
 	if (!traveler)
 		throw new Error('A plan is written for a traveler')
+	// What Knowledge holds goes with the first question only: a repair asks the same thread again.
+	const brief = place
+		? await knowledgeBrief(agent, traveler, place)
+		: ''
 	const asked = mastra.getAgent(agent)
 	// Code mode's program can call every Knowledge tool, writing ones included, so a read-only run goes without it.
 	const activeTools = readOnly
@@ -166,7 +171,7 @@ async function ask<T>({ mastra, requestContext, runId, abortSignal }: Run, agent
 	})
 	let run: Awaited<ReturnType<typeof generate>>
 	try {
-		run = await generate(question, activeTools, 30)
+		run = await generate(`${question}${brief}`, activeTools, 30)
 	}
 	catch (error) {
 		// One slip in a long answer ("38:38" for a time) would throw away minutes of work.
@@ -254,10 +259,11 @@ const research = createStep({
 			const wanted = Math.min(MAX_CANDIDATES, days * 15)
 			const { candidates } = await ask(run, 'destination-research', `Find places worth a visit for a day plan of ${destination}, ${limits.startDate} to ${limits.endDate}. Return candidates only, no write-up: around ${wanted} of them, sights and activities first, some places to eat.
 
-Read the place's page in Knowledge before any lookup. What it holds comes first: return each place it names with source knowledge, and with the hours under "Hours confirmed" as openingHours with hoursSource official. Then fill what is missing: find_places with rank notable for sights, the travel guide, the web. Take positions, Wikidata ids, opening hours and counts from find_places unchanged; leave a field null when you do not have it. Write nothing to Knowledge in this run.${interests.length > 0
+Start from what Knowledge holds on the place: it comes below when code could read it, otherwise read the place's page before any lookup. What it holds comes first: return each place it names with source knowledge, and with the hours under "Hours confirmed" as openingHours with hoursSource official. Then fill what is missing: find_places with rank notable for sights, the travel guide, the web. Take positions, Wikidata ids, opening hours and counts from find_places unchanged; leave a field null when you do not have it. Write nothing to Knowledge in this run.${interests.length > 0
 	? `\n\nThe travelers' interests: ${interests.join(', ')}.`
 	: ''}\n\nWhat the travelers asked for:\n${request}`, researchSchema, {
 				readOnly: true,
+				place: destination,
 				short: ({ candidates }) => candidates.length < wanted / 3
 					? `Your answer holds ${candidates.length} of the around ${wanted} candidates asked for.`
 					: undefined,
@@ -385,7 +391,7 @@ const draft = createStep({
 			requestContext,
 			runId,
 			abortSignal,
-		}, 'itinerary', asked(getInitData<PlanInput>(), inputData), planSchema),
+		}, 'itinerary', asked(getInitData<PlanInput>(), inputData), planSchema, { place: getInitData<PlanInput>().destination }),
 	}),
 })
 
@@ -459,7 +465,7 @@ const cost = createStep({
 				? 'day'
 				: 'days'}: entry to each stop, each meal, getting around, the stay when the plan names it. Getting there is not part of it. Return the costs only, each in its own currency; do not add or convert, code does that. Mark a cost as an estimate unless a page showed its price for these dates.\n\nThe plan:\n${planText(inputData.plan)}`, z.object({
 				costs: z.array(costSchema),
-			}))
+			}), { place: destination })
 			abortSignal.throwIfAborted()
 			const sum = addUpAt(costs, { currency: budget.currency, travelers: budget.travelers, days }, await getEuroRates())
 			return {
