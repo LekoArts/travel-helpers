@@ -75,6 +75,26 @@ Discord uses [Mastra Connect](https://mastra.ai/docs/mastra-platform/connect). T
 
 Set `MASTRA_PLATFORM_ACCESS_TOKEN` and `MASTRA_PROJECT_ID` to run Discord locally, or from a deployed server. Leave them empty to use Studio only.
 
+## Traces, logs and metrics
+
+A deployed server sends its traces, logs and metrics to [Mastra Platform Observability](https://mastra.ai/docs/mastra-platform/observability/overview). Open the project at <https://projects.mastra.ai>. The platform sets the token and the endpoint on deploy.
+
+- Every span of a run carries `traveler.tripId`, `traveler.personId` and `traveler.place` (`dm` or `trip`), so you can filter by trip.
+- Every provider lookup is a span `lookup: <provider>` under the tool or workflow step that asked. Its metadata says what it did: `cached`, `fresh`, `stale` (an old answer, because the provider failed or its cap was reached), `shared` (it waited for the same request) or `failed` with the kind of failure. It also says whether the request was retried, and how long it waited for a paced provider. The span holds the cache key, never the answer.
+- `travel_lookup_duration_ms`, labelled by provider and outcome, charts how often each lookup runs and how long it takes.
+- A tool that a Code Mode program calls gets its own tool span under the program.
+
+The project is in the EU region. Query it from the terminal with:
+
+```bash
+mastra api --url https://observability.eu.mastra.ai \
+  --header "X-Mastra-Project-Id: 488b72ed-0b4f-4535-a06c-7b93f9f8c29b" \
+  --header "X-Mastra-Organization-Id: org_01KN4T0WDXV3S5F3BCFD37Z41E" \
+  trace list '{"pagination":{"perPage":20}}'
+```
+
+Without the organization header the platform answers `Project access denied`.
+
 ## Who can use it
 
 - Studio and every API route need a member of the Mastra organization that owns the project. Sign in, or send `Authorization: Bearer <token>` with a token from `mastra auth tokens create <name>`.

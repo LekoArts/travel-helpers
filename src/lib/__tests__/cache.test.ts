@@ -1,7 +1,9 @@
+import type { AnySpan } from '@mastra/core/observability'
 import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createClient } from '@libsql/client'
+import { executeWithContext, initContextStorage } from '@mastra/core/observability/context-storage'
 import { describe, expect, it, vi } from 'vitest'
 import { createLookupCache, httpFailure, LookupError, QuotaReached } from '../cache'
 
@@ -437,5 +439,113 @@ describe('the lookup cache', () => {
 		await Promise.all(['a', 'b', 'c'].map(key => lookups.cached('p', key, 1000, async () => key)))
 
 		expect(Date.now() - started).toBeLessThan(50)
+	})
+})
+
+/** A span that records the lookup spans and metrics made under it. */
+function parentSpan() {
+	const children: Array<{ name: string, input: unknown, ended?: { metadata?: Record<string, unknown> }, failed?: { error: Error, metadata?: Record<string, unknown> } }> = []
+	const metrics: Array<{ name: string, value: number, labels: Record<string, string> }> = []
+	const span = {
+		createChildSpan({ name, input }: { name: string, input: unknown }) {
+			const child: (typeof children)[number] = { name, input }
+			children.push(child)
+			return {
+				observabilityInstance: {
+					getMetricsContext: () => ({
+						emit: (name: string, value: number, labels: Record<string, string>) => metrics.push({ name, value, labels }),
+					}),
+				},
+				end: (options: NonNullable<typeof child.ended>) => void (child.ended = options),
+				error: (options: NonNullable<typeof child.failed>) => void (child.failed = options),
+			}
+		},
+	}
+	return { span: span as unknown as AnySpan, children, metrics }
+}
+
+describe('the lookup cache in a trace', () => {
+	initContextStorage()
+
+	it('shows each lookup under the span that asked, with what it did and without the answer', async () => {
+		const { lookups } = cache({ p: 5 })
+		const { span, children, metrics } = parentSpan()
+
+		await executeWithContext({
+			span,
+			fn: async () => {
+				await lookups.cached('p', 'k', 1000, async () => 'secret answer')
+				await lookups.cached('p', 'k', 1000, async () => 'secret answer')
+			},
+		})
+
+		expect(children.map(child => [child.name, child.ended?.metadata?.outcome])).toEqual([
+			['lookup: p', 'fresh'],
+			['lookup: p', 'cached'],
+		])
+		expect(children[0]!.input).toEqual({ provider: 'p', request: 'k' })
+		expect(JSON.stringify(children)).not.toContain('secret answer')
+		expect(metrics.map(metric => [metric.name, metric.labels])).toEqual([
+			[
+				'travel_lookup_duration_ms',
+				{ provider: 'p', outcome: 'fresh' },
+			],
+			[
+				'travel_lookup_duration_ms',
+				{ provider: 'p', outcome: 'cached' },
+			],
+		])
+	})
+
+	it('names an old answer, a shared request, a retry and a failure', async () => {
+		const { lookups, clock } = cache({ p: 5, q: 0 })
+		const { span, children } = parentSpan()
+		let calls = 0
+
+		await executeWithContext({
+			span,
+			fn: async () => {
+				await lookups.cached('p', 'old', 1000, async () => 'then')
+				clock.now += 2000
+				await lookups.cached('p', 'old', 1000, async () => {
+					throw new Error('down')
+				})
+				await Promise.all([1, 2].map(() => lookups.cached('p', 'same', 1000, async () => 'once')))
+				await lookups.cached('p', 'flaky', 1000, async () => {
+					if (++calls === 1)
+						throw new TypeError('fetch failed')
+					return 'ok'
+				})
+				await lookups.cached('q', 'k', 1000, async () => 'never').catch(() => {})
+			},
+		})
+
+		expect(children.map(child => child.ended?.metadata ?? child.failed?.metadata)).toEqual([
+			{ provider: 'p', outcome: 'fresh' },
+			{ provider: 'p', outcome: 'stale' },
+			{ provider: 'p', outcome: 'fresh' },
+			{ provider: 'p', outcome: 'shared' },
+			{ provider: 'p', outcome: 'fresh', retried: true },
+			{ provider: 'q', outcome: 'failed', failure: 'quota' },
+		])
+		expect(children.at(-1)!.failed!.error).toBeInstanceOf(QuotaReached)
+	})
+
+	it('records the wait for a provider\'s turn', async () => {
+		const { lookups } = cache()
+		const { span, children } = parentSpan()
+
+		await executeWithContext({
+			span,
+			fn: () => Promise.all(['a', 'b'].map(key => lookups.cached('p', key, 1000, async () => key, { apartMs: 60 }))),
+		})
+
+		expect(Math.max(...children.map(child => Number(child.ended?.metadata?.waitedMs)))).toBeGreaterThanOrEqual(40)
+	})
+
+	it('records nothing outside a traced run', async () => {
+		const { lookups } = cache()
+
+		expect(await lookups.cached('p', 'k', 1000, async () => 'ok')).toBe('ok')
 	})
 })

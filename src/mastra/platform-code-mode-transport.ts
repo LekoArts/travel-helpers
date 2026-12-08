@@ -4,6 +4,7 @@ import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { stripTypeScriptTypes } from 'node:module'
 import { posix } from 'node:path'
+import { executeWithContext, resolveCurrentSpan, SpanType } from '@mastra/core/observability'
 import { buildProgramModule, buildRunner, createCodeModeLogCollector, FRAME_PREFIX, sanitizeToolId } from '@mastra/core/tools'
 
 /** The largest program the model may send before it reaches the sandbox. */
@@ -109,7 +110,9 @@ type RunnableSandbox = WorkspaceSandbox & {
  *
  * The sandbox only supplies the execution boundary. Every `external_*` call
  * crosses back to `dispatch`, so the real Mastra tool runs on the host with its
- * validation, caches, quotas, tracing and abort signal.
+ * validation, caches, quotas, tracing and abort signal. Each call gets a tool
+ * span under the run's own span, so a program's calls and the lookups inside
+ * them show in the trace as a direct call would.
  */
 export class PlatformCodeModeTransport implements CodeModeTransport {
 	async run({
@@ -147,6 +150,7 @@ export class PlatformCodeModeTransport implements CodeModeTransport {
 		const allowList = new Set(toolIds)
 		const logs = createCodeModeLogCollector({ maxLogBytes, maxLogLines })
 
+		const runSpan = resolveCurrentSpan()
 		const deadline = Date.now() + timeout
 		if (abortSignal?.aborted)
 			return failure('Code Mode execution was aborted', 'AbortError')
@@ -221,12 +225,33 @@ export class PlatformCodeModeTransport implements CodeModeTransport {
 				await respond(id, false, { message: `Tool "${tool}" is not available in Code Mode`, name: 'NotAllowedError' })
 				return
 			}
+			const span = runSpan?.createChildSpan({
+				type: SpanType.TOOL_CALL,
+				name: `tool: '${tool}'`,
+				entityId: tool,
+				entityName: tool,
+				input: args,
+				attributes: { toolType: 'code-mode' },
+			})
 			try {
-				const result = await dispatch(tool, args)
+				const result = await executeWithContext({
+					span,
+					fn: () => dispatch(tool, args),
+				})
+				span?.end({
+					output: result,
+					attributes: { success: true },
+				})
 				onExternalResult?.(tool, Date.now() - started)
 				await respond(id, true, result)
 			}
 			catch (error) {
+				span?.error({
+					error: error instanceof Error
+						? error
+						: new Error(String(error)),
+					attributes: { success: false },
+				})
 				onExternalResult?.(tool, Date.now() - started, error)
 				await respond(id, false, {
 					message: error instanceof Error

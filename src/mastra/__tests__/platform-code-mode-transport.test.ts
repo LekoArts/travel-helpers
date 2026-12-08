@@ -1,7 +1,10 @@
+import type { AnySpan } from '@mastra/core/observability'
 import type { SandboxProcessManager, WorkspaceFilesystem, WorkspaceSandbox } from '@mastra/core/workspace'
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { resolveCurrentSpan } from '@mastra/core/observability'
+import { executeWithContext, initContextStorage } from '@mastra/core/observability/context-storage'
 import { FRAME_PREFIX } from '@mastra/core/tools'
 import { LocalSandbox } from '@mastra/core/workspace'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -80,6 +83,60 @@ describe('platform code mode transport', () => {
 		expect(calls).toEqual(['add', 'add'])
 		expect(result.logs).toContain('summed 10')
 		expect(await readdir(root)).toEqual([])
+	})
+
+	it('gives each external call a tool span under the run, and runs the tool inside it', async () => {
+		initContextStorage()
+		const spans: Array<{ name: string, input: unknown, output?: unknown, error?: string, inside?: string }> = []
+		const runSpan = {
+			createChildSpan: ({ name, input }: { name: string, input: unknown }) => {
+				const span = { name, input } as (typeof spans)[number]
+				spans.push(span)
+				return {
+					name,
+					end: ({ output }: { output: unknown }) => void (span.output = output),
+					error: ({ error }: { error: Error }) => void (span.error = error.message),
+				}
+			},
+		} as unknown as AnySpan
+		const transport = new PlatformCodeModeTransport()
+
+		const result = await executeWithContext({
+			span: runSpan,
+			fn: () => transport.run({
+				sandbox: testSandbox(root, local),
+				toolIds: ['add', 'fail'],
+				timeout: 10_000,
+				program: `
+				const sum = await external_add({ a: 1, b: 2 })
+				await external_fail({}).catch(() => {})
+				return sum
+			`,
+				dispatch: async (tool, args) => {
+					spans.at(-1)!.inside = (resolveCurrentSpan() as unknown as { name: string } | undefined)?.name
+					if (tool === 'fail')
+						throw new Error('provider is down')
+					const { a, b } = args as { a: number, b: number }
+					return a + b
+				},
+			}),
+		})
+
+		expect(result.result).toBe(3)
+		expect(spans).toEqual([
+			{
+				name: 'tool: \'add\'',
+				input: { a: 1, b: 2 },
+				output: 3,
+				inside: 'tool: \'add\'',
+			},
+			{
+				name: 'tool: \'fail\'',
+				input: {},
+				error: 'provider is down',
+				inside: 'tool: \'fail\'',
+			},
+		])
 	})
 
 	it('returns an external tool failure to the program as a thrown error', async () => {

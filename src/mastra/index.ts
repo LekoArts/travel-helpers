@@ -105,6 +105,8 @@ export const mastra = new Mastra({
 		configs: {
 			default: {
 				serviceName: 'travel-helpers',
+				// Lets traces be filtered by trip, person and DM or trip post. Not the name, and not the signature.
+				requestContextKeys: ['traveler.tripId', 'traveler.personId', 'traveler.place'],
 				exporters: [
 					new MastraStorageExporter(),
 					new MastraPlatformExporter(),

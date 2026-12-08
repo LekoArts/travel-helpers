@@ -1,4 +1,5 @@
 import type { Client } from '@libsql/client'
+import { createObservabilityContext, resolveCurrentSpan, SpanType } from '@mastra/core/observability'
 import { database } from './db'
 
 /**
@@ -118,6 +119,22 @@ export interface LookupOptions {
 	apartMs?: number
 }
 
+/**
+ * What a lookup did, as its trace span and metric show it. `cached`: a fresh
+ * stored answer. `fresh`: asked the provider. `stale`: an old stored answer,
+ * because the provider failed or its requests were used up. `shared`: waited
+ * for the same lookup another caller had started. `failed`: no answer.
+ */
+type Outcome = 'cached' | 'fresh' | 'stale' | 'shared' | 'failed'
+
+interface Seen {
+	outcome: Outcome
+	/** The connection failed and the request was sent again. */
+	retried?: boolean
+	/** Time spent waiting for the provider's turn. */
+	waitedMs?: number
+}
+
 export interface LookupCache {
 	/**
 	 * Answer from the stored copy while it is fresh, otherwise ask the provider
@@ -228,10 +245,13 @@ export function createLookupCache(client: Client, limits: Record<string, number>
 		})
 	}
 
-	async function lookUp<T>(provider: string, key: string, maxAgeMs: number, loadNow: () => Promise<T>, { monthlyCap, store = true, apartMs = 0 }: LookupOptions): Promise<T> {
+	async function lookUp<T>(provider: string, key: string, maxAgeMs: number, loadNow: () => Promise<T>, { monthlyCap, store = true, apartMs = 0 }: LookupOptions, seen: Seen): Promise<T> {
 		const load = async (): Promise<T> => {
-			if (apartMs > 0)
+			if (apartMs > 0) {
+				const waiting = Date.now()
 				await turn(provider, apartMs)
+				seen.waitedMs = (seen.waitedMs ?? 0) + Date.now() - waiting
+			}
 			return loadNow()
 		}
 		await tables()
@@ -242,13 +262,17 @@ export function createLookupCache(client: Client, limits: Record<string, number>
 					args: [provider, key],
 				})).rows[0]
 			: undefined
-		if (stored && Number(stored.expires_at) > now())
+		if (stored && Number(stored.expires_at) > now()) {
+			seen.outcome = 'cached'
 			return JSON.parse(String(stored.data)) as T
+		}
 
 		const usedUp = await spend(provider, monthlyCap)
 		if (usedUp) {
-			if (stored)
+			if (stored) {
+				seen.outcome = 'stale'
 				return JSON.parse(String(stored.data)) as T
+			}
 			throw new QuotaReached(provider, usedUp)
 		}
 		let fresh: T
@@ -256,15 +280,19 @@ export function createLookupCache(client: Client, limits: Record<string, number>
 			// `fetch` throws this when the connection fails, which often works the
 			// second time. The second try is a request too, and is counted.
 			fresh = await load().catch(async (error: unknown) => {
-				if (error instanceof TypeError && error.message === 'fetch failed' && !await spend(provider, monthlyCap))
+				if (error instanceof TypeError && error.message === 'fetch failed' && !await spend(provider, monthlyCap)) {
+					seen.retried = true
 					return load()
+				}
 				throw error
 			})
 		}
 		catch (error) {
 			// A key taken away or refused is said as it is, not hidden behind an old answer.
-			if (stored && !(error instanceof LookupError && error.kind === 'not-configured'))
+			if (stored && !(error instanceof LookupError && error.kind === 'not-configured')) {
+				seen.outcome = 'stale'
 				return JSON.parse(String(stored.data)) as T
+			}
 			throw namedFailure(error, provider)
 		}
 		if (store) {
@@ -289,12 +317,60 @@ export function createLookupCache(client: Client, limits: Record<string, number>
 			const id = JSON.stringify([provider, key])
 			const waiting = underway.get(id)
 			if (waiting)
-				return waiting as Promise<T>
-			const lookup = lookUp(provider, key, maxAgeMs, load, options).finally(() => underway.delete(id))
+				return traced(provider, key, { outcome: 'shared' }, waiting as Promise<T>)
+			const seen: Seen = { outcome: 'fresh' }
+			const lookup = lookUp(provider, key, maxAgeMs, load, options, seen).finally(() => underway.delete(id))
 			underway.set(id, lookup)
-			return lookup
+			return traced(provider, key, seen, lookup)
 		},
 	}
+}
+
+/**
+ * Show a lookup in the trace of the tool or workflow step that asked for it,
+ * with one duration metric per provider and outcome. The span carries the
+ * cache key, which never holds a credential, but never the answer: some
+ * providers forbid keeping what they say.
+ * Outside a traced run nothing is recorded.
+ */
+function traced<T>(provider: string, key: string, seen: Seen, lookup: Promise<T>): Promise<T> {
+	const span = resolveCurrentSpan()?.createChildSpan({
+		type: SpanType.GENERIC,
+		name: `lookup: ${provider}`,
+		input: { provider, request: key },
+	})
+	if (!span)
+		return lookup
+	const started = Date.now()
+	const measure = (outcome: Outcome): void =>
+		createObservabilityContext({ currentSpan: span }).metrics.emit('travel_lookup_duration_ms', Date.now() - started, { provider, outcome })
+	return lookup.then(
+		(value) => {
+			measure(seen.outcome)
+			span.end({
+				metadata: { provider, ...seen },
+			})
+			return value
+		},
+		(error: unknown) => {
+			const failure = error instanceof LookupError
+				? error.kind
+				: 'other'
+			measure('failed')
+			span.error({
+				error: error instanceof Error
+					? error
+					: new Error(String(error)),
+				metadata: {
+					provider,
+					...seen,
+					outcome: 'failed',
+					failure,
+				},
+			})
+			throw error
+		},
+	)
 }
 
 /** The cache every provider lookup of this app goes through. */
