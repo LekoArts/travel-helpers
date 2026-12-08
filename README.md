@@ -81,7 +81,7 @@ A deployed server sends its traces, logs and metrics to [Mastra Platform Observa
 
 - Every span of a run carries `traveler.tripId`, `traveler.personId` and `traveler.place` (`dm` or `trip`), so you can filter by trip.
 - Every provider lookup is a span `lookup: <provider>` under the tool or workflow step that asked. Its metadata says what it did: `cached`, `fresh`, `stale` (an old answer, because the provider failed or its cap was reached), `shared` (it waited for the same request) or `failed` with the kind of failure. It also says whether the request was retried, and how long it waited for a paced provider. The span holds the cache key, never the answer.
-- `travel_lookup_duration_ms`, labelled by provider and outcome, charts how often each lookup runs and how long it takes.
+- `travel_lookup_duration_ms`, labelled `lookup` (the provider) and `outcome`, charts how often each lookup runs and how long it takes.
 - A tool that a Code Mode program calls gets its own tool span under the program.
 
 The project is in the EU region. Query it from the terminal with:

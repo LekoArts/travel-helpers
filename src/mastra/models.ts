@@ -37,6 +37,14 @@ export function claudeModel(modelId: string) {
 	})
 }
 
+/** One model and no fallback, for work that can be skipped when it fails. */
+export function modelWithoutFallback(setting: string | undefined) {
+	const id = setting || DEFAULT_MODEL
+	return id.startsWith(SUBSCRIPTION)
+		? claudeModel(id.slice(SUBSCRIPTION.length))
+		: id
+}
+
 /**
  * The model for an agent, from its environment setting.
  *
@@ -50,7 +58,7 @@ export function modelFor(setting: string | undefined): AgentConfig['model'] {
 		return id
 	return [
 		{
-			model: claudeModel(id.slice(SUBSCRIPTION.length)),
+			model: modelWithoutFallback(id),
 			maxRetries: 0,
 		},
 		{ model: GATEWAY_MODEL, maxRetries: 2 },

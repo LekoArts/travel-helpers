@@ -2,7 +2,7 @@ import type { ObservationalMemoryOptions } from '@mastra/core/memory'
 import process from 'node:process'
 import { AnthropicCacheProcessor } from '@mastra/core/processors'
 import { Memory } from '@mastra/memory'
-import { modelFor } from './models'
+import { modelFor, modelWithoutFallback } from './models'
 
 /** The model that writes and condenses observations. Small and quick: it summarises, it does not decide. */
 const OBSERVER_MODEL = process.env.OBSERVER_MODEL || 'claude-subscription/claude-haiku-5-5'
@@ -39,7 +39,10 @@ function observational(kind: keyof typeof INSTRUCTIONS): ObservationalMemoryOpti
 export function conciergeMemory() {
 	return new Memory({
 		options: {
-			generateTitle: true,
+			// A title only names the thread in Studio; the small model writes it.
+			generateTitle: {
+				model: modelWithoutFallback(OBSERVER_MODEL),
+			},
 			observationalMemory: observational('concierge'),
 		},
 	})

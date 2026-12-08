@@ -488,11 +488,11 @@ describe('the lookup cache in a trace', () => {
 		expect(metrics.map(metric => [metric.name, metric.labels])).toEqual([
 			[
 				'travel_lookup_duration_ms',
-				{ provider: 'p', outcome: 'fresh' },
+				{ lookup: 'p', outcome: 'fresh' },
 			],
 			[
 				'travel_lookup_duration_ms',
-				{ provider: 'p', outcome: 'cached' },
+				{ lookup: 'p', outcome: 'cached' },
 			],
 		])
 	})

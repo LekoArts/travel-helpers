@@ -328,7 +328,9 @@ export function createLookupCache(client: Client, limits: Record<string, number>
 
 /**
  * Show a lookup in the trace of the tool or workflow step that asked for it,
- * with one duration metric per provider and outcome. The span carries the
+ * with one duration metric per provider and outcome. The metric names the
+ * provider `lookup`: `provider` is the platform's own field for a model's
+ * maker, so a label of that name cannot be grouped by. The span carries the
  * cache key, which never holds a credential, but never the answer: some
  * providers forbid keeping what they say.
  * Outside a traced run nothing is recorded.
@@ -343,7 +345,7 @@ function traced<T>(provider: string, key: string, seen: Seen, lookup: Promise<T>
 		return lookup
 	const started = Date.now()
 	const measure = (outcome: Outcome): void =>
-		createObservabilityContext({ currentSpan: span }).metrics.emit('travel_lookup_duration_ms', Date.now() - started, { provider, outcome })
+		createObservabilityContext({ currentSpan: span }).metrics.emit('travel_lookup_duration_ms', Date.now() - started, { lookup: provider, outcome })
 	return lookup.then(
 		(value) => {
 			measure(seen.outcome)
