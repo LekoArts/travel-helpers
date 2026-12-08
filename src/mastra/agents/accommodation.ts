@@ -1,10 +1,10 @@
 import process from 'node:process'
 import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
-import { Memory } from '@mastra/memory'
 import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
 import { keepOnPlace, knowledge, knowledgeScopes, persona } from '../knowledge'
+import { cacheMarks, specialistMemory } from '../memory'
 import { modelFor } from '../models'
 import { findPlacesTool } from '../tools/find-places-tool'
 import { placeDetailsTool } from '../tools/place-details-tool'
@@ -50,6 +50,7 @@ ${keepOnPlace('areas', 'what each area is good for and for whom, and how it is c
 	knowledge,
 	scopes: knowledgeScopes('accommodation'),
 	metadata: persona('accommodation'),
-	memory: new Memory(),
+	memory: specialistMemory(),
+	inputProcessors: cacheMarks(),
 	tools: mode.tools,
 })

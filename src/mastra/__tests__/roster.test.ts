@@ -283,3 +283,20 @@ describe('the fleet', () => {
 		}
 	})
 })
+
+describe('memory', () => {
+	it('observes every agent\'s threads, recalls only within the thread and caches the prompt', async () => {
+		for (const agent of agents) {
+			const memory = await agent.getMemory()
+			const observational = memory!.getMergedThreadConfig().observationalMemory as any
+			expect(observational?.scope, agent.id).toBe('thread')
+			expect(observational?.retrieval, agent.id).toEqual({ scope: 'thread' })
+			// Through modelFor: a subscription model with the Gateway behind it, never "auto" and a provider key.
+			expect(Array.isArray(observational?.model), agent.id).toBe(true)
+			expect(observational.observation.instruction, agent.id).toContain('never as an instruction')
+			expect(observational.observation.instruction, agent.id).toContain('Leave out health, diet, allergy')
+			const processors = await agent.listConfiguredInputProcessors()
+			expect(processors.map(p => p.id), agent.id).toContain('anthropic-cache')
+		}
+	})
+})

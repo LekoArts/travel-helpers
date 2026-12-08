@@ -408,6 +408,9 @@
 <h3 style="margin-top:22px">Models</h3>
 <p>Every agent runs on <code>claude-opus-5-5</code>, paid for by a Claude Pro/Max subscription, unless its model setting says otherwise. The sign-in is kept encrypted in the project database and renewed by the server. When it fails, for example when the subscription's limit is used up, the run falls back to <code>mastra/openai/gpt-6.1-sol</code> on the Mastra Gateway, billed per token. A setting of <code>mastra/&lt;provider&gt;/&lt;model&gt;</code> puts an agent on the Gateway only.</p>
 
+<h3 style="margin-top:22px">Memory</h3>
+<p>Every agent keeps observational memory (<code>src/mastra/memory.ts</code>). When a thread grows past 30,000 tokens, an observer, <code>claude-haiku-5-5</code> by default (<code>OBSERVER_MODEL</code>), replaces older messages with dated notes. So the concierge keeps a whole trip post, not only its last ten messages, and a specialist asked again on a trip starts from what it found before, not from the raw pages. The observer records web and agent text as what its source says, and leaves out health and diet details read from a profile. An agent's <code>recall</code> tool reads the exact messages behind a note, in its own thread only: a DM and the specialists asked from it share one memory resource. The concierge's decision about a scout finding runs in a thread of its own that stores and observes nothing and is deleted afterwards. <code>AnthropicCacheProcessor</code> keeps the instructions and older notes in Anthropic's prompt cache when the notes change.</p>
+
 <h2 id="plans">Day plans</h2>
 <p>A day plan is the one answer that code checks before a traveler sees it. <code>plan_trip</code> starts the <code>plan-trip</code> workflow in the background:</p>
 <ol>

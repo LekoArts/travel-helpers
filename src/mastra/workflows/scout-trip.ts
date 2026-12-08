@@ -5,6 +5,7 @@ import type { TripRecord } from '../../lib/trips/record'
 import type { Observed } from '../../lib/trips/rules'
 import type { RuleKind } from '../../lib/trips/watches'
 import type { FleetAgentId } from '../fleet'
+import { randomUUID } from 'node:crypto'
 import process from 'node:process'
 import { RequestContext } from '@mastra/core/request-context'
 import { createStep, createWorkflow } from '@mastra/core/workflows'
@@ -68,7 +69,7 @@ const decisionsSchema = z.object({
  * message in the trip's Discord post and put it into the conversation there.
  * Nothing when the trip has no Discord conversation yet.
  */
-async function tellTrip(mastra: Mastra, tripId: string, agentId: string, findings: Finding[], receipts: Pick<Handover<Finding>, 'claim' | 'unclaim' | 'settle'>): Promise<HandedOver | undefined> {
+export async function tellTrip(mastra: Mastra, tripId: string, agentId: string, findings: Finding[], receipts: Pick<Handover<Finding>, 'claim' | 'unclaim' | 'settle'>): Promise<HandedOver | undefined> {
 	const concierge = mastra.getAgent('concierge')
 	const resourceId = `trip:${tripId}`
 	const memory = await concierge.getMemory()
@@ -85,14 +86,26 @@ async function tellTrip(mastra: Mastra, tripId: string, agentId: string, finding
 		...receipts,
 		// Decided outside any conversation: nothing is posted by itself, and no earlier messages are there to leak.
 		decide: async (open) => {
-			const run = await concierge.generate(decisionPrompt(agentId, findingsMessage(open)), {
-				requestContext: tripContext(tripId),
-				...DECISION_RUN,
-				structuredOutput: { schema: decisionsSchema },
-			})
-			if (!run.object)
-				throw new Error('The concierge ended without deciding')
-			return run.object.decisions
+			// Memory needs a thread. This one stores nothing, observes nothing and is gone after the decision.
+			const thread = `decision:${tripId}:${randomUUID()}`
+			try {
+				const run = await concierge.generate(decisionPrompt(agentId, findingsMessage(open)), {
+					requestContext: tripContext(tripId),
+					...DECISION_RUN,
+					memory: {
+						resource: `decision:${tripId}`,
+						thread,
+						options: { readOnly: true, observationalMemory: false, lastMessages: false },
+					},
+					structuredOutput: { schema: decisionsSchema },
+				})
+				if (!run.object)
+					throw new Error('The concierge ended without deciding')
+				return run.object.decisions
+			}
+			finally {
+				await memory!.deleteThread(thread).catch(() => {})
+			}
 		},
 		post: message => discordPost.post(message),
 		remember: async (message) => {

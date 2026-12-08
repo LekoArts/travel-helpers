@@ -1,10 +1,10 @@
 import process from 'node:process'
 import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
-import { Memory } from '@mastra/memory'
 import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
 import { keepOnPlace, knowledge, knowledgeScopes, persona } from '../knowledge'
+import { cacheMarks, specialistMemory } from '../memory'
 import { modelFor } from '../models'
 import { countryTool } from '../tools/country-tool'
 import { foreignOfficeTool } from '../tools/foreign-office-tool'
@@ -45,6 +45,7 @@ ${keepOnPlace('entry', 'an entry rule with the nationality it holds for and the 
 	knowledge,
 	scopes: knowledgeScopes('requirements'),
 	metadata: persona('requirements'),
-	memory: new Memory(),
+	memory: specialistMemory(),
+	inputProcessors: cacheMarks(),
 	tools: mode.tools,
 })

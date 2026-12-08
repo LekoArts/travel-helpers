@@ -1,10 +1,10 @@
 import process from 'node:process'
 import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
-import { Memory } from '@mastra/memory'
 import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
 import { keepOnPlace, knowledge, knowledgeScopes, persona } from '../knowledge'
+import { cacheMarks, specialistMemory } from '../memory'
 import { modelFor } from '../models'
 import { findPlacesTool } from '../tools/find-places-tool'
 import { placeDetailsTool } from '../tools/place-details-tool'
@@ -44,6 +44,7 @@ ${keepOnPlace('food', 'what the place is known for, where it is eaten, when kitc
 	knowledge,
 	scopes: knowledgeScopes('food'),
 	metadata: persona('food'),
-	memory: new Memory(),
+	memory: specialistMemory(),
+	inputProcessors: cacheMarks(),
 	tools: mode.tools,
 })

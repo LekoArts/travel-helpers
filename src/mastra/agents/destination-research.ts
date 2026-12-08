@@ -1,10 +1,10 @@
 import process from 'node:process'
 import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
-import { Memory } from '@mastra/memory'
 import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
 import { knowledge, knowledgeScopes, persona } from '../knowledge'
+import { cacheMarks, specialistMemory } from '../memory'
 import { modelFor } from '../models'
 import { conditionsTool } from '../tools/conditions-tool'
 import { countryTool } from '../tools/country-tool'
@@ -61,6 +61,7 @@ How you work:
 	knowledge,
 	scopes: knowledgeScopes('destination-research'),
 	metadata: persona('destination-research'),
-	memory: new Memory(),
+	memory: specialistMemory(),
+	inputProcessors: cacheMarks(),
 	tools: mode.tools,
 })

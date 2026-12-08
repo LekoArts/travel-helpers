@@ -3,11 +3,11 @@ import type { Person } from '../../lib/trips/roster'
 import process from 'node:process'
 import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
-import { Memory } from '@mastra/memory'
 import { todayInBerlin } from '../../lib/travel/zones'
 import { CUT_OFF } from '../cut-off'
 import { fleet } from '../fleet'
 import { knowledge, knowledgeScopes, persona } from '../knowledge'
+import { cacheMarks, conciergeMemory } from '../memory'
 import { modelFor } from '../models'
 import { askAgentTool } from '../tools/ask-agent-tool'
 import { cancelPlanTool } from '../tools/cancel-plan-tool'
@@ -79,12 +79,8 @@ How you work:
 	knowledge,
 	scopes: knowledgeScopes('concierge'),
 	metadata: persona('concierge'),
-	// A streamed Discord message that runs over 2,000 characters is cut off silently.
-	memory: new Memory({
-		options: {
-			generateTitle: true,
-		},
-	}),
+	memory: conciergeMemory(),
+	inputProcessors: cacheMarks(),
 	tools: {
 		place_page: placePageTool,
 		ask_agent: askAgentTool,

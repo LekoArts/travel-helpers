@@ -1,10 +1,10 @@
 import process from 'node:process'
 import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
-import { Memory } from '@mastra/memory'
 import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
 import { keepOnPlace, knowledge, knowledgeScopes, persona } from '../knowledge'
+import { cacheMarks, specialistMemory } from '../memory'
 import { modelFor } from '../models'
 import { findAirportsTool } from '../tools/find-airports-tool'
 import { findPlacesTool } from '../tools/find-places-tool'
@@ -47,6 +47,7 @@ ${keepOnPlace('gettingAround', 'passes and what they cover, the lines that matte
 	knowledge,
 	scopes: knowledgeScopes('transport'),
 	metadata: persona('transport'),
-	memory: new Memory(),
+	memory: specialistMemory(),
+	inputProcessors: cacheMarks(),
 	tools: mode.tools,
 })

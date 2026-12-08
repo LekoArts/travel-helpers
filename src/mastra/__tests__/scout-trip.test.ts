@@ -6,7 +6,7 @@ import { createClient } from '@libsql/client'
 import { Mastra } from '@mastra/core/mastra'
 import { describe, expect, it, vi } from 'vitest'
 import { createDatabaseFindingLedger, createDatabaseWatchStates } from '../../lib/trips/findings'
-import { createScoutTrip, decisionPrompt } from '../workflows/scout-trip'
+import { createScoutTrip, decisionPrompt, tellTrip } from '../workflows/scout-trip'
 
 vi.mock('../../lib/db', async () => {
 	const { createClient } = await import('@libsql/client')
@@ -858,5 +858,83 @@ describe('what the concierge is asked', () => {
 
 		expect(prompt).toContain('Today is Monday 7 December 2026')
 		expect(prompt).toContain('The trip\'s weather watch found')
+	})
+})
+
+describe('the concierge\'s decision about a finding', () => {
+	function concierge(generate: (prompt: string, options: any) => Promise<unknown>) {
+		const deleteThread = vi.fn(async () => {})
+		const post = vi.fn(async () => {})
+		const agent = {
+			getMemory: async () => ({
+				listThreads: async () => ({
+					threads: [
+						{
+							id: 'post',
+							metadata: { channel_externalThreadId: 'discord:post' },
+						},
+					],
+				}),
+				deleteThread,
+			}),
+			getChannels: () => ({
+				sdk: {
+					thread: () => ({ post }),
+				},
+			}),
+			generate: vi.fn(generate),
+			sendSignal: vi.fn(),
+		}
+		return {
+			agent,
+			deleteThread,
+			post,
+			mastra: {
+				getAgent: () => agent,
+			} as never,
+		}
+	}
+	const finding = {
+		key: 'k',
+		title: 'A show',
+		detail: 'On Saturday.',
+		url: 'https://example.com/show',
+	}
+	const receipts = {
+		claim: async () => true,
+		unclaim: async () => {},
+		settle: async () => {},
+	}
+
+	it('runs in a thread of its own that stores nothing, observes nothing and is deleted after', async () => {
+		const { agent, deleteThread, mastra } = concierge(async () => ({
+			object: {
+				decisions: [
+					{ key: 'k', message: '' },
+				],
+			},
+		}))
+
+		const result = await tellTrip(mastra, 'trip-1', 'event-scout', [finding], receipts as never)
+
+		expect(result?.skipped).toEqual(['k'])
+		const options = agent.generate.mock.calls[0][1]
+		expect(options.memory.thread).toMatch(/^decision:trip-1:/)
+		expect(options.memory.resource).not.toBe('trip:trip-1')
+		expect(options.memory.options).toEqual({ readOnly: true, observationalMemory: false, lastMessages: false })
+		expect(options.activeTools).toEqual([])
+		expect(deleteThread).toHaveBeenCalledWith(options.memory.thread)
+	})
+
+	it('deletes the thread when the decision fails', async () => {
+		const { agent, deleteThread, post, mastra } = concierge(async () => {
+			throw new Error('model down')
+		})
+
+		const result = await tellTrip(mastra, 'trip-1', 'event-scout', [finding], receipts as never)
+
+		expect(result?.failed).toEqual(['k'])
+		expect(post).not.toHaveBeenCalled()
+		expect(deleteThread).toHaveBeenCalledWith(agent.generate.mock.calls[0][1].memory.thread)
 	})
 })

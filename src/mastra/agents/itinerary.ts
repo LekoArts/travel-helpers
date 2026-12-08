@@ -1,11 +1,11 @@
 import process from 'node:process'
 import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
-import { Memory } from '@mastra/memory'
 import { MAX_STOPS } from '../../lib/trips/plan'
 import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
 import { knowledge, knowledgeScopes, persona, PLACE_HEADINGS } from '../knowledge'
+import { cacheMarks, specialistMemory } from '../memory'
 import { modelFor } from '../models'
 import { conditionsTool } from '../tools/conditions-tool'
 import { findPlacesTool } from '../tools/find-places-tool'
@@ -65,6 +65,7 @@ How you work:
 	knowledge,
 	scopes: knowledgeScopes('itinerary'),
 	metadata: persona('itinerary'),
-	memory: new Memory(),
+	memory: specialistMemory(),
+	inputProcessors: cacheMarks(),
 	tools: mode.tools,
 })
