@@ -3,7 +3,7 @@ import { RequestContext } from '@mastra/core/request-context'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setTraveler } from '../../lib/trips/access'
 import { planSchema } from '../../lib/trips/plan'
-import { planTripTool } from '../tools/plan-trip-tool'
+import { planTripTool, removeNotes } from '../tools/plan-trip-tool'
 import { planThreads } from '../workflows/plan-trip'
 
 // The checked plans of a test file are its own, in memory: files run side by side, and one on disk gets locked.
@@ -106,7 +106,7 @@ describe('plan_trip', () => {
 			status: 'error',
 			errorMessage: expect.stringContaining('longer than 12 minutes'),
 		})
-		expect(removed(fleet)).toEqual(notes)
+		await vi.waitFor(() => expect(removed(fleet)).toEqual(notes))
 	})
 
 	it('refuses a trip of more days than one plan covers, and starts nothing', async () => {
@@ -243,7 +243,7 @@ describe('plan_trip', () => {
 			errorMessage: expect.stringContaining('called off'),
 		})
 		expect(fleet.run.start).not.toHaveBeenCalled()
-		expect(removed(fleet)).toEqual(notes)
+		await vi.waitFor(() => expect(removed(fleet)).toEqual(notes))
 	})
 
 	it('tags the run with its trip, or with the person in a DM', async () => {
@@ -318,7 +318,7 @@ describe('plan_trip', () => {
 			status: 'error',
 			errorMessage: expect.stringContaining('stopped before it was finished'),
 		})
-		expect(removed(fleet)).toEqual(notes)
+		await vi.waitFor(() => expect(removed(fleet)).toEqual(notes))
 	})
 
 	it('does not stop a run that ended before it was called off', async () => {
@@ -354,7 +354,7 @@ describe('plan_trip', () => {
 			status: 'error',
 			errorMessage: expect.stringContaining('planner broke'),
 		})
-		expect(fleet.warn).toHaveBeenCalled()
+		await vi.waitFor(() => expect(fleet.warn).toHaveBeenCalled())
 	})
 
 	const checked = {
@@ -766,5 +766,53 @@ describe('plan_trip', () => {
 				plan: expect.stringContaining('Rossio'),
 			},
 		})
+	})
+})
+
+describe('removing a plan\'s working notes', () => {
+	it('waits for the observer to finish its notes on a thread before deleting it', async () => {
+		const order: string[] = []
+		const omEngine = Promise.resolve({
+			waitForBuffering: vi.fn(async (thread: string) => {
+				await new Promise(resolve => setTimeout(resolve, 5))
+				order.push(`observed ${thread}`)
+			}),
+		})
+		const deleteThread = vi.fn(async (thread: string) => {
+			order.push(`deleted ${thread}`)
+		})
+		const mastra = {
+			getAgent: () => ({
+				getMemory: async () => ({ omEngine, deleteThread }),
+			}),
+			getLogger: () => ({
+				warn: vi.fn(),
+			}),
+		}
+
+		await removeNotes(mastra as never, 'run-1')
+
+		for (const thread of notes) {
+			const observed = order.indexOf(`observed ${thread}`)
+			expect(observed).toBeGreaterThanOrEqual(0)
+			expect(observed).toBeLessThan(order.indexOf(`deleted ${thread}`))
+		}
+		expect((await omEngine).waitForBuffering).toHaveBeenCalledWith(notes[0], null, 60_000)
+	})
+
+	it('deletes the notes of an agent whose memory has no observer, without a warning', async () => {
+		const warn = vi.fn()
+		const deleteThread = vi.fn(async () => {})
+		const mastra = {
+			getAgent: () => ({
+				getMemory: async () => ({ deleteThread }),
+			}),
+			getLogger: () => ({ warn }),
+		}
+
+		await removeNotes(mastra as never, 'run-1')
+
+		expect(deleteThread).toHaveBeenCalledTimes(notes.length)
+		expect(warn).not.toHaveBeenCalled()
 	})
 })

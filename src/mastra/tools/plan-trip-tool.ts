@@ -225,12 +225,31 @@ export const planTripTool = createTool({
 			if (callOff)
 				abortSignal?.removeEventListener('abort', callOff)
 			// The drafts are working notes: the plan that counts goes to the concierge, and into Knowledge from there.
-			// Removing them is tried once and can fail without changing the answer.
-			for (const { agent, thread } of runId
-				? planThreads(runId)
-				: []) {
-				await mastra.getAgent(agent).getMemory().then(memory => memory?.deleteThread(thread)).catch(error => logger.warn('The notes of a finished plan could not be removed', { error }))
-			}
+			// They are removed after the answer, so it does not wait for the observer to finish its notes on them.
+			if (runId)
+				void removeNotes(mastra, runId)
 		}
 	},
 })
+
+/** What `Memory.omEngine` gives: the observer's work on a thread can be waited for. */
+interface Observer { waitForBuffering: (threadId: string, resourceId: null, timeoutMs: number) => Promise<void> }
+
+/**
+ * Remove a finished plan's working notes. The observer may still be writing notes on a thread when the
+ * run ends, and a thread deleted under it leaves an error, so its work is waited for, a minute at most.
+ * Removing them is tried once and can fail without changing the answer.
+ */
+export async function removeNotes(mastra: Pick<Mastra, 'getAgent' | 'getLogger'>, runId: string) {
+	await Promise.all(planThreads(runId).map(async ({ agent, thread }) => {
+		try {
+			const memory = await mastra.getAgent(agent).getMemory()
+			const observer = await (memory as { omEngine?: Promise<Observer | null> } | undefined)?.omEngine
+			await observer?.waitForBuffering(thread, null, 60_000)
+			await memory?.deleteThread(thread)
+		}
+		catch (error) {
+			mastra.getLogger().warn('The notes of a finished plan could not be removed', { error })
+		}
+	}))
+}
