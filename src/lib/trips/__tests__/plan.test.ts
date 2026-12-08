@@ -223,6 +223,29 @@ describe('checkPlan', () => {
 		expect(errors(checkPlan(unmarked, { ...trip, fixed }, []))).toEqual(['The booking "Tea ceremony" on 2027-05-01 is in the plan but not marked as booked.'])
 	})
 
+	it('knows a booking under a shorter or longer name, but not under a different one', () => {
+		const fixed = [
+			{
+				name: 'Dinner at Cervejaria Ramiro',
+				date: '2027-05-01',
+				start: '20:00',
+				end: '21:30',
+			},
+		]
+		const named = (name: string) => plan([
+			'2027-05-01',
+			stop(name, '20:00', '21:30', { fixed: true, kind: 'meal' }),
+		])
+
+		expect(errors(checkPlan(named('Cervejaria Ramiro'), { ...trip, fixed }, []))).toEqual([])
+		expect(errors(checkPlan(named('Booked dinner at Cervejaria Ramiro, seafood'), { ...trip, fixed }, []))).toEqual([])
+		expect(errors(checkPlan(named('Ramiro bar'), { ...trip, fixed }, []))).toEqual([
+			'The booking "Dinner at Cervejaria Ramiro" on 2027-05-01, 20:00 to 21:30, is missing from the plan.',
+			'"Ramiro bar" is marked as booked, but no such booking was given.',
+		])
+		expect(errors(checkPlan(named('Cervejaria Ramir'), { ...trip, fixed }, []))).toHaveLength(2)
+	})
+
 	it('wants days in order and no more stops than a day holds', () => {
 		const backwards = plan([
 			'2027-05-02',

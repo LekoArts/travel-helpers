@@ -413,6 +413,21 @@ export function repairRequest(asked: string, plan: Plan, issues: Issue[], shorte
 
 const weekday = (day: string): string => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' })
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase()
+const words = (name: string): string[] => name.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').match(/[\p{L}\p{N}]+/gu) ?? []
+/** One name holds the other as whole words, so "Cervejaria Ramiro" is the booking "Dinner at Cervejaria Ramiro". */
+function sameBooking(a: string, b: string): boolean {
+	const [shorter, longer] = [
+		words(a),
+		words(b),
+	].sort((x, y) => x.length - y.length) as [string[], string[]]
+	if (!shorter.length)
+		return false
+	for (let i = 0; i + shorter.length <= longer.length; i++) {
+		if (shorter.every((word, j) => longer[i + j] === word))
+			return true
+	}
+	return false
+}
 /**
  * Measure every way between two stops of a day that follow each other and
  * both have a position. One request per day and way of moving on the
@@ -588,10 +603,11 @@ export function checkPlan(plan: Plan, limits: PlanLimits, legs: Leg[], mapSays?:
 			error(`${Math.round(walkedKm * 10) / 10} km of walking between stops, over the limit of ${limits.maxWalkKmPerDay} km.`, day.date, 'walk-limit')
 	}
 
-	// Each booking is one stop and each booked stop one booking, with the same name, day and times.
+	// Each booking is one stop and each booked stop one booking, on the same day and times. The planner may
+	// shorten or lengthen a booking's name; the exact name is taken first.
 	const kept = new Set<Stop>()
 	for (const booked of limits.fixed) {
-		const named = plan.days.filter(day => day.date === booked.date).flatMap(day => day.stops).filter(s => same(s.name, booked.name) && !kept.has(s))
+		const named = plan.days.filter(day => day.date === booked.date).flatMap(day => day.stops).filter(s => sameBooking(s.name, booked.name) && !kept.has(s)).sort((a, b) => Number(same(b.name, booked.name)) - Number(same(a.name, booked.name)))
 		const stop = named.find(s => s.start === booked.start && s.end === booked.end)
 		if (stop) {
 			kept.add(stop)
