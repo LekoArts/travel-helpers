@@ -218,6 +218,12 @@ describe('plan-trip', () => {
 					},
 					candidate,
 					candidate,
+					...['Miradouro da Graça', 'Feira da Ladra'].map((name, i) => ({
+						...candidate,
+						name,
+						notability: 1,
+						wikidata: `Q${10 + i}`,
+					})),
 				],
 			}),
 			'itinerary': async () => good,
@@ -242,6 +248,47 @@ describe('plan-trip', () => {
 		expect(draft.match(/"name":"Castelo de São Jorge"/g)).toHaveLength(1)
 		expect(draft.indexOf('Castelo de São Jorge')).toBeLessThan(draft.indexOf('Sé de Lisboa'))
 		expect(asked.find(a => a.agent === 'destination-research')!.question).toContain('Read the place\'s page in Knowledge before any lookup')
+	})
+
+	it('asks research once more, without tools, when it sends a fraction of the list', async () => {
+		const many = Array.from({ length: 12 }, (_, i) => ({
+			...candidate,
+			name: `Place ${i}`,
+			wikidata: `Q${100 + i}`,
+		}))
+		let answers = 0
+		const { mastra, asked } = fleet({
+			'destination-research': async () => ({
+				candidates: ++answers === 1
+					? [candidate]
+					: many,
+			}),
+			'itinerary': async () => good,
+		})
+		await planned(mastra, input)
+
+		const researching = asked.filter(a => a.agent === 'destination-research')
+		expect(researching).toHaveLength(2)
+		expect(researching[1]).toMatchObject({
+			question: 'Your answer holds 1 of the around 15 candidates asked for. Send the whole answer again, complete.',
+			thread: researching[0]!.thread,
+			activeTools: [],
+			maxSteps: 2,
+		})
+		expect(asked.find(a => a.agent === 'itinerary')!.question).toContain('"name":"Place 11"')
+	})
+
+	it('plans with the short list when asking again brings no more', async () => {
+		const { mastra, asked } = fleet({
+			'destination-research': async () => ({
+				candidates: [candidate],
+			}),
+			'itinerary': async () => good,
+		})
+		await planned(mastra, input)
+
+		expect(asked.filter(a => a.agent === 'destination-research')).toHaveLength(2)
+		expect(asked.find(a => a.agent === 'itinerary')!.question).toContain('"name":"Castelo de São Jorge"')
 	})
 
 	it('lets research read Knowledge but not write it, and leaves the planner its tools', async () => {

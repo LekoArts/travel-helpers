@@ -138,7 +138,7 @@ const CODE_MODE_TOOL = 'execute_typescript'
  * `readOnly` leaves the agent its own tools and Knowledge's reading ones: what it
  * read on the web while planning cannot reach a page.
  */
-async function ask<T>({ mastra, requestContext, runId, abortSignal }: Run, agent: Asked, question: string, schema: z.ZodType<T>, { readOnly = false } = {}): Promise<T> {
+async function ask<T>({ mastra, requestContext, runId, abortSignal }: Run, agent: Asked, question: string, schema: z.ZodType<T>, { readOnly = false, short }: { readOnly?: boolean, short?: (answer: T) => string | undefined } = {}): Promise<T> {
 	const traveler = currentTraveler(requestContext)
 	if (!traveler)
 		throw new Error('A plan is written for a traveler')
@@ -178,7 +178,15 @@ async function ask<T>({ mastra, requestContext, runId, abortSignal }: Run, agent
 	const answer = schema.safeParse(run.object)
 	if (!answer.success)
 		throw new Error(`The ${agent} agent ended without a usable answer`)
-	return answer.data
+	// An agent sometimes works out a whole answer and then sends only its first line. It still has
+	// what it found in its thread, so it is asked once for the rest, with no tools.
+	const missing = short?.(answer.data)
+	if (!missing || abortSignal.aborted)
+		return answer.data
+	const again = schema.safeParse((await generate(`${missing} Send the whole answer again, complete.`, [], 2)).object)
+	return again.success
+		? again.data
+		: answer.data
 }
 
 /** A branch of the gathering: what it found, or nothing and a note. A run that was called off still ends. */
@@ -207,11 +215,17 @@ const research = createStep({
 		}
 		return branch<z.infer<typeof researchedSchema>>(run, { candidates: [], note: 'Places could not be researched, so the plan rests on what the planner found itself.' }, async () => {
 			const days = tripDays(limits).length
-			const { candidates } = await ask(run, 'destination-research', `Find places worth a visit for a day plan of ${destination}, ${limits.startDate} to ${limits.endDate}. Return candidates only, no write-up: around ${Math.min(MAX_CANDIDATES, days * 15)} of them, sights and activities first, some places to eat.
+			const wanted = Math.min(MAX_CANDIDATES, days * 15)
+			const { candidates } = await ask(run, 'destination-research', `Find places worth a visit for a day plan of ${destination}, ${limits.startDate} to ${limits.endDate}. Return candidates only, no write-up: around ${wanted} of them, sights and activities first, some places to eat.
 
 Read the place's page in Knowledge before any lookup. What it holds comes first: return each place it names with source knowledge, and with the hours under "Hours confirmed" as openingHours with hoursSource official. Then fill what is missing: find_places with rank notable for sights, the travel guide, the web. Take positions, Wikidata ids, opening hours and counts from find_places unchanged; leave a field null when you do not have it. Write nothing to Knowledge in this run.${interests.length > 0
 	? `\n\nThe travelers' interests: ${interests.join(', ')}.`
-	: ''}\n\nWhat the travelers asked for:\n${request}`, researchSchema, { readOnly: true })
+	: ''}\n\nWhat the travelers asked for:\n${request}`, researchSchema, {
+				readOnly: true,
+				short: ({ candidates }) => candidates.length < wanted / 3
+					? `Your answer holds ${candidates.length} of the around ${wanted} candidates asked for.`
+					: undefined,
+			})
 			return {
 				candidates: candidates.slice(0, MAX_CANDIDATES),
 				note: null,
