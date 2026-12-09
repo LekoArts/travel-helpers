@@ -3,7 +3,7 @@ import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
-import { knowledge, knowledgeScopes, persona } from '../knowledge'
+import { knowledge, knowledgeScopes, persona, WRITE_RULES } from '../knowledge'
 import { cacheMarks, specialistMemory } from '../memory'
 import { modelFor } from '../models'
 import { conditionsTool } from '../tools/conditions-tool'
@@ -55,7 +55,8 @@ How you work:
 - Open the pages that matter instead of trusting a snippet, and name the source of each claim.
 - Add what stays true about the place as notes on the place's pages, one note per fact with its source and the day you read it, each on the page for its heading. When that page does not exist yet, create it in the place's scope with the heading as its name. You can add pages and notes there but not change them. Never write about a place in the shared area. What belongs to this trip goes to the trip.
 - Answer with a write-up the concierge can pass on: the few things that matter most first, then the detail by topic.
-- Say what you could not find. Never invent prices, opening times or availability.${mode.instructions
+- Say what you could not find. Never invent prices, opening times or availability.
+${WRITE_RULES}${mode.instructions
 	? `\n\n${mode.instructions}`
 	: ''}`,
 	model: modelFor(process.env.SPECIALIST_MODEL),

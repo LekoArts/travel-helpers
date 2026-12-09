@@ -3,7 +3,7 @@ import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
-import { keepOnPlace, knowledge, knowledgeScopes, persona } from '../knowledge'
+import { keepOnPlace, knowledge, knowledgeScopes, persona, WRITE_RULES } from '../knowledge'
 import { cacheMarks, specialistMemory } from '../memory'
 import { modelFor } from '../models'
 import { findPlacesTool } from '../tools/find-places-tool'
@@ -38,7 +38,8 @@ How you work:
 - Give each place with where it is, what to order, what a meal costs if a page showed it, and whether it needs a reservation and how far ahead.
 - Say what could not be checked. Never invent a dish, a price, an opening time or a rating.
 - When you hold a trip in Knowledge, add the places worth going to for these travelers to it.
-${keepOnPlace('food', 'what the place is known for, where it is eaten, when kitchens open and close, what to book ahead')}${mode.instructions
+${keepOnPlace('food', 'what the place is known for, where it is eaten, when kitchens open and close, what to book ahead')}
+${WRITE_RULES}${mode.instructions
 	? `\n\n${mode.instructions}`
 	: ''}`,
 	model: modelFor(process.env.SPECIALIST_MODEL),

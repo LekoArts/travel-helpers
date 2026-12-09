@@ -125,7 +125,7 @@ describe('save_plan', () => {
 			scope: 'trip:org1:t1',
 			path: 'plan',
 			name: 'Plan',
-			body: planPage({ ...checked, tripId: 't1', madeAt: MADE }),
+			body: `${planPage({ ...checked, tripId: 't1', madeAt: MADE })}\n\nPart of the trip [[trip:org1:t1]].`,
 			author: 'fleet',
 		})
 	})

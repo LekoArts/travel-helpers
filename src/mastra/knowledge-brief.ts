@@ -1,6 +1,6 @@
 import type { Traveler } from '../lib/trips/access'
 import type { FleetAgentId } from './fleet'
-import { travelerScopes } from './fleet'
+import { travelerScopes, tripScope } from './fleet'
 import { knowledge, orgId, PLACE_HEADINGS } from './knowledge'
 import { placePages } from './tools/place-page-tool'
 import { trips } from './traveler'
@@ -90,14 +90,21 @@ export async function knowledgeBrief(agent: FleetAgentId, traveler: Traveler, pl
 	const tripPart = async (): Promise<string[]> => {
 		if (!traveler.tripId)
 			return []
-		const listed = await tools.knowledge_list?.execute?.({ from: `trip:${org}:${traveler.tripId}`, depth: 2 }, {}).catch(() => undefined) as { entries?: { ref: string, name: string }[] } | undefined
-		const pages = (listed?.entries ?? []).slice(0, MAX_TRIP_PAGES)
+		const scope = tripScope(org, traveler.tripId)
+		const [own, listed] = await Promise.all([
+			readPage(tools, scope),
+			tools.knowledge_list?.execute?.({ from: scope, depth: 2 }, {}).catch(() => undefined) as Promise<{ entries?: { ref: string, name: string }[] } | undefined>,
+		])
+		const pages = (listed?.entries ?? []).filter(entry => entry.ref !== scope).slice(0, MAX_TRIP_PAGES)
 		const reads = await Promise.all(pages.map(entry => readPage(tools, entry.ref)))
-		return reads.flatMap((read, i) => read
-			? [
-					render(`Trip page "${pages[i]!.name}" (${pages[i]!.ref})`, read),
-				]
-			: [])
+		return [
+			render(`The trip page (${scope}), where the trip's facts are kept`, own ?? {}),
+			...reads.flatMap((read, i) => read
+				? [
+						render(`Trip page "${pages[i]!.name}" (${pages[i]!.ref})`, read),
+					]
+				: []),
+		]
 	}
 
 	const placePart = async (): Promise<string[]> => {

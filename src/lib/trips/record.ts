@@ -23,6 +23,12 @@ const AUTHOR = 'fleet'
 /** A trip id is one piece of a scope address, and a page name one key of a path. */
 const PIECE = /^[\w-]+$/
 
+/** The scope of a trip in Knowledge. Its own page, at this address, is the trip page: the trip's facts, kept by the concierge. */
+const tripScope = (orgId: string, tripId: string): string => `trip:${orgId}:${tripId}`
+
+/** The line under a page code writes on a trip, linking it back to the trip page. */
+const backLink = (scope: string): string => `Part of the trip [[${scope}]].`
+
 /** `Entry rules` for the page `entry-rules`. */
 const title = (page: string): string => page.charAt(0).toUpperCase() + page.slice(1).replaceAll('-', ' ')
 
@@ -45,7 +51,7 @@ export function tripRecord(knowledge: RecordKnowledge | undefined, orgId: string
 			return { status: 'error', errorMessage: 'That is not a trip or a page name.' }
 		try {
 			return { status: 'saved', pageId: await put({
-				scope: `trip:${orgId}:${tripId}`,
+				scope: tripScope(orgId, tripId),
 				path: page,
 				name: title(page),
 			}) }
@@ -61,12 +67,20 @@ export function tripRecord(knowledge: RecordKnowledge | undefined, orgId: string
 	}
 	return {
 		saveTripPage: (tripId, name, body) => write(tripId, name, async (to) => {
-			const { page } = await knowledge!.upsertPage({ ...to, body, author: AUTHOR })
+			const { page } = await knowledge!.upsertPage({ ...to, body: `${body.trimEnd()}\n\n${backLink(to.scope)}`, author: AUTHOR })
 			return page.id
 		}),
 		noteOnTrip: (tripId, page, text) => write(tripId, page, async (to) => {
-			// A note needs its page. Leaving the body out keeps what the page already says.
+			// A note needs its page. Leaving the body out keeps what the page already says;
+			// a page made just now gets the link back to the trip page as its body.
 			const made = await knowledge!.upsertPage({ ...to, author: AUTHOR })
+			if (made.status === 'created') {
+				await knowledge!.upsertPage({
+					...to,
+					body: backLink(to.scope),
+					author: AUTHOR,
+				})
+			}
 			await knowledge!.addNote({
 				scope: to.scope,
 				path: to.path,

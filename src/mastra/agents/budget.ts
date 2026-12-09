@@ -3,7 +3,7 @@ import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
-import { knowledge, knowledgeScopes, persona } from '../knowledge'
+import { knowledge, knowledgeScopes, persona, WRITE_RULES } from '../knowledge'
 import { cacheMarks, specialistMemory } from '../memory'
 import { modelFor } from '../models'
 import { addUpCostsTool } from '../tools/add-up-costs-tool'
@@ -34,7 +34,8 @@ How you work:
 - Never add or convert in your head. Give every cost to add_up_costs and report its sums: the total, per person, per day, per category, and how much of the total is estimated.
 - When the travelers named a budget, say whether the trip fits and what to change first if it does not, largest saving first.
 - Say which costs are missing and which estimate you trust least.
-- When you hold a trip in Knowledge, add the sums and the day you made them so the fleet has them next time.${mode.instructions
+- When you hold a trip in Knowledge, add the sums and the day you made them so the fleet has them next time.
+${WRITE_RULES}${mode.instructions
 	? `\n\n${mode.instructions}`
 	: ''}`,
 	model: modelFor(process.env.SPECIALIST_MODEL),

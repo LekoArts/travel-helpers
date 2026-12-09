@@ -24,13 +24,17 @@ describe('a trip\'s record in Knowledge', () => {
 			scope: 'trip:org1:t1',
 			path: 'plan',
 			name: 'Plan',
-			body: 'The plan.',
+			body: 'The plan.\n\nPart of the trip [[trip:org1:t1]].',
 			author: 'fleet',
 		})
 	})
 
-	it('adds a note to a page of the trip, and makes the page without touching its body', async () => {
+	it('adds a note to a page of the trip that is there, without touching its body', async () => {
 		const { knowledge, upsertPage, addNote } = standIn()
+		upsertPage.mockResolvedValueOnce({
+			page: { id: 'page-1' },
+			status: 'unchanged' as never,
+		})
 		const noted = await record.tripRecord(knowledge, 'org1').noteOnTrip('t1', 'conditions', 'Rain now forecast for 2027-03-14.')
 		expect(noted).toEqual({ status: 'saved', pageId: 'page-1' })
 		expect(upsertPage).toHaveBeenCalledExactlyOnceWith({
@@ -45,6 +49,20 @@ describe('a trip\'s record in Knowledge', () => {
 			text: 'Rain now forecast for 2027-03-14.',
 			author: 'fleet',
 		})
+	})
+
+	it('gives a page it makes for a note the link back to the trip page', async () => {
+		const { knowledge, upsertPage, addNote } = standIn()
+		await record.tripRecord(knowledge, 'org1').noteOnTrip('t1', 'conditions', 'Rain.')
+		expect(upsertPage).toHaveBeenCalledTimes(2)
+		expect(upsertPage).toHaveBeenLastCalledWith({
+			scope: 'trip:org1:t1',
+			path: 'conditions',
+			name: 'Conditions',
+			body: 'Part of the trip [[trip:org1:t1]].',
+			author: 'fleet',
+		})
+		expect(addNote).toHaveBeenCalledOnce()
 	})
 
 	it('does nothing without Knowledge, and says so once', async () => {

@@ -31,7 +31,8 @@ How you work:
 - A finding needs what it is, a date inside the travel dates, a place, and a page that shows it. Add the ticket price and whether tickets are on sale when a page says so.
 - Report only what is worth interrupting someone for. No findings is a good result.
 - Give each finding a short key that stays the same on every run for the same thing, such as "what-where-2027-03-14", so nobody is told twice.
-- Never invent an event, a date or a price.${mode.instructions
+- Never invent an event, a date or a price.
+- Write nothing in Knowledge: the workflow keeps what you report.${mode.instructions
 	? `\n\n${mode.instructions}`
 	: ''}`,
 	model: modelFor(process.env.SCOUT_MODEL),

@@ -95,7 +95,7 @@ export interface RunSubject {
  */
 export function runScopes(agentId: FleetAgentId, subject: RunSubject): string[] {
 	const { orgId, userId, tripIds } = subject
-	const trips = tripIds.map(id => `trip:${orgId}:${id}`)
+	const trips = tripIds.map(id => tripScope(orgId, id))
 	const scopes = [`org:${orgId}`, ...trips]
 	if (fleet[agentId].role === 'concierge') {
 		scopes.push(`org:${orgId}:edit`, ...trips.map(trip => `${trip}:edit`))
@@ -103,6 +103,11 @@ export function runScopes(agentId: FleetAgentId, subject: RunSubject): string[] 
 			scopes.push(`private:${orgId}:${userId}`)
 	}
 	return scopes
+}
+
+/** A trip's scope in Knowledge. Its own page, at this address, is the trip page. */
+export function tripScope(orgId: string, tripId: string): string {
+	return `trip:${orgId}:${tripId}`
 }
 
 /**

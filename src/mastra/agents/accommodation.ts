@@ -3,7 +3,7 @@ import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
-import { keepOnPlace, knowledge, knowledgeScopes, persona } from '../knowledge'
+import { keepOnPlace, knowledge, knowledgeScopes, persona, WRITE_RULES } from '../knowledge'
 import { cacheMarks, specialistMemory } from '../memory'
 import { modelFor } from '../models'
 import { findPlacesTool } from '../tools/find-places-tool'
@@ -44,7 +44,8 @@ How you work:
 - When the request lacks dates, the number of people or a budget, say what is missing instead of guessing.
 - Never invent a price, a rating or availability.
 - When you hold a trip in Knowledge, add the places you would choose for these travelers to it.
-${keepOnPlace('areas', 'what each area is good for and for whom, and how it is connected')}${mode.instructions
+${keepOnPlace('areas', 'what each area is good for and for whom, and how it is connected')}
+${WRITE_RULES}${mode.instructions
 	? `\n\n${mode.instructions}`
 	: ''}`,
 	model: modelFor(process.env.SPECIALIST_MODEL),

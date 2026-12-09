@@ -93,6 +93,27 @@ describe('knowledgeBrief', () => {
 		expect(read).not.toHaveBeenCalledWith(expect.objectContaining({ page: 'place:org_1:lisbon-pt#food' }), expect.anything())
 	})
 
+	it('reads the trip page itself, the trip scope\'s own page, before the pages under it', async () => {
+		pages['trip:org_1:t1'] = {
+			page: { body: 'Lisbon, 20 to 22 February 2027. Lennart travels alone.' },
+		}
+		list.mockResolvedValueOnce({
+			entries: [
+				{ ref: 'trip:org_1:t1', name: 'Trip' },
+				{ ref: 'trip-page-1', name: 'trip' },
+			],
+		})
+		const brief = await knowledgeBrief('transport', onTrip, 'Lisbon, Portugal')
+		expect(brief).toContain('The trip page (trip:org_1:t1)')
+		expect(brief).toContain('20 to 22 February 2027')
+		expect(brief.indexOf('20 to 22 February 2027')).toBeLessThan(brief.indexOf('Booked: dinner at Ramiro'))
+		expect(read.mock.calls.filter(([input]) => input.page === 'trip:org_1:t1')).toHaveLength(1)
+	})
+
+	it('says when the trip page holds nothing yet', async () => {
+		expect(await knowledgeBrief('transport', onTrip)).toContain('The trip page (trip:org_1:t1), where the trip\'s facts are kept\n(no text)')
+	})
+
 	it('says when a page under the agent\'s heading is not written yet', async () => {
 		const brief = await knowledgeBrief('food', onTrip, 'Lisbon, Portugal')
 		expect(brief).toContain('"Food"\nNot written yet.')

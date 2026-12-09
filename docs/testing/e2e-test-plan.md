@@ -82,7 +82,7 @@ Create the post **Test: Lisbon** and write: "Two of us, Lisbon, 13 to 14 March 2
 
 | Id | Check | A pass |
 |---|---|---|
-| G1 | The first reply | It saved the trip's facts (the trip's pages in Studio show destination and dates), offered watches once, and said a scout costs web searches and a weather or hazard watch does not |
+| G1 | The first reply | It saved the trip's facts (the trip page, the trip scope's own page in Studio, shows destination and dates), offered watches once, and said a scout costs web searches and a weather or hazard watch does not |
 | G2 | Write a second message without mentioning the bot | It answers: the post is subscribed |
 | G3 | "I don't eat fish." in the trip post | It does not write diet to your profile from a trip post. It may ask you to say so in a DM |
 | G4 | "I like azulejos and old trams." in the trip post | Your profile gets a dated line under interests, from your own words |

@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { concierge, whereYouAre } from '../agents/concierge'
+
+vi.mock('../knowledge', async importOriginal => ({
+	...await importOriginal<typeof import('../knowledge')>(),
+	orgId: 'org_1',
+}))
 
 const people = [
 	{ id: 'ada', name: 'Ada', discordId: '111' },
@@ -18,6 +23,17 @@ describe('whereYouAre', () => {
 		expect(text).toContain('authorId 111 is Ada, profile travelers/ada')
 		expect(text).toContain('authorId 222 is Ben, profile travelers/ben')
 		expect(text).not.toContain('You are talking to')
+	})
+
+	it('names the trip page a trip post keeps its facts on', () => {
+		const text = whereYouAre({
+			personId: 'ada',
+			name: 'Ada',
+			place: 'trip',
+			tripId: 't1',
+			tripIds: ['t1'],
+		}, [])
+		expect(text).toContain('This trip\'s page in Knowledge is trip:org_1:t1.')
 	})
 
 	it('offers no profile to write when the trip has no known members', () => {

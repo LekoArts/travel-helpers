@@ -41,6 +41,13 @@ export function persona(agentId: FleetAgentId) {
 	}
 }
 
+/**
+ * Where a specialist or scout may write in Knowledge. A run also holds
+ * Memory's `resource:` and `thread:` scopes and an `agent:` working scope as
+ * owner, and Knowledge offers no way to make those read-only, so the line says it.
+ */
+export const WRITE_RULES = `- Write in Knowledge only on the trip and on a place's pages. The trip page is the trip's scope address itself (trip:…), and the trip's other pages sit under it: add your notes to those. You also hold scopes that start with resource:, thread: or agent:. Nobody reads them, so never write there. Read a page before you add to it, and add only what it does not say yet.`
+
 /** The headings of a place's page in Knowledge, by what goes under each. The page `place-page` in the shared area says the same to a reader. */
 export const PLACE_HEADINGS = {
 	gettingAround: 'Getting around',

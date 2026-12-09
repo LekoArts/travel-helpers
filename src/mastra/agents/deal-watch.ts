@@ -3,7 +3,7 @@ import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
-import { knowledge, knowledgeScopes, persona } from '../knowledge'
+import { knowledge, knowledgeScopes, persona, WRITE_RULES } from '../knowledge'
 import { cacheMarks, specialistMemory } from '../memory'
 import { modelFor } from '../models'
 import { searchFlightsTool } from '../tools/search-flights-tool'
@@ -31,7 +31,8 @@ How you work:
 - Write to the trip only a price you saw today, one line each. A run that saw no price, could not ask a source, or found nothing changed writes nothing: no note that nothing was found, no note that a lookup failed. The next run starts the same way and the schedule says when it ran.
 - Report only what is worth interrupting someone for. No findings is a good result.
 - Give each finding a short key made of the thing and today's price rounded to whole euros, such as "flight-ber-lis-2027-03-12-eur-149". The same price on a later run then has the same key and nobody is told twice, and a new price is a new finding.
-- Never invent an event, a date or a price.${mode.instructions
+- Never invent an event, a date or a price.
+${WRITE_RULES}${mode.instructions
 	? `\n\n${mode.instructions}`
 	: ''}`,
 	model: modelFor(process.env.SCOUT_MODEL),

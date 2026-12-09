@@ -3,7 +3,7 @@ import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
-import { knowledge, knowledgeScopes, persona } from '../knowledge'
+import { knowledge, knowledgeScopes, persona, WRITE_RULES } from '../knowledge'
 import { cacheMarks, specialistMemory } from '../memory'
 import { modelFor } from '../models'
 import { findAirportsTool } from '../tools/find-airports-tool'
@@ -32,7 +32,8 @@ How you work:
 - The trip in Knowledge says who is travelling. Read their travel profiles, the pages under travelers in the shared area, and let them decide what is worth offering.
 - Say what you could not find. Never invent a flight number, time or price.
 - When the request lacks dates or a starting airport, say what is missing instead of guessing.
-- When you hold a trip in Knowledge, add what you found to it so the fleet has it next time.${mode.instructions
+- When you hold a trip in Knowledge, add what you found to it so the fleet has it next time.
+${WRITE_RULES}${mode.instructions
 	? `\n\n${mode.instructions}`
 	: ''}`,
 	model: modelFor(process.env.SPECIALIST_MODEL),

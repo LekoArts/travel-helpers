@@ -4,7 +4,7 @@ import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { MAX_STOPS } from '../../lib/trips/plan'
 import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
-import { knowledge, knowledgeScopes, persona, PLACE_HEADINGS } from '../knowledge'
+import { knowledge, knowledgeScopes, persona, PLACE_HEADINGS, WRITE_RULES } from '../knowledge'
 import { cacheMarks, specialistMemory } from '../memory'
 import { modelFor } from '../models'
 import { conditionsTool } from '../tools/conditions-tool'
@@ -59,7 +59,8 @@ How you work:
 - A stop whose hours stand under "${PLACE_HEADINGS.hours}" on the place's page in Knowledge carries those hours with hoursSource official: an agent read them on the venue's own page and wrote down that page and the day.
 - Prices and whether something must be booked ahead are facts only when a page showed them. Otherwise put them under unknowns for the travelers to check.
 - A stop's name is the place alone, such as "Miradouro de Santa Luzia". Its note is one or two plain sentences without links: why it is here, what to book, what to do if the weather turns.
-- Under assumptions, write what you assumed because nobody said.${mode.instructions
+- Under assumptions, write what you assumed because nobody said.
+${WRITE_RULES}${mode.instructions
 	? `\n\n${mode.instructions}`
 	: ''}`,
 	model: modelFor(process.env.SPECIALIST_MODEL),
