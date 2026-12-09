@@ -12,7 +12,7 @@ export function contactAgent(): string {
 
 const SOURCE = 'Transitous (transitous.org), from operators\' published timetables'
 /** What is said when the timetables have no way between two points. */
-export const NOT_PUBLISHED = 'No published timetable covers that date yet.'
+const NOT_PUBLISHED = 'No published timetable covers that date yet.'
 /** What is said for a day already gone that the timetables no longer hold. */
 export const PASSED = 'That date has passed, and the published timetables no longer cover it.'
 export const NO_CONNECTION = 'No public transport connection was found between these two points.'

@@ -39,7 +39,7 @@ export interface Seen {
 export type Observed = Record<string, Seen>
 
 /** What the trip was last told about each day or event, and how many changes of it were told. */
-export const toldSchema = z.record(z.string(), z.object({
+const toldSchema = z.record(z.string(), z.object({
 	state: z.string(),
 	rank: z.number().optional(),
 	told: z.number().int().min(0),
@@ -96,7 +96,7 @@ function flagText({ flag, value, unit, because }: DayFlag, highC: number): strin
 }
 
 /** `Saturday 13 March 2027` for `2027-03-13`. */
-export function dayName(date: string): string {
+function dayName(date: string): string {
 	return new Intl.DateTimeFormat('en-GB', {
 		weekday: 'long',
 		day: 'numeric',

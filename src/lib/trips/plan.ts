@@ -15,7 +15,7 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD').refine((d
 export const MAX_STOPS = 20
 
 /** A stop is on one day, in the place's own time. What runs past midnight ends at 23:59 and goes on the next day. */
-export const stopSchema = z.object({
+const stopSchema = z.object({
 	name: z.string().min(1),
 	kind: z.enum([
 		'sight',
@@ -51,7 +51,7 @@ export type Stop = z.infer<typeof stopSchema>
 export type Plan = z.infer<typeof planSchema>
 
 /** Something already booked. A plan has to keep it exactly. */
-export const fixedSchema = z.object({
+const fixedSchema = z.object({
 	name: z.string().min(1),
 	date,
 	start: time,
@@ -195,7 +195,7 @@ export async function eachAtOnce<T>(items: readonly T[], work: (item: T) => Prom
 }
 
 /** The most stops of one plan whose hours are looked up on the map. */
-export const MAX_HOURS_LOOKUPS = 10
+const MAX_HOURS_LOOKUPS = 10
 
 /** Stops that are somewhere with doors. A walk, a rest, the hotel and work are not judged by hours. */
 const hasHours = (stop: Stop): boolean => stop.kind === 'sight' || stop.kind === 'activity' || stop.kind === 'meal'

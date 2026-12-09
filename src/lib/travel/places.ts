@@ -220,7 +220,7 @@ async function geoapify<T>(path: string, params: Record<string, string>, schema:
 }
 
 /** What is read from a Photon answer. Checked before an answer is stored. */
-export const photonSchema = z.object({
+const photonSchema = z.object({
 	features: z.array(z.object({
 		geometry: z.object({
 			// Longitude first.
@@ -240,7 +240,7 @@ export const photonSchema = z.object({
 })
 
 /** What is read from Open-Meteo's place search, asked for a city's time zone. */
-export const zonesSchema = z.object({
+const zonesSchema = z.object({
 	results: z.array(z.object({
 		country_code: maybe(z.string()),
 		timezone: maybe(z.string()),
@@ -305,7 +305,7 @@ async function photonLocation(text: string): Promise<FoundLocation | undefined> 
 }
 
 /** What is read from Open-Meteo's place search, asked for a position and its time zone. */
-export const locationsFromOpenMeteoSchema = z.object({
+const locationsFromOpenMeteoSchema = z.object({
 	results: z.array(z.object({
 		name: z.string(),
 		latitude: z.number().min(-90).max(90),

@@ -24,25 +24,6 @@ export function filterGlobalHolidays(holidays: GlobalHoliday[]): GlobalHoliday[]
 	return holidays.filter(holiday => holiday.global)
 }
 
-export const STATE_NAME_TO_CODE: Record<string, GermanStateCodes> = {
-	'Baden-Württemberg': 'bw',
-	'Bayern': 'by',
-	'Berlin': 'be',
-	'Brandenburg': 'bb',
-	'Bremen': 'hb',
-	'Hamburg': 'hh',
-	'Hessen': 'he',
-	'Mecklenburg-Vorpommern': 'mv',
-	'Niedersachsen': 'ni',
-	'Nordrhein-Westfalen': 'nw',
-	'Rheinland-Pfalz': 'rp',
-	'Saarland': 'sl',
-	'Sachsen': 'sn',
-	'Sachsen-Anhalt': 'st',
-	'Schleswig-Holstein': 'sh',
-	'Thüringen': 'th',
-}
-
 export const GermanStateCodeSchema = z.enum([
 	'bw',
 	'by',

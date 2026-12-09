@@ -150,7 +150,7 @@ async function ask<T>({ mastra, requestContext, runId, abortSignal }: Run, agent
 		? await knowledgeBrief(agent, traveler, place)
 		: ''
 	const asked = mastra.getAgent(agent)
-	// Code mode's program can call every Knowledge tool, writing ones included, so a read-only run goes without it.
+	// A read-only run gets its direct tools and the Knowledge reads, without Code Mode: the plan benchmarks measured research that way.
 	const activeTools = readOnly
 		? [
 				...Object.keys(await asked.listTools({ requestContext })).filter(tool => tool !== CODE_MODE_TOOL),
@@ -407,7 +407,7 @@ const repair = createStep({
 	id: 'repair',
 	inputSchema: checkedSchema,
 	outputSchema: repairedSchema,
-	execute: async ({ inputData: { plan, issues, provisional }, getInitData, getStepResult, mastra, requestContext, runId, abortSignal }) => {
+	execute: async ({ inputData: { plan, issues, provisional }, getInitData, getStepResultAsync, mastra, requestContext, runId, abortSignal }) => {
 		const kept = {
 			plan,
 			issues,
@@ -426,7 +426,7 @@ const repair = createStep({
 				requestContext,
 				runId,
 				abortSignal,
-			}, 'itinerary', repairRequest(asked(input, getStepResult(rank)), plan, issues, shorter), planSchema)
+			}, 'itinerary', repairRequest(asked(input, await getStepResultAsync(rank)), plan, issues, shorter), planSchema)
 			return {
 				...await checked(mended, input, abortSignal),
 				repaired: true,
@@ -447,9 +447,9 @@ const cost = createStep({
 	id: 'cost',
 	inputSchema: repairedSchema,
 	outputSchema: plannedSchema,
-	execute: async ({ inputData, getInitData, getStepResult, mastra, requestContext, runId, abortSignal }) => {
+	execute: async ({ inputData, getInitData, getStepResultAsync, mastra, requestContext, runId, abortSignal }) => {
 		const { budget, limits, destination } = getInitData<PlanInput>()
-		const { notConsidered } = getStepResult(rank)
+		const { notConsidered } = await getStepResultAsync(rank)
 		if (!budget)
 			return { ...inputData, costs: null, notConsidered }
 		try {

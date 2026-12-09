@@ -284,7 +284,7 @@ function getForecastType(startDate: string): 'weekly' | 'monthly' | 'unavailable
  * Fetches seasonal forecast data from Open-Meteo API
  * Uses weekly data for next 46 days, monthly data for up to 7 months
  */
-export async function fetchSeasonalForecast(
+async function fetchSeasonalForecast(
 	params: SeasonalForecastParams,
 ): Promise<SeasonalForecastResponse | null> {
 	const { latitude, longitude, startDate, endDate } = params

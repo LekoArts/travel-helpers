@@ -200,7 +200,7 @@ export async function seaConditions({ lat, lon, date }: Point & { date: string }
 	}
 }
 
-export const elevationSchema = z.object({
+const elevationSchema = z.object({
 	elevation: z.array(z.number()).length(1),
 })
 

@@ -1,6 +1,6 @@
 import z from 'zod'
 
-export const COUNTRY_LIST = [
+const COUNTRY_LIST = [
 	{ code: 'AD', name: 'Andorra' },
 	{ code: 'AE', name: 'United Arab Emirates (the)' },
 	{ code: 'AF', name: 'Afghanistan' },

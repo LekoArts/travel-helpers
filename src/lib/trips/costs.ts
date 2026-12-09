@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const COST_CATEGORIES = [
+const COST_CATEGORIES = [
 	'getting there',
 	'getting around',
 	'stay',

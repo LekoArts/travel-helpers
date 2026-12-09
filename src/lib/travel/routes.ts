@@ -26,12 +26,12 @@ export interface TravelTimes {
 }
 
 /** The free plan allows 3,500 pairs in one request. */
-export const MAX_POINTS = 25
+const MAX_POINTS = 25
 const SOURCE = 'OpenRouteService on OpenStreetMap data'
 
 const cells = z.array(z.array(z.number().nullable()))
 /** What is read from an OpenRouteService answer. Checked before an answer is stored. */
-export const matrixSchema = z.object({ durations: cells, distances: cells })
+const matrixSchema = z.object({ durations: cells, distances: cells })
 
 /**
  * Turn an OpenRouteService matrix, in seconds and metres, into minutes and
@@ -64,7 +64,7 @@ const VALHALLA_COSTING: Record<TravelMode, string> = {
 }
 
 /** What is read from a Valhalla answer: seconds and kilometres for each pair, null where no way was found. */
-export const valhallaSchema = z.object({
+const valhallaSchema = z.object({
 	sources_to_targets: z.array(z.array(z.object({
 		time: z.number().nullable(),
 		distance: z.number().nullable(),

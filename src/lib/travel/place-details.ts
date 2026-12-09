@@ -109,7 +109,7 @@ const placeSchema = z.object({
 })
 type GooglePlace = z.infer<typeof placeSchema>
 /** A Text Search (New) answer. Nothing found is an empty object. */
-export const detailsSchema = z.object({
+const detailsSchema = z.object({
 	places: z.array(placeSchema).optional(),
 })
 const idsSchema = z.object({
@@ -248,7 +248,7 @@ function told(found: GooglePlace): PlaceDetails {
 /** How long a plan's check remembers what Google said: a little longer than a plan may run. */
 const REMEMBER_MS = 15 * 60 * 1000
 /** How far Google's place may lie from a stop and still be taken for it. A stop may stand at a gate or a square's edge. */
-export const SAME_PLACE_M = 300
+const SAME_PLACE_M = 300
 const remembered = new Map<string, { at: number, hours: string | undefined }>()
 
 /**

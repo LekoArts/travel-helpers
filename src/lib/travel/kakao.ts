@@ -12,7 +12,7 @@ import { httpFailure, LookupError, lookups } from '../cache'
  *
  * Nothing Kakao says is stored: every answer is asked for again.
  */
-export const SOURCE = 'Kakao Map'
+const SOURCE = 'Kakao Map'
 
 type Provider = 'kakao-keyword' | 'kakao-category' | 'kakao-transit'
 
@@ -236,7 +236,7 @@ export interface KakaoRoutes {
 }
 
 /** What is said when Kakao knows no way between two points. */
-export const NO_KAKAO_ROUTE = 'Kakao Map found no public transport route between these two points.'
+const NO_KAKAO_ROUTE = 'Kakao Map found no public transport route between these two points.'
 const MAX_ROUTES = 3
 
 /** Turn a Kakao route answer into routes, quickest first. Exported for tests. */

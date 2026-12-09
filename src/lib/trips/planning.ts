@@ -61,7 +61,7 @@ export interface Gathered {
 const WET = new Set(['rain', 'storm'])
 
 /** The trip days on which rain or a storm is forecast. */
-export function wetDays(days: DayWeather[]): string[] {
+function wetDays(days: DayWeather[]): string[] {
 	return days.filter(day => day.flags.some(flag => WET.has(flag))).map(day => day.date)
 }
 

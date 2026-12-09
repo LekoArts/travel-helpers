@@ -6,7 +6,7 @@ const PROVIDER = 'wikipedia'
 const MAX_AGE_MS = 7 * DAY_MS
 
 /** What Wikipedia's opensearch returns: the query, then titles, descriptions and urls. */
-export const searchSchema = z.tuple([
+const searchSchema = z.tuple([
 	z.string(),
 	z.array(z.string()),
 	z.array(z.string()),
@@ -20,7 +20,7 @@ const imageSchema = z.object({
 })
 
 /** The part of a page summary the image tool needs. */
-export const summarySchema = z.object({
+const summarySchema = z.object({
 	originalimage: imageSchema.optional(),
 	thumbnail: imageSchema.optional(),
 	title: z.string(),

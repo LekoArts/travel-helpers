@@ -107,7 +107,7 @@ describe('fromGdacs', () => {
 				{ nothing: true },
 				alert({ eventid: 'x' }),
 			],
-		})).toThrowError(LookupError)
+		})).toThrow(LookupError)
 		expect(fromGdacs({ features: [] })).toEqual([])
 		expect(gdacsSchema.safeParse({ features: 'none' }).success).toBe(false)
 		expect(gdacsSchema.safeParse(undefined).success).toBe(false)
@@ -156,7 +156,7 @@ describe('fromUsgs', () => {
 			features: [
 				quake({ url: 'http://elsewhere.example' }),
 			],
-		})).toThrowError(LookupError)
+		})).toThrow(LookupError)
 		expect(usgsSchema.safeParse({}).success).toBe(false)
 	})
 })

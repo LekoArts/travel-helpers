@@ -52,7 +52,7 @@ function metresBetween(a: { lat: number, lon: number }, b: { lat: number, lon: n
 }
 
 /** Two entries with one name are one place when they stand this close, in metres. */
-export const SAME_PLACE_M = 75
+const SAME_PLACE_M = 75
 
 const HOURS_RANK = { official: 2, map: 1, none: 0 } as const
 const SOURCE_RANK = {
