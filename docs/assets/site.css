@@ -194,7 +194,7 @@ p { margin: 0; }
 .line h3::before { content: ""; width: 1.6rem; height: 0.4rem; border-radius: 99px; background: var(--c); }
 .line dl { margin: 1rem 0 0; padding-left: 1.3rem; border-left: 5px solid var(--c); }
 .line dl > div { position: relative; padding: 0.35rem 0 0.95rem 0.9rem; }
-.line dl > div::before { content: ""; position: absolute; left: -1.95rem; top: 0.5rem; width: 0.9rem; height: 0.9rem; border-radius: 50%; background: var(--surface); border: 3px solid var(--ink); }
+.line dl > div::before { content: ""; position: absolute; left: calc(-1.3rem - 2.5px); top: 0.45rem; width: 1rem; height: 1rem; transform: translateX(-50%); border-radius: 50%; background: var(--surface); border: 3px solid var(--ink); }
 .line dt { font-weight: 800; }
 .line dd { margin: 0.15rem 0 0; color: var(--muted); max-width: 54ch; }
 
