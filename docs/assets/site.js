@@ -9,6 +9,18 @@ function svg(name, attrs = {}, parent) {
 	return node
 }
 
+// Swap an element's text through a short blurred fade, so the change reads as one thing changing.
+function swapText(node, text) {
+	if (node.textContent === text)
+		return
+	clearTimeout(node.swapTimer)
+	node.classList.add('swapping')
+	node.swapTimer = setTimeout(() => {
+		node.textContent = text
+		node.classList.remove('swapping')
+	}, 130)
+}
+
 /* The map: lines, stations and what runs along them */
 
 const POST = { x: 80, y: 300 }
@@ -505,8 +517,8 @@ function setUpDay() {
 		if (failed) {
 			foot.textContent = 'One stop fails. The itinerary gets one chance to fix it.'
 			await sleep(1500)
-			failed.querySelector('.stop').textContent = failed.dataset.fixedName
-			failed.querySelector('.verdict').textContent = failed.dataset.fix
+			swapText(failed.querySelector('.stop'), failed.dataset.fixedName)
+			swapText(failed.querySelector('.verdict'), failed.dataset.fix)
 			failed.dataset.state = 'fixed'
 			await sleep(200)
 			foot.textContent = 'Checked again: every stop passes. Walking: 6.8 of 8 km.'
@@ -527,7 +539,7 @@ function setUpForecast() {
 	const warm = temp.textContent
 	toggle.addEventListener('change', () => {
 		figure.classList.toggle('frozen', toggle.checked)
-		temp.textContent = toggle.checked ? temp.dataset.cold : warm
+		swapText(temp, toggle.checked ? temp.dataset.cold : warm)
 	})
 }
 
@@ -550,7 +562,7 @@ function setUpMemory() {
 		for (const area of areas) {
 			const access = area.dataset[`access${role[0].toUpperCase()}${role.slice(1)}`]
 			area.dataset.level = access === 'No access' ? 'none' : access === 'Reads' ? 'read' : 'write'
-			area.querySelector(':scope > .access').textContent = access
+			swapText(area.querySelector(':scope > .access'), access)
 		}
 		if (focus)
 			option.focus()
