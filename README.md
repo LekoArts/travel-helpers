@@ -2,6 +2,8 @@
 
 Travel Helpers is a fleet of travel agents for Discord, built on [Mastra](https://mastra.ai). Each forum post is one trip. The concierge is the only agent a traveler talks to: it answers directly, or asks a specialist and posts the answer back in the same post. People can also write to the concierge in a DM.
 
+See how it works on the [project homepage](https://lekoarts.github.io/travel-helpers/).
+
 ## The fleet
 
 | Agent                | What it covers                                                                                                                           |
@@ -114,5 +116,6 @@ Run the manual checks after a deploy with [`docs/testing/e2e-test-plan.md`](docs
 
 ## Learn more
 
+- [Project homepage](https://lekoarts.github.io/travel-helpers/) (source in [`docs/index.html`](docs/index.html))
 - [How the fleet works](docs/architecture/agent-fleet.html)
 - [Agent instructions](AGENTS.md)

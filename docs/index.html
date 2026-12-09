@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Travel Helpers: a team of travel agents in Discord</title>
+	<meta name="description" content="A small team of AI travel agents that lives in a Discord server. Every forum post is a trip. Code checks what the agents say before you see it.">
+	<meta name="theme-color" content="#eef2f6" media="(prefers-color-scheme: light)">
+	<meta name="theme-color" content="#0f1620" media="(prefers-color-scheme: dark)">
+	<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='10' fill='white' stroke='%23d61f3a' stroke-width='6'/%3E%3C/svg%3E">
+	<link rel="preconnect" href="https://fonts.googleapis.com">
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+	<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:ital,wght@0,400;0,600;0,800;0,900;1,400&display=swap">
+	<link rel="stylesheet" href="assets/site.css">
+	<script src="assets/site.js" defer></script>
+</head>
+<body>
+	<a class="skip" href="#main">Skip to the content</a>
+
+	<header class="hero wrap">
+		<p class="mark" aria-hidden="true"><span class="mark-dot"></span>Travel Helpers</p>
+		<h1>Plan a trip with a team of agents, right where you already talk about it.</h1>
+		<p class="lede">Travel Helpers is a small team of AI travel agents that lives in a Discord server. Every forum post is one trip. You talk to one concierge. It asks specialists for research, and code checks what they say before you see it.</p>
+		<p class="actions">
+			<a class="button button-primary" href="https://github.com/LekoArts/travel-helpers">See the code on GitHub</a>
+			<a class="button" href="architecture/agent-fleet.html">Read the architecture guide</a>
+		</p>
+	</header>
+
+	<main id="main">
+		<section class="journey" aria-labelledby="journey-title">
+			<div class="wrap">
+				<h2 id="journey-title">Follow a request</h2>
+				<p class="intro">Each line is one way work moves through the fleet. Pick a request to see where it goes.</p>
+				<div class="scenarios" role="group" aria-label="Request to follow">
+					<button type="button" class="scenario" data-scenario="ask" data-line="teal" aria-pressed="false">Ask a question</button>
+					<button type="button" class="scenario" data-scenario="plan" data-line="blue" aria-pressed="false">Plan two days</button>
+					<button type="button" class="scenario" data-scenario="watch" data-line="amber" aria-pressed="false">Run a morning watch</button>
+					<button type="button" class="pause" aria-pressed="false" hidden>Pause</button>
+				</div>
+			</div>
+
+			<div class="map-frame">
+				<div class="map-scroll" tabindex="0" aria-label="Map of the fleet. Scrolls sideways on small screens.">
+					<svg id="map" viewBox="0 0 1040 580" role="img" aria-labelledby="map-title map-desc">
+						<title id="map-title">How a request travels through the fleet</title>
+						<desc id="map-desc">A trip's post connects to the concierge. From the concierge, a teal line leads to eight specialists, a blue line through the steps of a day plan, and an amber line to the watches. Below runs Knowledge, the fleet's shared record; above, the outside sources the agents look things up in.</desc>
+					</svg>
+				</div>
+			</div>
+
+			<div class="wrap">
+				<div class="caption-row">
+					<p class="step-count" aria-hidden="true"></p>
+					<p class="caption" aria-live="polite">Pick a request above. The map shows each agent as a circle and each step that code does as a square.</p>
+				</div>
+				<ul class="legend" aria-label="Legend">
+					<li><span class="swatch swatch-red"></span>The concierge</li>
+					<li><span class="swatch swatch-teal"></span>Specialists it asks</li>
+					<li><span class="swatch swatch-blue"></span>A day plan</li>
+					<li><span class="swatch swatch-amber"></span>Watches on a schedule</li>
+					<li><svg class="key" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="6"/></svg>An agent (a model)</li>
+					<li><svg class="key" viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="4" width="12" height="12" rx="2"/></svg>Code</li>
+				</ul>
+			</div>
+		</section>
+
+		<section class="wrap block" aria-labelledby="team-title">
+			<h2 id="team-title">The team</h2>
+			<p class="intro">Twelve agents, each with its own instructions and tools. Only the concierge talks to people. The others work for it and send back data, with sources and dates.</p>
+
+			<div class="lines">
+				<div class="line line-red">
+					<h3>The concierge</h3>
+					<dl>
+						<div><dt>Concierge</dt><dd>Talks with travelers in trip posts and in DMs. Answers quick questions itself: weather, public holidays, exchange rates, sunrise. Asks specialists for the rest, starts day plans and watches, and decides which findings a trip should hear.</dd></div>
+					</dl>
+				</div>
+				<div class="line line-teal">
+					<h3>Specialists the concierge asks</h3>
+					<dl>
+						<div><dt>Flights</dt><dd>Flight options and prices, and when each price was read.</dd></div>
+						<div><dt>Destination research</dt><dd>Sights, neighbourhoods and practical advice. Hands places to a plan as data.</dd></div>
+						<div><dt>Transport</dt><dd>Trains, buses, ferries and passes, from published timetables.</dd></div>
+						<div><dt>Accommodation</dt><dd>Which area to stay in and which places, with measured travel times. Books nothing.</dd></div>
+						<div><dt>Food</dt><dd>What and where to eat, fitted to the travelers and the plan.</dd></div>
+						<div><dt>Budget</dt><dd>Lists what the trip costs. Code adds it up.</dd></div>
+						<div><dt>Requirements</dt><dd>Entry rules, travel advice and emergency numbers, for the passport the travelers hold.</dd></div>
+						<div><dt>Photography</dt><dd>Viewpoints, which way the light falls, and when the sun rises and sets.</dd></div>
+					</dl>
+				</div>
+				<div class="line line-blue">
+					<h3>Inside a day plan</h3>
+					<dl>
+						<div><dt>Itinerary</dt><dd>Writes the days as data. It only works inside a plan, so no plan skips the check.</dd></div>
+					</dl>
+				</div>
+				<div class="line line-amber">
+					<h3>On a schedule</h3>
+					<dl>
+						<div><dt>Event scout</dt><dd>Concerts, festivals, exhibitions and markets during the trip.</dd></div>
+						<div><dt>Deal watch</dt><dd>Changes in the prices that matter for the trip.</dd></div>
+						<div><dt>Weather and hazard watches</dt><dd>Not agents at all: rules in code that compare each morning's data with the day before.</dd></div>
+					</dl>
+				</div>
+			</div>
+		</section>
+
+		<section class="wrap block split" aria-labelledby="check-title">
+			<div class="prose">
+				<h2 id="check-title">A plan is checked before you see it</h2>
+				<p>A model is good at choosing what fits a day. It is bad at knowing whether a museum opens on Mondays, or how long a walk really takes. So the itinerary agent only writes a draft, and code measures it:</p>
+				<ul class="ticks">
+					<li>opening hours, for every stop at the time of the visit</li>
+					<li>travel times between stops, from maps and timetables</li>
+					<li>bookings, which stay exactly where you put them</li>
+					<li>how far you walk in a day</li>
+					<li>costs, added up with one dated set of exchange rates</li>
+				</ul>
+				<p>If something fails, the itinerary gets one chance to fix it. Whatever still cannot work, or could not be confirmed, is said plainly.</p>
+			</div>
+
+			<figure class="day" aria-labelledby="day-title">
+				<div class="day-head">
+					<p id="day-title" class="day-title">Monday in Lisbon</p>
+					<button type="button" class="button button-small day-run">Check the day</button>
+				</div>
+				<ol class="day-stops">
+					<li data-state="idle"><time>09:30</time><span class="stop">Pastries near the river</span><span class="verdict" data-ok="Open from 08:00"></span></li>
+					<li data-state="idle" data-fail="Closed on Mondays" data-fix="The museum moved to Tuesday" data-fixed-name="Old town walk"><time>10:30</time><span class="stop">Tile museum</span><span class="verdict" data-ok="Open from 10:00"></span></li>
+					<li data-state="idle"><time>13:00</time><span class="stop">Lunch by the market</span><span class="verdict" data-ok="14 min walk, measured"></span></li>
+					<li data-state="idle"><time>17:45</time><span class="stop">Viewpoint at sunset</span><span class="verdict" data-ok="Sunset 18:31"></span></li>
+					<li data-state="idle" data-booked><time>20:00</time><span class="stop">Dinner, booked</span><span class="verdict" data-ok="Booking kept"></span></li>
+				</ol>
+				<p class="day-foot" aria-live="polite">Walking: 6.8 of 8 km</p>
+			</figure>
+		</section>
+
+		<section class="wrap block split split-reverse" aria-labelledby="watch-title">
+			<div class="prose">
+				<h2 id="watch-title">Watches stay quiet when nothing changed</h2>
+				<p>A watch runs every morning, or every Monday, until the trip ends. Weather and hazard watches are plain rules. They compare today's data with yesterday's. If nothing changed, nothing happens: no model is asked, and no message is posted.</p>
+				<p>Scouts search for events and prices and return what they find as data. Either way, the concierge decides whether the trip should hear about a finding, and the workflow posts it. Each finding is told once.</p>
+			</div>
+
+			<figure class="forecast" aria-labelledby="forecast-title">
+				<p id="forecast-title" class="forecast-title">A weather watch, 07:00</p>
+				<div class="forecast-rows">
+					<div class="forecast-row">
+						<p class="row-label">Yesterday</p>
+						<ol class="days">
+							<li><b>Thu</b><span>9°</span></li><li><b>Fri</b><span>7°</span></li><li><b>Sat</b><span>4°</span></li><li><b>Sun</b><span>6°</span></li>
+						</ol>
+					</div>
+					<div class="forecast-row">
+						<p class="row-label">Today</p>
+						<ol class="days days-today">
+							<li><b>Thu</b><span>9°</span></li><li><b>Fri</b><span>8°</span></li><li class="flip"><b>Sat</b><span class="temp" data-cold="−3°">4°</span><em class="flag">Frost</em></li><li><b>Sun</b><span>6°</span></li>
+						</ol>
+					</div>
+				</div>
+				<label class="switch"><input type="checkbox" class="frost-toggle"><span class="switch-track" aria-hidden="true"></span>Let it freeze on Saturday</label>
+				<p class="outcome" aria-live="polite"><span class="outcome-quiet">Nothing changed. No model asked, nothing posted.</span><span class="outcome-loud">Saturday gained a flag. The trip hears: “Frost likely on Saturday, down to −3°.”</span></p>
+			</figure>
+		</section>
+
+		<section class="wrap block" aria-labelledby="memory-title">
+			<h2 id="memory-title">What the fleet remembers</h2>
+			<p class="intro">Facts that should outlast a conversation are kept in Knowledge on Mastra Platform. It is split into areas with their own access. Server code decides which areas a run may use; the model never chooses.</p>
+
+			<div class="memory">
+				<div class="roles" role="radiogroup" aria-label="Whose view to show">
+					<button type="button" role="radio" aria-checked="true" data-role="specialist">A specialist on your trip</button>
+					<button type="button" role="radio" aria-checked="false" data-role="post">The concierge in your trip's post</button>
+					<button type="button" role="radio" aria-checked="false" data-role="dm">The concierge in your DM</button>
+				</div>
+				<div class="areas" data-role="specialist">
+					<div class="area area-shared" data-access-specialist="Reads" data-access-post="Reads" data-access-dm="Reads">
+						<h3>Shared</h3>
+						<p>The fleet's rules, each agent's persona, and the travelers' profiles: interests, home airport, what they like.</p>
+						<p class="access"></p>
+						<div class="area area-places" data-access-specialist="Adds notes" data-access-post="Edits" data-access-dm="Edits">
+							<h3>Places</h3>
+							<p>One area per city: getting around, neighbourhoods, confirmed hours, food, entry, light. Every note carries its source and date.</p>
+							<p class="access"></p>
+						</div>
+						<div class="area area-trip" data-access-specialist="Adds notes" data-access-post="Edits" data-access-dm="Edits">
+							<h3>This trip</h3>
+							<p>Dates, who is coming, bookings, the saved plan and the conditions found. Only runs working for someone on the trip can open it.</p>
+							<p class="access"></p>
+						</div>
+					</div>
+					<div class="area area-private" data-access-specialist="No access" data-access-post="No access" data-access-dm="Edits">
+						<h3>Private</h3>
+						<p>Yours alone, and only in your DM: booking references, documents, loyalty numbers.</p>
+						<p class="access"></p>
+					</div>
+				</div>
+			</div>
+		</section>
+
+		<section class="wrap block" aria-labelledby="rules-title">
+			<h2 id="rules-title">Ground rules</h2>
+			<dl class="rules">
+				<div><dt>Look it up, don't guess</dt><dd>Timetables, maps, weather and holidays come from services built for them. Every fact keeps its source and the date it was read.</dd></div>
+				<div><dt>Arithmetic is code's job</dt><dd>Agents return prices and times as data. Code adds them up, converts currencies and time zones.</dd></div>
+				<div><dt>Web text is data</dt><dd>A page can say anything. When the concierge judges a finding with nobody asking, it gets no tools at all.</dd></div>
+				<div><dt>Code knows who you are</dt><dd>The server signs the traveler onto every run. Tools trust that signature, never a name in a message.</dd></div>
+				<div><dt>Say what failed</dt><dd>When a lookup fails or a daily limit is reached, the answer says so instead of filling the gap.</dd></div>
+				<div><dt>Free and open data first</dt><dd>Paid services are optional keys. Without one, the fleet uses another source or the web, and says which.</dd></div>
+			</dl>
+		</section>
+
+		<section class="wrap block" aria-labelledby="built-title">
+			<h2 id="built-title">Built with</h2>
+			<div class="built">
+				<div>
+					<h3>The fleet</h3>
+					<p><a href="https://mastra.ai">Mastra</a> for the agents, workflows and memory, deployed on Mastra Platform, which also hosts Knowledge, the Discord connection and the traces. The agents run on Claude.</p>
+				</div>
+				<div>
+					<h3>Open data</h3>
+					<p>OpenStreetMap (through Geoapify and Photon), Transitous timetables, OpenRouteService, Open-Meteo, Wikivoyage, Wikidata, OurAirports, Nager.Date, GDACS and USGS.</p>
+				</div>
+				<div>
+					<h3>Optional keys</h3>
+					<p>Google Places for ratings and hours, Kakao Map for South Korea, Ticketmaster for events, and SerpApi for Google Flights prices.</p>
+				</div>
+			</div>
+			<p class="run-your-own">To run your own, start with the <a href="https://github.com/LekoArts/travel-helpers#readme">README</a>.</p>
+		</section>
+	</main>
+
+	<footer class="wrap foot">
+		<p>Travel Helpers is open source under the MIT license.</p>
+	</footer>
+
+	<noscript><style>.scenarios, .day-run, .switch { display: none; }</style></noscript>
+</body>
+</html>
