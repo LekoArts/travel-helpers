@@ -1,4 +1,7 @@
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
+
+// iOS Safari only applies :active (the press scale) while the page listens for touches.
+document.addEventListener('touchstart', () => {}, { passive: true })
 const NS = 'http://www.w3.org/2000/svg'
 
 function svg(name, attrs = {}, parent) {
@@ -490,19 +493,31 @@ function setUpDay() {
 	const sleep = ms => new Promise(resolve => setTimeout(resolve, reduceMotion.matches ? Math.min(ms, 300) : ms))
 	const names = stops.map(stop => stop.querySelector('.stop').textContent)
 
+	// A click mid-check starts over instead of being ignored; the older run notices and stops.
+	let current = 0
 	button.addEventListener('click', async () => {
-		button.disabled = true
+		const run = ++current
+		const wait = async (ms) => {
+			await sleep(ms)
+			return run === current
+		}
 		stops.forEach((stop, i) => {
 			stop.dataset.state = 'idle'
+			for (const node of stop.querySelectorAll('.stop, .verdict')) {
+				clearTimeout(node.swapTimer)
+				node.classList.remove('swapping')
+			}
 			stop.querySelector('.stop').textContent = names[i]
 		})
 		foot.textContent = 'Checking…'
-		await sleep(250)
+		if (!await wait(250))
+			return
 		let failed
 		for (const stop of stops) {
 			const verdict = stop.querySelector('.verdict')
 			stop.dataset.state = 'checking'
-			await sleep(180)
+			if (!await wait(180))
+				return
 			if (stop.dataset.fail) {
 				failed = stop
 				verdict.textContent = stop.dataset.fail
@@ -512,19 +527,21 @@ function setUpDay() {
 				verdict.textContent = verdict.dataset.ok
 				stop.dataset.state = 'ok'
 			}
-			await sleep(stop.dataset.fail ? 500 : 120)
+			if (!await wait(stop.dataset.fail ? 500 : 120))
+				return
 		}
 		if (failed) {
 			foot.textContent = 'One stop fails. The itinerary gets one chance to fix it.'
-			await sleep(1500)
+			if (!await wait(1500))
+				return
 			swapText(failed.querySelector('.stop'), failed.dataset.fixedName)
 			swapText(failed.querySelector('.verdict'), failed.dataset.fix)
 			failed.dataset.state = 'fixed'
-			await sleep(200)
+			if (!await wait(200))
+				return
 			foot.textContent = 'Checked again: every stop passes. Walking: 6.8 of 8 km.'
 		}
 		button.textContent = 'Check again'
-		button.disabled = false
 	})
 }
 
