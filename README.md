@@ -8,7 +8,7 @@ Travel Helpers is a fleet of travel agents for Discord, built on [Mastra](https:
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Concierge            | Talks to the traveler, asks specialists, and decides what to post.                                                                       |
 | Destination research | Sights, activities, neighbourhoods and practical advice. Uses maps and travel guides before the web.                                     |
-| Flights              | Finds and compares flight options, with prices and bags.                                                                                 |
+| Flights              | Finds and compares flight options and their prices.                                                                                      |
 | Transport            | Trains, buses, ferries, cars, transfers and passes. Checks timetables and measures walking, cycling and driving times.                   |
 | Accommodation        | Which part of town to stay in and which places, with travel times to the rest of the trip.                                               |
 | Food                 | What and where to eat and drink, fitted to the travelers and the plan.                                                                   |
@@ -56,9 +56,9 @@ Fill these keys in `.local.env` before you start:
 | `GEOAPIFY_API_KEY`        | Finds places and positions             |
 | `ORS_API_KEY`             | Walking, cycling and driving times     |
 
-Optional keys add Google ratings and hours, Kakao Map for South Korea, Ticketmaster events, and REST Countries facts for the country tool. Without a key, that provider is not called; the fleet uses another source or the web where it can. `.env.example` explains each key.
+Optional keys add Google ratings and hours, Kakao Map for South Korea, Ticketmaster events, Google Flights prices through SerpApi, and REST Countries facts for the country tool. Without a key, that provider is not called; the fleet uses another source or the web where it can. `.env.example` explains each key.
 
-To use a Claude Pro or Max subscription instead of the Gateway model:
+To use a Claude Pro or Max subscription instead of the Gateway model, set `TRAVEL_API_TOKEN` in `.local.env` to a Mastra API token and run:
 
 ```bash
 TRAVEL_API_URL=http://localhost:4111 node scripts/claude-login.mjs login

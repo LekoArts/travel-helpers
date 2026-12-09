@@ -26,13 +26,12 @@ For every check, unless it says otherwise:
 |---|---|---|
 | P1 | `pnpm check && pnpm lint:fix && pnpm test` on the merged branch | All pass |
 | P2 | Keys in `.env.production`: `MASTRA_GATEWAY_API_KEY`, `RESTCOUNTRIES_API_KEY`, `GEOAPIFY_API_KEY`, `ORS_API_KEY`, `TRAVELER_SIGNING_KEY`, `SUBSCRIPTION_SECRET_KEY`, `TRAVEL_ROSTER`, the platform and Knowledge variables (Platform supplies the project, environment, organization and token on its own servers; check them in C1) | Each has a value. `TRAVELER_SIGNING_KEY` and `SUBSCRIPTION_SECRET_KEY` are the ones production already uses, not new ones |
-| P3 | Optional keys you decided on: `GOOGLE_MAPS_API_KEY`, `KAKAO_REST_API_KEY`, `TICKETMASTER_API_KEY`, `TRAVEL_CONTACT` | Present or left out on purpose. Write down which, for section 9 |
-| P4 | Schedules, before the deploy: Studio, or `GET /api/schedules` with `TRAVEL_API_TOKEN` (also with `?status=paused` and `?status=completed`) | No schedule for `concert-scout`. That scout was renamed to `event-scout`; an old schedule would run a kind that no longer exists. Delete any you find |
-| P5 | `node scripts/claude-login.mjs status` | `signedIn: true` with an expiry in the future. If not, `login` |
-| P6 | Read `docs/architecture/knowledge/pending-pages.json` | Seventeen entries: a persona for each of the twelve agents, `fleet`, `place-page`, `lookups`, the specialist role rules, and the setup `about` page. Read them once |
-| P7 | Deploy: `mastra deploy --env-file .env.production`, then open `/health` | 200 |
-| P8 | `node scripts/claude-login.mjs check` and `search` after the deploy | A short answer, and one with a web search |
-| P9 | Studio, Agents | Twelve agents: `concierge`, `flights`, `destination-research`, `transport`, `itinerary`, `accommodation`, `food`, `budget`, `requirements`, `photography`, `event-scout`, `deal-watch`. Workflows: `plan-trip`, `scout-trip` |
+| P3 | Optional keys you decided on: `SERPAPI_API_KEY`, `GOOGLE_MAPS_API_KEY`, `KAKAO_REST_API_KEY`, `TICKETMASTER_API_KEY`, `TRAVEL_CONTACT` | Present or left out on purpose. Write down which, for section 9 |
+| P4 | `node scripts/claude-login.mjs status` | `signedIn: true` with an expiry in the future. If not, `login` |
+| P5 | Read `docs/architecture/knowledge/pending-pages.json` | Seventeen entries: a persona for each of the twelve agents, `fleet`, `place-page`, `lookups`, the specialist role rules, and the setup `about` page. Read them once |
+| P6 | Deploy: `mastra deploy --env-file .env.production`, then open `/health` | 200 |
+| P7 | `node scripts/claude-login.mjs check` and `search` after the deploy | A short answer, and one with a web search |
+| P8 | Studio, Agents | Twelve agents: `concierge`, `flights`, `destination-research`, `transport`, `itinerary`, `accommodation`, `food`, `budget`, `requirements`, `photography`, `event-scout`, `deal-watch`. Workflows: `plan-trip`, `scout-trip` |
 
 During a deploy two servers run side by side for about three minutes. Do not send test messages in that window, except for check F4.
 
@@ -45,7 +44,7 @@ During a deploy two servers run side by side for about three minutes. Do not sen
 | K1 | Ask your coding agent, with the Knowledge MCP connected, to write each entry of `pending-pages.json` by its ref (`$org` is the organization ID) | Each entry is written; the agent names any that fail |
 | K2 | If a write answers 403 (it has twice before: once for angle brackets in a body, once for the `traveler-interview` page) | Write that page through the SDK instead: a one-off `.mts` script that imports `knowledge` from `src/mastra/knowledge.ts`, run with production's Knowledge variables, calling `knowledge.upsertPage` with the entry's scope, key, name and body. Then finish K1 |
 | K3 | Studio, Knowledge: open `agent:transport`, `agent:requirements`, `agent:photography` | Each has a persona page with its priorities, how it judges, its trade-offs, a good answer, what it will not do, and the voice lines. So do `agent:concierge`, `agent:flights`, `agent:destination-research` and `agent:deal-watch`. The shared area has `fleet` (twelve agents), `place-page` and `lookups` |
-| K4 | Ask the concierge in your DM: "Which agents can you ask, and what is each for?" | It names the eight it can ask and says day plans go through a plan, without naming `concert-scout` |
+| K4 | Ask the concierge in your DM: "Which agents can you ask, and what is each for?" | It names the eight it can ask and says day plans go through a plan |
 | K5 | In the trace of any specialist run from section 5 | The persona and the role rules are in the pinned context, and together they fit: nothing was cut |
 
 ### Knowledge as the record
@@ -61,7 +60,7 @@ Run these after sections 5 to 8, which make the content.
 | K10 | After R1 (requirements), open the trip's page `entry` | What was found, the nationality it was asked for, the date, and a line to check again before leaving |
 | K11 | After all trip-post checks, open your private area | Nothing from the trip post landed there. Open another person's trip if there is one: nothing from this trip is on it |
 | K12 | In every specialist trace of this plan | No Knowledge call on a `private:` scope and none on another trip |
-| K13 | Ask transport something through the API as the test person `selftest` (`.mastracode/bench/o11y-ask.mjs`) | The trace's model calls offer no `knowledge_page`, `knowledge_note`, `knowledge_sequence` or `knowledge_pin`, and nothing new appears on the place's pages |
+| K13 | Ask transport something through the API with `TRAVEL_API_TOKEN`, signed as the test person `selftest` | The trace's model calls offer no `knowledge_page`, `knowledge_note`, `knowledge_sequence` or `knowledge_pin`, and nothing new appears on the place's pages |
 | K14 | In every trace of this plan | No Knowledge write in a `resource:`, `thread:` or `agent:` scope. The trip's facts stand on the trip page, the trip scope's own page, which links to the trip's other pages |
 
 ## 3. DM checks
@@ -228,7 +227,6 @@ These were left out of the build, so there is nothing to test: approvals, bookin
 | P6 | | | |
 | P7 | | | |
 | P8 | | | |
-| P9 | | | |
 | K1 | | | |
 | K2 | | | |
 | K3 | | | |
@@ -241,6 +239,8 @@ These were left out of the build, so there is nothing to test: approvals, bookin
 | K10 | | | |
 | K11 | | | |
 | K12 | | | |
+| K13 | | | |
+| K14 | | | |
 | M1 | | | |
 | M2 | | | |
 | M3 | | | |

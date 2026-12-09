@@ -4,7 +4,7 @@ Put every provider answer on the shared path, `cachedJson()` in `src/lib/travel/
 
 1. Define a zod schema. Check the answer before it is stored or used.
 2. Give the cache key a version, such as `v2:details:${id}`. A new shape needs a new version so an old payload is never read as the new one.
-3. Add a daily cap to `DAILY_LIMITS` in `src/lib/cache.ts` and a readable name to `LOOKS_UP` in `src/lib/travel/errors.ts`.
+3. Add a daily cap to `DAILY_LIMITS` in `src/lib/cache.ts`, and a monthly one with `monthlyCap` if the free plan counts by month. Add a readable name to `LOOKS_UP` in `src/lib/travel/errors.ts`.
 4. Set a cache lifetime that fits how fast the fact changes.
 5. Use `cachedJsonOrNull()` only when "not found" is a normal answer. Other failures stay `LookupError`s with a reason code.
 6. If the key is optional, answer `not-configured` and make no request.
