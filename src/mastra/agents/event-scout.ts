@@ -3,7 +3,7 @@ import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
-import { knowledge, knowledgeScopes, persona } from '../knowledge'
+import { knowledge, knowledgeScopes, KnowledgeWriteGuard, persona } from '../knowledge'
 import { cacheMarks, specialistMemory } from '../memory'
 import { modelFor } from '../models'
 import { searchEventsTool } from '../tools/search-events-tool'
@@ -40,6 +40,9 @@ How you work:
 	scopes: knowledgeScopes('event-scout'),
 	metadata: persona('event-scout'),
 	memory: specialistMemory(),
-	inputProcessors: cacheMarks(),
+	inputProcessors: [
+		...cacheMarks(),
+		new KnowledgeWriteGuard(),
+	],
 	tools: mode.tools,
 })

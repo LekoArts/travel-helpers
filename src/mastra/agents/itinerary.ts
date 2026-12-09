@@ -4,7 +4,7 @@ import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { MAX_STOPS } from '../../lib/trips/plan'
 import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
-import { knowledge, knowledgeScopes, persona, PLACE_HEADINGS, WRITE_RULES } from '../knowledge'
+import { knowledge, knowledgeScopes, KnowledgeWriteGuard, persona, PLACE_HEADINGS, WRITE_RULES } from '../knowledge'
 import { cacheMarks, specialistMemory } from '../memory'
 import { modelFor } from '../models'
 import { conditionsTool } from '../tools/conditions-tool'
@@ -68,6 +68,9 @@ ${WRITE_RULES}${mode.instructions
 	scopes: knowledgeScopes('itinerary'),
 	metadata: persona('itinerary'),
 	memory: specialistMemory(),
-	inputProcessors: cacheMarks(),
+	inputProcessors: [
+		...cacheMarks(),
+		new KnowledgeWriteGuard(),
+	],
 	tools: mode.tools,
 })

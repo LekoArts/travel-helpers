@@ -6,7 +6,7 @@ import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { todayInBerlin } from '../../lib/travel/zones'
 import { CUT_OFF } from '../cut-off'
 import { fleet, tripScope } from '../fleet'
-import { knowledge, knowledgeScopes, orgId, persona } from '../knowledge'
+import { knowledge, knowledgeScopes, KnowledgeWriteGuard, orgId, persona } from '../knowledge'
 import { cacheMarks, conciergeMemory } from '../memory'
 import { modelFor } from '../models'
 import { askAgentTool } from '../tools/ask-agent-tool'
@@ -83,7 +83,10 @@ How you work:
 	scopes: knowledgeScopes('concierge'),
 	metadata: persona('concierge'),
 	memory: conciergeMemory(),
-	inputProcessors: cacheMarks(),
+	inputProcessors: [
+		...cacheMarks(),
+		new KnowledgeWriteGuard(),
+	],
 	tools: {
 		place_page: placePageTool,
 		ask_agent: askAgentTool,

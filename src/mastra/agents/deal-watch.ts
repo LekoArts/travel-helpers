@@ -3,7 +3,7 @@ import { Agent } from '@mastra/core/agent'
 import { webFetchTool, webSearchTool } from '@mastra/core/tools'
 import { codeMode } from '../code-mode'
 import { fleet } from '../fleet'
-import { knowledge, knowledgeScopes, persona, WRITE_RULES } from '../knowledge'
+import { knowledge, knowledgeScopes, KnowledgeWriteGuard, persona, WRITE_RULES } from '../knowledge'
 import { cacheMarks, specialistMemory } from '../memory'
 import { modelFor } from '../models'
 import { searchFlightsTool } from '../tools/search-flights-tool'
@@ -40,6 +40,9 @@ ${WRITE_RULES}${mode.instructions
 	scopes: knowledgeScopes('deal-watch'),
 	metadata: persona('deal-watch'),
 	memory: specialistMemory(),
-	inputProcessors: cacheMarks(),
+	inputProcessors: [
+		...cacheMarks(),
+		new KnowledgeWriteGuard(),
+	],
 	tools: mode.tools,
 })

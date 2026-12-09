@@ -1,4 +1,6 @@
 import type { AgentConfig } from '@mastra/core/agent'
+import type { ProcessInputStepArgs, ProcessInputStepResult, Processor } from '@mastra/core/processors'
+import type { RequestContext } from '@mastra/core/request-context'
 import type { FleetAgentId } from './fleet'
 import process from 'node:process'
 import { PlatformKnowledge } from '@mastra/platform'
@@ -19,6 +21,46 @@ export const knowledge = orgId && token && process.env.MASTRA_KNOWLEDGE_INSTANCE
 			pinnedContext: { maxTokens: 1000 },
 		})
 	: undefined
+
+/** The person a test run is signed as. Its runs read Knowledge but never write it. */
+export const TEST_PERSON = 'selftest'
+
+/** The Knowledge tools that change something. */
+export const KNOWLEDGE_WRITE_TOOLS = [
+	'knowledge_page',
+	'knowledge_note',
+	'knowledge_sequence',
+	'knowledge_pin',
+]
+
+/**
+ * Whether a run may write Knowledge: only on a deploy, and never for the test
+ * person. `mastra dev` runs as production too, so it is told apart by
+ * `MASTRA_DEV`; benchmarks and tests run without `NODE_ENV=production`.
+ * Code's own writes are not covered here: they go to a trip, never to a place.
+ */
+export function mayWriteKnowledge(requestContext: RequestContext | undefined, env: NodeJS.ProcessEnv = process.env): boolean {
+	if (env.NODE_ENV !== 'production' || env.MASTRA_DEV === 'true')
+		return false
+	return !requestContext || currentTraveler(requestContext)?.personId !== TEST_PERSON
+}
+
+/** Takes the Knowledge write tools away from a run that may not write, so test runs leave no trace in the shared pages. */
+export class KnowledgeWriteGuard implements Processor {
+	readonly id = 'knowledge-write-guard'
+
+	constructor(private readonly mayWrite: (requestContext: RequestContext | undefined) => boolean = mayWriteKnowledge) {}
+
+	async processInputStep({ tools, activeTools, requestContext }: ProcessInputStepArgs): Promise<ProcessInputStepResult | undefined> {
+		if (this.mayWrite(requestContext))
+			return undefined
+		const kept = Object.fromEntries(Object.entries(tools ?? {}).filter(([name]) => !KNOWLEDGE_WRITE_TOOLS.includes(name)))
+		return {
+			tools: kept,
+			activeTools: (activeTools ?? Object.keys(kept)).filter(name => !KNOWLEDGE_WRITE_TOOLS.includes(name)),
+		}
+	}
+}
 
 /**
  * The `scopes` option for one agent. Knowledge scopes a caller sent are
