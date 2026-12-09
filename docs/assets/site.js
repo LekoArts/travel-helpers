@@ -64,7 +64,7 @@ function drawMap(root) {
 	svg('text', { x: 572, y: 67 }, sources).textContent = 'maps, timetables, weather, guides, holidays, the web'
 
 	const depot = svg('g', { class: 'depot knowledge' }, root)
-	svg('path', { class: 'link', d: `M${HUB.x} ${HUB.y + 22} V488` }, root)
+	const link = svg('path', { class: 'link', d: `M${HUB.x} ${HUB.y + 22} V488` }, root)
 	svg('rect', { x: 230, y: 488, width: 760, height: 56, rx: 14 }, depot)
 	svg('text', { x: 254, y: 522, class: 'name' }, depot).textContent = 'Knowledge'
 	svg('text', { x: 350, y: 522 }, depot).textContent = 'what the fleet keeps about trips, places and travelers'
@@ -105,14 +105,16 @@ function drawMap(root) {
 		}
 	}
 
-	const probe = svg('line', { class: 'probe', x1: 0, y1: 0, x2: 0, y2: 0, opacity: 0 }, root)
+	const probe = svg('line', { class: 'probe', x1: 0, y1: 0, x2: 0, y2: 0, opacity: 0 })
+	// Under the stations, so station names stay readable where it crosses them.
+	root.insertBefore(probe, root.querySelector('.station'))
 	const packet = svg('g', { class: 'packet', opacity: 0 }, root)
 	const pill = svg('g', {}, packet)
 	const pillBox = svg('rect', { height: 22, rx: 11, y: -38 }, pill)
 	const pillText = svg('text', { 'y': -22.5, 'text-anchor': 'middle' }, pill)
 	svg('circle', { r: 8 }, packet)
 
-	return { packet, pillBox, pillText, probe, sources, depot }
+	return { packet, pillBox, pillText, probe, sources, depot, link }
 }
 
 function easeInOut(t) {
@@ -200,7 +202,7 @@ function setUpJourney() {
 		const node = root.querySelector(`.station[data-id="${id}"]`)
 		node.classList.remove('hit')
 		void node.getBoundingClientRect()
-		node.classList.add('hit')
+		node.classList.add('hit', 'seen')
 	}
 
 	function say(step, total, text) {
@@ -228,8 +230,9 @@ function setUpJourney() {
 	}
 
 	function reset() {
-		for (const node of root.querySelectorAll('.fail, .fixed, .hit'))
-			node.classList.remove('fail', 'fixed', 'hit')
+		for (const node of root.querySelectorAll('.fail, .fixed, .hit, .seen'))
+			node.classList.remove('fail', 'fixed', 'hit', 'seen')
+		parts.link.classList.remove('lit')
 		parts.sources.classList.remove('lit')
 		parts.depot.classList.remove('lit')
 		parts.probe.setAttribute('opacity', 0)
@@ -246,8 +249,8 @@ function setUpJourney() {
 		const wait = ms => frames(token, ms)
 		const probe = async (from) => {
 			const line = parts.probe
-			line.setAttribute('x1', from.x)
-			line.setAttribute('x2', from.x)
+			line.setAttribute('x1', from.x - 3)
+			line.setAttribute('x2', from.x - 3)
 			line.setAttribute('y1', from.y - 12)
 			line.setAttribute('opacity', 1)
 			await frames(token, reduceMotion.matches ? 0 : 520, (t) => {
@@ -282,10 +285,13 @@ function setUpJourney() {
 			await move({ x: 390, y: TEAL_Y }, at.transport)
 			hit('transport')
 			parts.depot.classList.add('lit')
+			parts.link.classList.add('lit')
 			await wait(dwell(text))
 
 			text = 'Transport looks up the real timetable and measures the walk. Each fact keeps its source and the date it was read.'
 			say(4, steps, text)
+			parts.depot.classList.remove('lit')
+			parts.link.classList.remove('lit')
 			label('Timetable')
 			await probe(at.transport)
 			await wait(dwell(text))
@@ -295,6 +301,7 @@ function setUpJourney() {
 			parts.probe.setAttribute('opacity', 0)
 			parts.sources.classList.remove('lit')
 			parts.depot.classList.remove('lit')
+			parts.link.classList.remove('lit')
 			label('Answer')
 			await move({ x: 390, y: TEAL_Y }, HUB)
 			hit('hub')
@@ -356,9 +363,15 @@ function setUpJourney() {
 			label('Fixed draft')
 			await move(at['p-repair'])
 			hit('p-repair')
+			await wait(350)
+			await move(at['p-check'])
+			hit('p-check')
 			const check = root.querySelector('.station[data-id="p-check"]')
 			check.classList.remove('fail')
 			check.classList.add('fixed')
+			label('Passes')
+			await wait(700)
+			label('Costs')
 			await move(at['p-cost'])
 			hit('p-cost')
 			await wait(dwell(text) - 800)
@@ -476,6 +489,8 @@ function setUpDay() {
 		let failed
 		for (const stop of stops) {
 			const verdict = stop.querySelector('.verdict')
+			stop.dataset.state = 'checking'
+			await sleep(180)
 			if (stop.dataset.fail) {
 				failed = stop
 				verdict.textContent = stop.dataset.fail
@@ -485,7 +500,7 @@ function setUpDay() {
 				verdict.textContent = verdict.dataset.ok
 				stop.dataset.state = 'ok'
 			}
-			await sleep(stop === stops[0] ? 320 : 220)
+			await sleep(stop.dataset.fail ? 500 : 120)
 		}
 		if (failed) {
 			foot.textContent = 'One stop fails. The itinerary gets one chance to fix it.'

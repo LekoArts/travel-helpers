@@ -123,13 +123,17 @@ p { margin: 0; }
 #map .track-teal { stroke: var(--teal); }
 #map .track-blue { stroke: var(--blue); }
 #map .track-amber { stroke: var(--amber); }
-#map .link { fill: none; stroke: var(--muted); stroke-width: 2; stroke-dasharray: 2 6; stroke-linecap: round; }
+#map .link { fill: none; stroke: var(--muted); stroke-width: 2; stroke-dasharray: 2 6; stroke-linecap: round; transition: stroke 300ms ease; }
+#map .link.lit { stroke: var(--blue); stroke-width: 3; animation: flow-up 700ms linear infinite; }
+@keyframes flow-up { to { stroke-dashoffset: 16; } }
+@keyframes flow-out { to { stroke-dashoffset: -18; } }
 
 #map .station { transition: opacity 400ms var(--ease-out); }
 #map .station .dot { fill: var(--surface); stroke: var(--ink); stroke-width: 3; transform-box: fill-box; transform-origin: center; }
 #map .station .halo { fill: none; stroke: var(--halo, var(--ink)); stroke-width: 3; opacity: 0; transform-box: fill-box; transform-origin: center; }
 #map .station text { fill: var(--ink); font-size: 13.5px; font-weight: 600; }
 #map .station.teal { --halo: var(--teal); }
+#map .station.teal text { paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; }
 #map .station.blue { --halo: var(--blue); }
 #map .station.amber { --halo: var(--amber); }
 #map .station.hub .dot { stroke-width: 5; stroke: var(--red); }
@@ -138,6 +142,7 @@ p { margin: 0; }
 #map .station.post text { font-size: 15px; font-weight: 800; }
 #map .station.hit .halo { animation: halo 900ms var(--ease-out); }
 #map .station.hit .dot { animation: nudge 420ms var(--ease-out); }
+#map .station.seen:not(.hub, .post) .dot { fill: color-mix(in srgb, var(--halo) 30%, var(--surface)); transition: fill 300ms ease; }
 #map .station.fail .dot { stroke: var(--bad); fill: color-mix(in srgb, var(--bad) 18%, var(--surface)); }
 #map .station.fixed .dot { stroke: var(--ok); fill: color-mix(in srgb, var(--ok) 18%, var(--surface)); }
 
@@ -149,7 +154,9 @@ p { margin: 0; }
 #map .depot .name { font-weight: 800; font-size: 15px; }
 #map .depot.lit rect { fill: color-mix(in srgb, var(--blue) 16%, var(--surface)); stroke: var(--blue); }
 
-#map .probe { fill: none; stroke: var(--teal); stroke-width: 2.5; stroke-dasharray: 4 5; stroke-linecap: round; }
+#map .probe { fill: none; stroke: var(--teal); stroke-width: 2.5; stroke-dasharray: 4 5; stroke-linecap: round; animation: flow-out 600ms linear infinite; }
+#map .depot.sources.lit rect { fill: color-mix(in srgb, var(--teal) 14%, var(--surface)); stroke: var(--teal); }
+@media (prefers-reduced-motion: reduce) { #map .link.lit, #map .probe { animation: none; } }
 
 #map .packet circle { fill: var(--ink); stroke: var(--surface); stroke-width: 3; }
 #map .packet rect { fill: var(--ink); }
@@ -211,8 +218,12 @@ figure { margin: 0; }
 .day-stops { list-style: none; padding: 0; margin: 1rem 0 0; }
 .day-stops li {
 	display: grid; grid-template-columns: 3.4rem 1fr; column-gap: 0.75rem;
-	padding: 0.7rem 0; border-top: 1px solid var(--rule);
+	padding: 0.7rem 0.5rem; margin-inline: -0.5rem; border-top: 1px solid var(--rule); border-radius: 6px;
+	transition: background-color 240ms ease;
 }
+.day-stops li[data-state="checking"] { background: color-mix(in srgb, var(--blue) 8%, transparent); }
+.day-stops li[data-state="fixed"] { animation: settle 1200ms var(--ease-out); }
+@keyframes settle { from { background: color-mix(in srgb, var(--ok) 16%, transparent); } }
 .day-stops time { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--muted); }
 .day-stops .stop { font-weight: 600; transition: opacity 200ms ease; }
 .day-stops li[data-booked] .stop::after { content: "fixed"; margin-left: 0.5rem; padding: 0.05rem 0.45rem 0; font-size: 0.78rem; border-radius: 99px; background: var(--faint); color: var(--muted); }
