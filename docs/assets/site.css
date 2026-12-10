@@ -46,6 +46,8 @@ p { margin: 0; }
 
 .intro { max-width: 60ch; color: var(--muted); margin-top: 0.75rem; }
 
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
 /* Hero */
 
 .hero { padding-block: clamp(2.5rem, 7vw, 5.5rem) clamp(1.5rem, 4vw, 2.5rem); }
@@ -91,7 +93,7 @@ p { margin: 0; }
 
 .scenarios { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.5rem; }
 
-.scenario, .pause, .roles button {
+.scenario, .chapter, .pause, .roles button {
 	min-height: 2.75rem; padding: 0.55rem 1rem 0.45rem;
 	border: 2px solid var(--rule); border-radius: 999px;
 	background: var(--surface); color: var(--ink);
@@ -102,15 +104,17 @@ p { margin: 0; }
 	touch-action: manipulation;
 	user-select: none;
 }
-.scenario::before { content: ""; translate: 0 -0.1em; width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--line-color); }
-.scenario[data-line="teal"] { --line-color: var(--teal); }
-.scenario[data-line="blue"] { --line-color: var(--blue); }
+.scenario::before, .chapter::before { content: ""; translate: 0 -0.1em; width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--line-color); }
+.scenario[data-line="teal"], .chapter[data-line="teal"] { --line-color: var(--teal); }
+.chapter[data-line="red"] { --line-color: var(--red); }
+.scenario[data-line="blue"], .chapter[data-line="blue"] { --line-color: var(--blue); }
 .scenario[data-line="amber"] { --line-color: var(--amber); }
-.scenario[aria-pressed="true"] { border-color: var(--line-color); background: color-mix(in srgb, var(--line-color) 12%, var(--surface)); }
-.scenario:active, .pause:active, .roles button:active { transform: scale(0.97); }
+.scenario[aria-pressed="true"], .chapter[aria-pressed="true"] { border-color: var(--line-color); background: color-mix(in srgb, var(--line-color) 12%, var(--surface)); }
+.scenario:active, .chapter:active, .pause:active, .roles button:active { transform: scale(0.97); }
 .pause { margin-left: auto; color: var(--muted); }
+.pause[hidden] { display: none; }
 @media (hover: hover) and (pointer: fine) {
-	.scenario:hover, .pause:hover, .roles button:hover { border-color: var(--ink); }
+	.scenario:hover, .chapter:hover, .pause:hover, .roles button:hover { border-color: var(--ink); }
 }
 
 .map-frame { width: min(100% - 1rem, 78rem); margin: 1.25rem auto 0; border-radius: 16px; background: var(--surface); box-shadow: 0 0 0 1px var(--rule); overflow: hidden; }
@@ -327,7 +331,7 @@ figure { margin: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.button:active, .scenario:active, .pause:active, .roles button:active { transform: none; }
+	.button:active, .scenario:active, .chapter:active, .pause:active, .roles button:active { transform: none; }
 	.switch-track::after { transition-duration: 1ms; }
 	#map .station.hit .halo, #map .station.hit .dot { animation: none; }
 	.caption.swap { transform: none; filter: none; }
