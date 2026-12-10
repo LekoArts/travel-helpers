@@ -6,12 +6,50 @@
 	const PEOPLE = {
 		maya: { name: 'Maya', initial: 'M', avatar: '#d9822b' },
 		jonas: { name: 'Jonas', initial: 'J', avatar: '#3ba55c' },
-		concierge: { name: 'Concierge', bot: true },
+		concierge: { name: 'travel-helpers', spoken: 'The concierge', bot: true },
 	}
 	const ME = 'maya'
+	const SERVER = 'Weekend crew'
+	const FORUM = 'shared'
 	const TRIP = 'Lisbon in March'
-	const FORUM_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M4 4h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H9l-4 3v-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm16 4a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-1v3l-4-3h-4a2 2 0 0 1-1.7-1H16a4 4 0 0 0 4-4V8Z"/></svg>'
-	const THREAD_ICON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 3 6 21M18 3l-1.4 8M3 9h15M3 15h6"/><path d="M14 14h7v5h-3l-2 2v-2h-2z" fill="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>'
+	const TAGS = ['Day Trip', 'Weekend Trip', 'Roadtrip']
+	const OLD_POSTS = [
+		{ title: 'Seoul in April', who: 'Maya', text: 'Seoul, 10 to 13 April, the two of us, staying near Seoul Station.', count: 49, ago: '2d ago' },
+		{ title: 'Munich weekend', who: 'Jonas', text: 'Munich, 7 to 9 December. Christmas markets, and one museum if it rains.', count: 15, ago: '5d ago' },
+	]
+
+	// Small line icons, drawn to look like Discord's own.
+	const PATHS = {
+		forum: '<path fill="currentColor" stroke="none" d="M3 5.5A2.5 2.5 0 0 1 5.5 3h8A2.5 2.5 0 0 1 16 5.5v5a2.5 2.5 0 0 1-2.5 2.5H8l-3.5 3v-3A2.5 2.5 0 0 1 3 10.5Zm15 2.6a2.5 2.5 0 0 1 3 2.4v5a2.5 2.5 0 0 1-2 2.45V21l-3.4-3H11a2.5 2.5 0 0 1-2.3-1.5h4.8a4.5 4.5 0 0 0 4.5-4.5Z"/>',
+		bubble: '<path fill="currentColor" stroke="none" d="M12 3c5 0 9 3.6 9 8s-4 8-9 8c-1.1 0-2.2-.2-3.2-.5L4 20l1.3-3.7A7.7 7.7 0 0 1 3 11c0-4.4 4-8 9-8Z"/>',
+		search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.4-4.4"/>',
+		chev: '<path d="m7 10 5 5 5-5"/>',
+		right: '<path d="m10 7 5 5-5 5"/>',
+		plus: '<path d="M12 5v14M5 12h14"/>',
+		x: '<path d="M6 6l12 12M18 6 6 18"/>',
+		calendar: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+		boost: '<path d="M12 3 4.5 7v6c0 4 3.2 7 7.5 8 4.3-1 7.5-4 7.5-8V7Z"/><path d="m12 8-3 4 3 4 3-4Z"/>',
+		invite: '<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0M19 8v6M16 11h6"/>',
+		friends: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14a6.5 6.5 0 0 1 3 6"/>',
+		shop: '<path d="M4 8h16l-1.2 11.2A2 2 0 0 1 16.8 21H7.2a2 2 0 0 1-2-1.8Z"/><path d="M8.5 8V6.5a3.5 3.5 0 0 1 7 0V8"/>',
+		mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+		headset: '<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4.5" height="6" rx="1.8"/><rect x="16.5" y="14" width="4.5" height="6" rx="1.8"/>',
+		gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
+		bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15Z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+		pin: '<path d="m14.5 3.5 6 6-3 1.5-3.5 3.5.5 4.5-2 2-4-4-4.5 4.5M7.5 11.5l-2-2 2-2 4.5.5 3.5-3.5Z"/>',
+		people: '<circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 5a3.5 3.5 0 0 1 0 7M18.5 14.5a6.5 6.5 0 0 1 3 5.5"/>',
+		info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.5"/>',
+		dots: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',
+		tag: '<path d="M3.5 12.5V4.5a1 1 0 0 1 1-1h8l8 8-9 9Z"/><circle cx="8.5" cy="8.5" r="1.3"/>',
+		smile: '<circle cx="12" cy="12" r="9"/><path d="M8 14a4.5 4.5 0 0 0 8 0M9 9.5h.01M15 9.5h.01"/>',
+		image: '<rect x="3.5" y="4.5" width="14" height="14" rx="2.5"/><path d="m3.5 15 4-4 4 4 2-2 4 4M19 2.5v6M16 5.5h6"/>',
+		check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+		link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+		sort: '<path d="M7 4v16M3.5 7.5 7 4l3.5 3.5M17 20V4M13.5 16.5 17 20l3.5-3.5"/>',
+		gift: '<rect x="3.5" y="8.5" width="17" height="4" rx="1"/><path d="M5 12.5v8h14v-8M12 8.5v12M12 8.5C10 4 6.5 5 7.5 7.5s4.5 1 4.5 1Zm0 0c2-4.5 5.5-3.5 4.5-1S12 8.5 12 8.5Z"/>',
+		apps: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
+	}
+	const ic = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${PATHS[name]}</svg>`
 
 	const CHAPTERS = {
 		dm: {
@@ -26,18 +64,18 @@
 			],
 		},
 		post: {
-			caption: 'Each forum post is one trip. Write what you know: the concierge saves it to the trip and asks what comes next.',
+			caption: 'Each forum post is one trip. Everyone has a forum of their own, and a shared one holds trips you take together.',
 			time: [10, 12],
 			steps: [
 				{ view: 'forum' },
 				{ press: 'new' },
 				{ view: 'compose' },
 				{ fill: 'title', text: TRIP },
-				{ fill: 'body', text: 'Two of us, 13–14 March. Dinner is booked on the 13th at 20:00.' },
-				{ tag: 'Planning' },
+				{ fill: 'body', text: 'Jonas and me, 13–14 March. Dinner is booked on the 13th at 20:00.' },
+				{ tag: 'Weekend Trip' },
 				{ press: 'post' },
 				{ view: 'thread' },
-				{ say: 'concierge', text: 'Saved to the trip: Lisbon, 13–14 March, two travelers, dinner booked on the 13th at 20:00. Shall I plan both days, or start with getting in from the airport?' },
+				{ say: 'concierge', text: 'Saved to the trip: Lisbon, 13–14 March, the two of you, dinner booked on the 13th at 20:00. Shall I plan both days, or start with getting in from the airport?' },
 				{ say: 'maya', text: 'Plan both days, please. At most 8 km of walking a day.' },
 				{ say: 'concierge', text: 'Planning both days now. It takes a few minutes, and I\'ll post the plan here.' },
 				{ divider: 'A few minutes later', minutes: 5 },
@@ -46,10 +84,9 @@
 		},
 		together: {
 			after: 'post',
-			caption: 'Everyone on the trip can write in the post. The concierge knows who said what, and answers two questions at once in one reply.',
+			caption: 'Everyone on the trip can write in its post. The concierge knows who said what, and answers both questions in one reply.',
 			time: [10, 31],
 			steps: [
-				{ system: 'added', text: 'Jonas' },
 				{ say: 'jonas', text: 'I land at 11:35 on Saturday. Will I make lunch?' },
 				{ say: 'maya', text: 'And will it be warm enough to eat outside?' },
 				{ say: 'concierge', text: '@Jonas Yes. The metro from the airport to Rossio takes about 27 minutes and runs every 7–8 minutes, so 13:00 works even with a slow bag belt.\n@Maya Mid-March in Lisbon usually reaches about 17 °C by day, with a fair chance of a shower. Outside works if you bring a layer.' },
@@ -65,13 +102,16 @@
 		const pause = document.querySelector('.chat-pause')
 		const replay = document.querySelector('.chat-replay')
 		const caption = document.querySelector('.chat-caption')
+		const where = figure.querySelector('.dc-where')
 		const rail = figure.querySelector('.dc-rail')
-		const side = figure.querySelector('.dc-side')
+		const side = figure.querySelector('.dc-side-top')
 		const head = figure.querySelector('.dc-head')
 		const stage = figure.querySelector('.dc-stage')
 		const compose = figure.querySelector('.dc-compose')
 		const field = figure.querySelector('.dc-field')
 		const typing = figure.querySelector('.dc-typing')
+
+		figure.querySelector('.dc-user-icons').innerHTML = ic('mic') + ic('headset') + ic('gear')
 
 		class Stopped extends Error {}
 		let run = 0
@@ -83,13 +123,15 @@
 		const avatar = person => person.bot
 			? '<span class="dc-av bot"><span class="mark-dot"></span></span>'
 			: `<span class="dc-av" style="--av:${person.avatar}">${person.initial}</span>`
-		const app = person => person.bot ? '<span class="dc-app">APP</span>' : ''
+		const badge = (person, op) => person.bot
+			? '<span class="dc-badge">APP</span>'
+			: op ? '<span class="dc-badge op">OP</span>' : ''
 
 		// Discord's Markdown, just the parts the script uses: **bold**, "- " lists and @mentions.
 		function markdown(text) {
 			const inline = line => escape(line)
 				.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-				.replace(/@(Maya|Jonas|Concierge)\b/g, '<span class="dc-mention">@$1</span>')
+				.replace(/@(Maya|Jonas)\b/g, '<span class="dc-mention">@$1</span>')
 			let html = ''
 			let list = false
 			for (const line of text.split('\n')) {
@@ -106,7 +148,6 @@
 		function transcript() {
 			const out = figure.querySelector('.chat-transcript')
 			for (const name of ORDER) {
-				const chapter = CHAPTERS[name]
 				const section = document.createElement('div')
 				const title = document.createElement('p')
 				title.textContent = buttons.find(b => b.dataset.chapter === name).textContent
@@ -117,24 +158,26 @@
 					list.append(li)
 				}
 				const form = {}
-				for (const step of chapter.steps) {
-					if (step.say)
-						add(`${PEOPLE[step.say].name}: ${plain(step.text)}`)
+				for (const step of CHAPTERS[name].steps) {
+					const person = PEOPLE[step.say]
+					if (person)
+						add(`${person.spoken ?? person.name}: ${plain(step.text)}`)
 					else if (step.fill)
 						form[step.fill] = step.text
 					else if (step.view === 'thread')
-						add(`Maya starts a post in the trips forum, titled “${form.title}”: ${form.body}`)
-					else if (step.system)
-						add(`Maya adds ${step.text} to the post.`)
+						add(`Maya starts a post in the ${FORUM} forum, titled “${form.title}”: ${form.body}`)
 					else if (step.divider)
 						add(`${step.divider}:`)
 					else if (step.react)
-						add(`Maya and Jonas react with a thumbs up.`)
+						add('Maya and Jonas react with a thumbs up.')
 				}
 				section.append(title, list)
 				out.append(section)
 			}
 		}
+
+		const CARDS = OLD_POSTS.map(post => `<div class="dc-card"><h4>${post.title}</h4><p><b>${post.who}:</b> ${post.text}</p><div class="dc-card-foot"><span class="dc-heart">❤️</span><span>${ic('bubble')}${post.count}</span><span class="dc-ago">· ${post.ago}</span></div></div>`).join('')
+		const FILTERS = `<div class="dc-filters"><span class="dc-chip dc-sort">${ic('sort')}Sort &amp; view${ic('chev')}</span>${TAGS.map(tag => `<span class="dc-chip">${tag}</span>`).join('')}<span class="dc-chip">All${ic('chev')}</span></div>`
 
 		/* One run of the film. `instant` builds the same end state with no waiting. */
 
@@ -166,7 +209,7 @@
 
 			const time = () => {
 				const [h, m] = state.clock
-				return `Today at ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
+				return `14/02/2027, ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 			}
 			const tick = (minutes = 1) => {
 				const total = state.clock[0] * 60 + state.clock[1] + minutes
@@ -184,42 +227,49 @@
 				for (const icon of rail.querySelectorAll('[data-rail]'))
 					icon.classList.toggle('on', icon.dataset.rail === (view === 'dm' ? 'dm' : 'server'))
 				if (view === 'dm') {
-					side.innerHTML = `<div class="dc-side-head"><span class="dc-search">Find or start a conversation</span></div>
+					where.innerHTML = `${ic('friends')}Direct Messages`
+					side.innerHTML = `<div class="dc-side-head"><span class="dc-find">Find or start a conversation</span></div>
 						<div class="dc-side-list">
-							<p class="dc-group">Direct messages</p>
-							<div class="dc-row on">${avatar(PEOPLE.concierge)}<span>Concierge${app(PEOPLE.concierge)}</span></div>
+							<div class="dc-row">${ic('friends')}Friends</div>
+							<div class="dc-row">${ic('shop')}Shop</div>
+							<div class="dc-sep"></div>
+							<p class="dc-group">Direct Messages<span class="dc-plus-sm">+</span></p>
+							<div class="dc-row on">${avatar(PEOPLE.concierge)}<span>${PEOPLE.concierge.name}</span></div>
 							<div class="dc-row">${avatar(PEOPLE.jonas)}<span>Jonas</span></div>
+							<div class="dc-row"><span class="dc-av" style="--av:#8e5bd1">B</span><span>Book club<small>4 Members</small></span></div>
 						</div>`
 					return
 				}
-				side.innerHTML = `<div class="dc-side-head">Weekend crew</div>
+				where.innerHTML = `<span class="mark-dot"></span>${SERVER}`
+				const threads = [...(state.thread ? [TRIP] : []), ...OLD_POSTS.map(post => post.title)]
+				side.innerHTML = `<div class="dc-side-head"><span>${SERVER} ${ic('chev')}</span>${ic('invite')}</div>
 					<div class="dc-side-list">
-						<p class="dc-group">Text channels</p>
-						<div class="dc-row"><span class="dc-glyph">#</span>general</div>
-						<p class="dc-group">Trips</p>
-						<div class="dc-row ${view === 'thread' ? '' : 'on'}"><span class="dc-glyph">${FORUM_ICON}</span>trips</div>
-						${state.thread ? `<div class="dc-row dc-sub ${view === 'thread' ? 'on' : ''}">${TRIP}</div>` : ''}
+						<div class="dc-row">${ic('calendar')}Events</div>
+						<div class="dc-row">${ic('boost')}Server Boosts</div>
+						<div class="dc-sep"></div>
+						<div class="dc-row"><span class="dc-hash">#</span>general</div>
+						<p class="dc-group">trips ${ic('chev')}<span class="dc-plus-sm">+</span></p>
+						<div class="dc-row${view === 'thread' ? '' : ' on'}">${ic('forum')}${FORUM}${view === 'thread' ? '' : `<span class="dc-row-tools">${ic('invite')}${ic('gear')}</span>`}</div>
+						<div class="dc-threads">${threads.map(title => `<div class="dc-row dc-thread${view === 'thread' && title === TRIP ? ' on' : ''}">${title}</div>`).join('')}</div>
+						<div class="dc-row">${ic('forum')}maya</div>
+						<div class="dc-row">${ic('forum')}jonas</div>
 					</div>`
-				const sub = side.querySelector('.dc-sub')
-				if (sub && view === 'thread' && !state.subShown) {
-					state.subShown = true
-					fresh(sub)
+				if (state.thread && !state.threadShown) {
+					state.threadShown = true
+					fresh(side.querySelector('.dc-thread'))
 				}
 			}
 
 			function drawHead() {
 				const view = state.view
+				const search = `<span class="dc-head-search"><span>Search ${view === 'dm' ? PEOPLE.concierge.name : SERVER}</span>${ic('search')}</span>`
 				if (view === 'dm')
-					head.innerHTML = `${avatar(PEOPLE.concierge)}<span>Concierge${app(PEOPLE.concierge)}</span>`
+					head.innerHTML = `${avatar(PEOPLE.concierge)}<span>${PEOPLE.concierge.name}</span><span class="dc-head-tools">${ic('pin')}${ic('people')}${search}</span>`
 				else if (view === 'thread')
-					head.innerHTML = `<span class="dc-glyph">${THREAD_ICON}</span><span>${TRIP}</span><span class="dc-dim">in trips</span>`
+					head.innerHTML = `${ic('forum')}<span class="dc-crumb">${FORUM}</span>${ic('right')}<span>${TRIP}</span><span class="dc-head-tools">${ic('bell')}${ic('pin')}${ic('people')}${search}</span>`
 				else
-					head.innerHTML = `<span class="dc-glyph">${FORUM_ICON}</span><span>trips</span><span class="dc-dim">One post per trip</span>`
+					head.innerHTML = `${ic('forum')}<span>${FORUM}</span><span class="dc-head-tools">${ic('info')}${ic('people')}${search}</span>`
 			}
-
-			const CARDS = `
-				<div class="dc-card"><h4>Seoul in April</h4><p><b>Concierge:</b> Saved the plan for both days to the trip.</p><div class="dc-card-foot"><span class="dc-tags"><span class="dc-tag">Planning</span></span>18 messages</div></div>
-				<div class="dc-card"><h4>Munich weekend</h4><p><b>Jonas:</b> All booked, thanks!</p><div class="dc-card-foot"><span class="dc-tags"><span class="dc-tag">Done</span></span>41 messages</div></div>`
 
 			function view(name) {
 				state.view = name
@@ -227,19 +277,22 @@
 				drawSide()
 				drawHead()
 				compose.hidden = name === 'forum' || name === 'compose'
-				field.dataset.placeholder = name === 'dm' ? 'Message @Concierge' : `Message ${TRIP}`
+				field.dataset.placeholder = name === 'dm' ? `Message @${PEOPLE.concierge.name}` : `Send a message in "${TRIP}"`
+				figure.querySelector('.dc-input-icons').innerHTML = name === 'dm' ? ic('smile') + ic('apps') : ic('gift') + ic('smile') + ic('apps')
+				log = null
 				if (name === 'forum') {
-					stage.innerHTML = `<div class="dc-forum"><div class="dc-forum-bar"><span class="dc-search">Search or create a post…</span><span class="dc-new" data-press="new">${FORUM_ICON} New Post</span></div>${CARDS}</div>`
-					log = null
+					stage.innerHTML = `<div class="dc-forum"><div class="dc-forum-bar"><span>${ic('search')}Search or create a post…</span><span class="dc-new" data-press="new">${ic('bubble')}New Post</span></div>${FILTERS}${CARDS}</div>`
 				}
 				else if (name === 'compose') {
 					stage.innerHTML = `<div class="dc-forum"><div class="dc-form">
-						<label>Post title</label><div class="dc-box" data-fill="title" data-placeholder="Give it a title"></div>
-						<label>Message</label><div class="dc-box tall" data-fill="body" data-placeholder="What's the trip?"></div>
-						<div class="dc-tags"><span class="dc-tag" data-tag="Planning">Planning</span><span class="dc-tag">Done</span></div>
-						<div class="dc-form-foot"><span class="dc-new" data-press="post">Post</span></div>
-					</div>${CARDS}</div>`
-					log = null
+						<span class="dc-x">${ic('x')}</span>
+						<div class="dc-box title" data-fill="title" data-placeholder="Post title"></div>
+						<span class="dc-image">${ic('image')}</span>
+						<span></span>
+						<div class="dc-box body" data-fill="body" data-placeholder="Enter a message"></div>
+						<div class="dc-tags">${ic('tag')}${TAGS.map(tag => `<span class="dc-tag" data-tag="${tag}">${tag}</span>`).join('')}</div>
+						<div class="dc-form-foot">${ic('smile')}<span class="dc-new" data-press="post">${ic('bubble')}Post</span></div>
+					</div>${FILTERS}${CARDS}</div>`
 				}
 				else {
 					stage.innerHTML = '<div class="dc-log"></div>'
@@ -247,7 +300,20 @@
 					if (name === 'thread') {
 						state.thread = true
 						drawSide()
+						const top = document.createElement('div')
+						top.className = 'dc-post-top'
+						top.innerHTML = `${ic('bubble')}<h4>${escape(state.form.title)}</h4>`
+						log.append(top)
+						const day = document.createElement('div')
+						day.className = 'dc-divider'
+						day.textContent = '14 February 2027'
+						log.append(day)
 						post(ME, state.form.body, { quiet: true })
+						const bar = document.createElement('div')
+						bar.className = 'dc-postbar'
+						bar.innerHTML = `<span class="dc-pill">❤️</span><span class="dc-pill">${ic('smile')}React to Post</span><span class="dc-pill">${ic('check')}Following</span>`
+						log.append(bar)
+						state.last = null
 					}
 				}
 			}
@@ -256,8 +322,9 @@
 				const person = PEOPLE[author]
 				const cont = state.last === author
 				const node = document.createElement('div')
-				node.className = `dc-msg${cont ? ' cont' : ''}${new RegExp(`@${PEOPLE[ME].name}\\b`).test(text) ? ' mentioned' : ''}`
-				node.innerHTML = `${avatar(person)}<div class="dc-body"><div class="dc-meta"><span class="dc-name">${person.name}${app(person)}</span><time>${time()}</time></div><div class="dc-text">${markdown(text)}</div></div>`
+				const mentioned = new RegExp(`@${PEOPLE[ME].name}\\b`).test(text)
+				node.className = `dc-msg${cont ? ' cont' : ''}${mentioned ? ' mentioned' : ''}`
+				node.innerHTML = `${avatar(person)}<div class="dc-body"><div class="dc-meta"><span class="dc-name">${person.name}${badge(person, state.view === 'thread' && author === ME)}</span><time>${time()}</time></div><div class="dc-text">${markdown(text)}</div></div>`
 				if (!quiet)
 					fresh(node)
 				log.append(node)
@@ -304,12 +371,15 @@
 			}
 
 			async function step(item) {
-				if (item.view)
+				if (item.view) {
 					view(item.view)
-				else if (item.say)
+				}
+				else if (item.say) {
 					await say(item.say, item.text)
-				else if (item.press)
+				}
+				else if (item.press) {
 					await press(item.press)
+				}
 				else if (item.fill) {
 					state.form[item.fill] = item.text
 					await typeInto(stage.querySelector(`[data-fill="${item.fill}"]`), item.text)
@@ -317,16 +387,6 @@
 				else if (item.tag) {
 					stage.querySelector(`[data-tag="${item.tag}"]`).classList.add('on')
 					await wait(300)
-				}
-				else if (item.system) {
-					const node = document.createElement('div')
-					node.className = 'dc-system'
-					node.innerHTML = `<span class="dc-arrow">→</span><span><b>${PEOPLE[ME].name}</b> added <b>${escape(item.text)}</b> to the thread. <time>${time()}</time></span>`
-					fresh(node)
-					log.append(node)
-					state.last = null
-					follow()
-					await wait(1200)
 				}
 				else if (item.divider) {
 					const node = document.createElement('div')
@@ -384,12 +444,6 @@
 			narrate(CHAPTERS[name].caption)
 		}
 
-		function reset() {
-			typing.classList.remove('on')
-			field.textContent = ''
-			field.classList.remove('live')
-		}
-
 		function setPaused(value) {
 			paused = value
 			pause.textContent = paused ? 'Resume' : 'Pause'
@@ -401,7 +455,9 @@
 			const token = ++run
 			const instant = reduce.matches
 			started = true
-			reset()
+			typing.classList.remove('on')
+			field.textContent = ''
+			field.classList.remove('live')
 			setPaused(false)
 			pause.hidden = instant
 			replay.hidden = true

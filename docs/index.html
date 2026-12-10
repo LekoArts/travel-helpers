@@ -69,7 +69,7 @@
 
 		<section class="wrap block chat" aria-labelledby="chat-title">
 			<h2 id="chat-title">What it looks like in Discord</h2>
-			<p class="intro">There is no app to install. You write to the concierge in a DM or in a trip's forum post, and everyone on the trip can join in.</p>
+			<p class="intro">There is no app to install. The concierge is an app in your Discord server: you write to it in a DM or in a trip's forum post, and everyone on the trip can join in.</p>
 			<div class="scenarios" role="group" aria-label="Part of the conversation to show">
 				<button type="button" class="chapter" data-chapter="dm" data-line="red" aria-pressed="false">Talk in a DM</button>
 				<button type="button" class="chapter" data-chapter="post" data-line="teal" aria-pressed="false">Start a trip</button>
@@ -82,18 +82,24 @@
 			<figure class="discord" aria-labelledby="chat-figure-title">
 				<figcaption id="chat-figure-title" class="sr-only">A Discord server with the concierge. The conversation is written out below the picture.</figcaption>
 				<div class="dc-window" aria-hidden="true">
+					<div class="dc-titlebar"><span class="dc-lights"><i></i><i></i><i></i></span><span class="dc-arrows">←&ensp;→</span><span class="dc-where"></span></div>
 					<nav class="dc-rail">
 						<span class="dc-home" data-rail="dm"><svg viewBox="0 0 24 24"><path d="M19.7 5.6a16.4 16.4 0 0 0-4.1-1.3l-.5 1a15.2 15.2 0 0 0-4.6 0l-.5-1A16.4 16.4 0 0 0 5.9 5.6C3.3 9.5 2.6 13.3 3 17a16.6 16.6 0 0 0 5 2.5l1.1-1.7a10.6 10.6 0 0 1-1.7-.8l.4-.3a11.8 11.8 0 0 0 10 0l.4.3c-.5.3-1.1.6-1.7.8l1.1 1.7a16.5 16.5 0 0 0 5-2.5c.5-4.3-.8-8.1-3-11.4ZM9.3 14.7c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2Zm5.9 0c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2Z"/></svg></span>
 						<span class="dc-rule"></span>
 						<span class="dc-server" data-rail="server"><span class="mark-dot"></span></span>
-						<span class="dc-guild">WK</span>
+						<span class="dc-guild" style="--g:#e0565b">BC</span>
+						<span class="dc-guild" style="--g:#4e5d94">GG</span>
+						<span class="dc-guild dc-add">+</span>
 					</nav>
-					<aside class="dc-side"></aside>
+					<aside class="dc-side">
+						<div class="dc-side-top"></div>
+						<div class="dc-user"><span class="dc-av" style="--av:#d9822b">M<i class="dc-status"></i></span><span class="dc-user-name">Maya<small>Online</small></span><span class="dc-user-icons"></span></div>
+					</aside>
 					<div class="dc-main">
 						<header class="dc-head"></header>
 						<div class="dc-stage"></div>
 						<div class="dc-compose">
-							<div class="dc-input"><span class="dc-plus">+</span><span class="dc-field"></span></div>
+							<div class="dc-input"><span class="dc-plus">+</span><span class="dc-field"></span><span class="dc-input-icons"></span></div>
 							<p class="dc-typing"></p>
 						</div>
 					</div>
