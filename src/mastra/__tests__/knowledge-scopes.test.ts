@@ -1,4 +1,4 @@
-import type { KnowledgePropertySchemas, KnowledgeScopeDeclarations } from '@mastra/core/knowledge'
+import type { KnowledgePropertySchema, KnowledgeScopeDeclarations } from '@mastra/core/knowledge'
 import type { FleetAgentId } from '../fleet'
 import { readFileSync } from 'node:fs'
 import { Knowledge, knowledgeMemoryScopes, knowledgePersonaScopes, knowledgeScopeAddress } from '@mastra/core/knowledge'
@@ -8,7 +8,7 @@ import { fleet, runScopes } from '../fleet'
 import { PLACE_FACT_SCHEMA } from '../knowledge'
 
 const declared = JSON.parse(readFileSync(new URL('../../../docs/architecture/knowledge/scopes.json', import.meta.url), 'utf8')) as KnowledgeScopeDeclarations
-const propertySchemas = JSON.parse(readFileSync(new URL('../../../docs/architecture/knowledge/property-schemas.json', import.meta.url), 'utf8')) as KnowledgePropertySchemas
+const propertySchemas = JSON.parse(readFileSync(new URL('../../../docs/architecture/knowledge/property-schemas.json', import.meta.url), 'utf8')) as Record<string, KnowledgePropertySchema>
 
 // The hosted service adds Memory's, the persona and its own org-edit scopes to every instance.
 const knowledge = new Knowledge({
