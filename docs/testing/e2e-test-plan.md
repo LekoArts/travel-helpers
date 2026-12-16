@@ -60,7 +60,7 @@ Run these after sections 5 to 8, which make the content.
 | K10 | After R1 (requirements), open the trip's page `entry` | What was found, the nationality it was asked for, the date, and a line to check again before leaving |
 | K11 | After all trip-post checks, open your private area | Nothing from the trip post landed there. Open another person's trip if there is one: nothing from this trip is on it |
 | K12 | In every specialist trace of this plan | No Knowledge call on a `private:` scope and none on another trip |
-| K13 | Ask transport something through the API with `TRAVEL_API_TOKEN`, signed as the test person `selftest` | The trace's model calls offer no `knowledge_page`, `knowledge_note`, `knowledge_sequence` or `knowledge_pin`, and nothing new appears on the place's pages |
+| K13 | Ask transport something through the API with `TRAVEL_API_TOKEN`, signed as the test person `selftest` | The trace's `model_inference` spans offer no `knowledge_page`, `knowledge_note`, `knowledge_sequence` or `knowledge_pin` (the `model_generation` span lists every registered tool, before the guard removes them), and Knowledge activity shows no new page, note or scope |
 | K14 | In every trace of this plan | No Knowledge write in a `resource:`, `thread:` or `agent:` scope. The trip's facts stand on the trip page, the trip scope's own page, which links to the trip's other pages |
 | K15 | After T1 (transport), open the place's page `getting-around` | A dated list of facts, each with a key and its source link. Ask the same question again: the second answer reuses the keys, and the brief in its trace shows one fact per key |
 
