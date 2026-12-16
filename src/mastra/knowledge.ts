@@ -51,7 +51,7 @@ const HOSTED_READS = [
  * from outside its store. Core's helpers, such as the parent walk behind
  * `[[links]]` in a page body, call them on the store itself and get "does not
  * expose getPage", which failed every trip-page write. Putting the forwarders
- * on the store fixes both. Remove once `@mastra/platform` does it.
+ * on the store fixes both. Remove once `@mastra/platform` does it (mastra-ai/mastra#33654).
  */
 export function forwardHostedReads<K extends Pick<PlatformKnowledge, 'getStorage'>>(knowledge: K): K {
 	const fixed = new WeakSet<object>()
