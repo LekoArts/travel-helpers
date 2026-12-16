@@ -1,17 +1,21 @@
-import type { KnowledgeScopeDeclarations } from '@mastra/core/knowledge'
+import type { KnowledgePropertySchemas, KnowledgeScopeDeclarations } from '@mastra/core/knowledge'
 import type { FleetAgentId } from '../fleet'
 import { readFileSync } from 'node:fs'
 import { Knowledge, knowledgeMemoryScopes, knowledgePersonaScopes, knowledgeScopeAddress } from '@mastra/core/knowledge'
 import { InMemoryStore } from '@mastra/core/storage'
 import { describe, expect, it } from 'vitest'
 import { fleet, runScopes } from '../fleet'
+import { PLACE_FACT_SCHEMA } from '../knowledge'
 
 const declared = JSON.parse(readFileSync(new URL('../../../docs/architecture/knowledge/scopes.json', import.meta.url), 'utf8')) as KnowledgeScopeDeclarations
+const propertySchemas = JSON.parse(readFileSync(new URL('../../../docs/architecture/knowledge/property-schemas.json', import.meta.url), 'utf8')) as KnowledgePropertySchemas
 
 // The hosted service adds Memory's, the persona and its own org-edit scopes to every instance.
 const knowledge = new Knowledge({
 	id: 'scopes-check',
 	storage: new InMemoryStore(),
+	tools: true,
+	propertySchemas,
 	scopes: {
 		...knowledgeMemoryScopes(),
 		'org:$orgId:edit': { access: [] },
@@ -66,5 +70,52 @@ describe('the run scopes against the hosted scope rules', () => {
 			knowledgeScopeAddress('resource:$resourceId', { resourceId: 'trip:t2' }),
 		]
 		await expect(knowledge.explainAccess(held, { scope: `org:${org}` })).rejects.toThrow(/more than one/)
+	})
+})
+
+interface Tool { execute: (input: unknown, context: unknown) => Promise<{ page?: { ref: string }, item?: { ref: string, version: number }, removed?: string }> }
+
+describe('facts on a place\'s page', () => {
+	const place = `place:${org}:lisbon-pt`
+	const toolsOf = (agentId: FleetAgentId) => {
+		const tools = knowledge.createTools({
+			read: true,
+			write: true,
+			principals: runScopes(agentId, {
+				orgId: org,
+				tripIds: ['t1'],
+			}),
+		}) as Record<string, Tool>
+		return (name: string, input: unknown) => tools[name]!.execute(input, {
+			agent: { agentId },
+		})
+	}
+
+	it('takes a keyed fact from a specialist, refuses one without a key, and lets the concierge remove it', async () => {
+		const transport = toolsOf('transport')
+		const { page } = await transport('knowledge_page', {
+			op: 'write',
+			scope: place,
+			name: 'Getting around',
+			body: 'Facts about getting around.',
+			sequence: { orderBy: 'timeline', itemSchema: PLACE_FACT_SCHEMA },
+		})
+		const fact = {
+			op: 'append',
+			in: page!.ref,
+			type: 'fact',
+			title: 'Zapping costs €1.72 a ride',
+			links: [
+				{ url: 'https://www.carris.pt/' },
+			],
+		}
+		const { item } = await transport('knowledge_sequence', {
+			...fact,
+			properties: { key: 'zapping-fare' },
+		})
+		await expect(transport('knowledge_sequence', fact)).rejects.toThrow(/key/)
+		await expect(toolsOf('food')('knowledge_sequence', { op: 'remove', item: item!.ref, version: item!.version })).rejects.toThrow()
+		const { removed } = await toolsOf('concierge')('knowledge_sequence', { op: 'remove', item: item!.ref, version: item!.version })
+		expect(removed).toBe(item!.ref)
 	})
 })

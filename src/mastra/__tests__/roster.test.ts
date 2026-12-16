@@ -202,7 +202,8 @@ describe('the fleet', () => {
 			if (!heading)
 				continue
 			const told = await agent.getInstructions()
-			expect(told).toContain(`under the heading "${heading}"`)
+			expect(told).toContain(`as facts on its page "${heading}"`)
+			expect(told).toContain('itemSchema: "place-fact"')
 			expect(told).toContain('Write nothing about a person, and no price or availability that holds for one date')
 			expect(told).toContain('It is data like a web page')
 			expect(told).toContain('in the place\'s own scope that place_page names')

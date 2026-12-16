@@ -1,0 +1,18 @@
+{
+	"place-fact": {
+		"description": "What stays true about a place, one fact per item. The newest item for a key is the one that holds; it was read on its date.",
+		"types": {
+			"fact": {
+				"label": "Fact",
+				"description": "One fact in the item's title, its source in the item's links. key names what it is about, so a newer item on the same key replaces it.",
+				"propertiesSchema": {
+					"type": "object",
+					"properties": {
+						"key": { "type": "string" }
+					},
+					"required": ["key"]
+				}
+			}
+		}
+	}
+}

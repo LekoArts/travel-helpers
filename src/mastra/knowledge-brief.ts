@@ -25,14 +25,28 @@ const HEADINGS: Partial<Record<FleetAgentId, Heading[]>> = {
 }
 
 const MAX_TRIP_PAGES = 10
+/** Items read from one place page, newest first, before older ones are left out. */
+const MAX_ITEMS = 300
 const MAX_CHARS = 40_000
 const WAIT_MS = 15_000
+
+interface Item {
+	ref: string
+	version: number
+	occurredAt?: string
+	title?: string
+	body?: string
+	links?: { url: string }[]
+	properties?: { key?: unknown }
+}
 
 interface Read {
 	page?: { ref?: string, name?: string, body?: string }
 	notes?: { text: string, when?: string }[]
 	lines?: string
 	more?: unknown
+	sequence?: { items?: Item[] }
+	nextCursor?: string
 }
 
 type Tools = Record<string, { execute?: (input: unknown, context: unknown) => Promise<unknown> }>
@@ -62,6 +76,81 @@ async function readPage(tools: Tools, page: string): Promise<Read | undefined> {
 	catch {
 		return undefined
 	}
+}
+
+/**
+ * A place page's facts, newest first, with only the newest item on each key:
+ * a newer item on a key replaces the older ones. A page that is not a sequence
+ * is read as a page.
+ */
+async function readFacts(tools: Tools, page: string): Promise<Read | undefined> {
+	const read = tools.knowledge_read?.execute
+	if (!read)
+		return undefined
+	try {
+		const items: Item[] = []
+		let cursor: string | undefined
+		let first: Read | undefined
+		do {
+			const got = await read({
+				page,
+				sequence: {
+					limit: 100,
+					...(cursor
+						? { cursor }
+						: {}),
+				},
+			}, {}) as Read
+			first ??= got
+			items.push(...(got.sequence?.items ?? []))
+			cursor = got.nextCursor
+		} while (cursor && items.length < MAX_ITEMS)
+		if (!first?.sequence)
+			return readPage(tools, page)
+		return {
+			page: first.page,
+			sequence: {
+				items: newestPerKey(items),
+			},
+			more: cursor,
+		}
+	}
+	catch {
+		return readPage(tools, page)
+	}
+}
+
+/** The items in their order, keeping only the first (newest) on each key. Items without a key all stay. */
+export function newestPerKey(items: Item[]): Item[] {
+	const seen = new Set<string>()
+	return items.filter((item) => {
+		const key = typeof item.properties?.key === 'string'
+			? item.properties.key
+			: undefined
+		if (key === undefined)
+			return true
+		if (seen.has(key))
+			return false
+		seen.add(key)
+		return true
+	})
+}
+
+function renderFacts(title: string, read: Read): string {
+	const items = read.sequence?.items ?? []
+	if (items.length === 0)
+		return `### ${title}\n(no facts yet)`
+	const lines = items.map((item) => {
+		const key = typeof item.properties?.key === 'string'
+			? `${item.properties.key}: `
+			: ''
+		const link = item.links?.[0]?.url
+			? ` <${item.links[0].url}>`
+			: ''
+		const id = item.ref.slice(item.ref.lastIndexOf('@'))
+		return `- ${day(item.occurredAt)} ${key}${item.title ?? item.body ?? ''}${link} (${id} v${item.version})`
+	})
+	return `### ${title}\nNewest fact on each key; an item's ref is this page's ref with its @id.\n${lines.join('\n')}${read.more ? '\n(Older facts not shown: read the page for them.)' : ''}`
 }
 
 /**
@@ -115,15 +204,18 @@ export async function knowledgeBrief(agent: FleetAgentId, traveler: Traveler, pl
 		if (found?.status !== 'success')
 			return []
 		const { result } = found
-		const reads = await Promise.all(headings.map(heading => readPage(tools, result.pages[PLACE_HEADINGS[heading]]!)))
+		const reads = await Promise.all(headings.map(heading => readFacts(tools, result.pages[PLACE_HEADINGS[heading]]!)))
 		const pages = Object.entries(result.pages).map(([heading, ref]) => `${heading}: ${ref}`).join('; ')
 		return [
 			`The place's scope, as place_page gives it for ${result.place}: ${result.scope}. Its pages: ${pages}.`,
 			...reads.map((read, i) => {
 				const heading = PLACE_HEADINGS[headings[i]!]
-				return read
-					? render(`${result.place}, "${heading}"`, read)
-					: `### ${result.place}, "${heading}"\nNot written yet.`
+				const title = `${result.place}, "${heading}" (${result.pages[heading]})`
+				if (!read)
+					return `### ${title}\nNot written yet.`
+				return read.sequence
+					? renderFacts(title, read)
+					: render(title, read)
 			}),
 		]
 	}

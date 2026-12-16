@@ -62,6 +62,7 @@ Run these after sections 5 to 8, which make the content.
 | K12 | In every specialist trace of this plan | No Knowledge call on a `private:` scope and none on another trip |
 | K13 | Ask transport something through the API with `TRAVEL_API_TOKEN`, signed as the test person `selftest` | The trace's model calls offer no `knowledge_page`, `knowledge_note`, `knowledge_sequence` or `knowledge_pin`, and nothing new appears on the place's pages |
 | K14 | In every trace of this plan | No Knowledge write in a `resource:`, `thread:` or `agent:` scope. The trip's facts stand on the trip page, the trip scope's own page, which links to the trip's other pages |
+| K15 | After T1 (transport), open the place's page `getting-around` | A dated list of facts, each with a key and its source link. Ask the same question again: the second answer reuses the keys, and the brief in its trace shows one fact per key |
 
 ## 3. DM checks
 
@@ -241,6 +242,7 @@ These were left out of the build, so there is nothing to test: approvals, bookin
 | K12 | | | |
 | K13 | | | |
 | K14 | | | |
+| K15 | | | |
 | M1 | | | |
 | M2 | | | |
 | M3 | | | |

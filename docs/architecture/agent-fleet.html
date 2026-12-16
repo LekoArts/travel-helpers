@@ -253,14 +253,14 @@
 <div class="scroll"><table>
 	<tr><th>Scope</th><th>Holds</th><th>Concierge</th><th>Specialists and scouts</th></tr>
 	<tr><td>Shared <code>org:&lt;org&gt;</code></td><td>The fleet page, the profile interview, every traveler's profile</td><td>Edits</td><td>Read</td></tr>
-	<tr><td>Place <code>place:&lt;org&gt;:&lt;city&gt;-&lt;country&gt;</code></td><td>Facts about a destination that stay true across trips</td><td>Edits</td><td>Read and add</td></tr>
+	<tr><td>Place <code>place:&lt;org&gt;:&lt;city&gt;-&lt;country&gt;</code></td><td>Facts about a destination that stay true across trips</td><td>Edits, removes any fact</td><td>Read and add facts</td></tr>
 	<tr><td>Trip <code>trip:&lt;org&gt;:&lt;trip&gt;</code></td><td>Trip facts, plan, options, findings</td><td>Edits the trips of the run</td><td>Read and add, for the one trip of the run</td></tr>
 	<tr><td>Private <code>private:&lt;org&gt;:&lt;person&gt;</code></td><td>Booking references, documents, loyalty numbers</td><td>Edits, only in that person's DM</td><td>Never</td></tr>
 </table></div>
 <ul>
 	<li><strong>Which trips a run holds.</strong> In a trip post: that trip. In a DM: every trip the person is on, for the concierge; none for a specialist. A scout: the trip it watches.</li>
 	<li><strong>The trip page.</strong> A trip's facts (where, when, who, what is booked) live on the trip scope's own page. The concierge keeps it and links from it to the trip's other pages and to the place pages. Pages under the trip, such as <code>plan</code>, <code>entry</code> and <code>conditions</code>, link back. Place pages never link to trips.</li>
-	<li><strong>Place pages.</strong> <code>place_page</code> builds the place scope from the map's answer, so one city always lands in one scope. Specialists add one note per fact, with source and date, under these headings: Getting around, Areas, Hours confirmed, Food, Entry and safety, Light and views. Nothing about a person, and no price for a date.</li>
+	<li><strong>Place pages.</strong> <code>place_page</code> builds the place scope from the map's answer, so one city always lands in one scope. Each heading is one page, a dated list of facts (a timeline sequence with the item schema <code>place-fact</code>): Getting around, Areas, Hours confirmed, Food, Entry and safety, Light and views. A fact is one item with a key and its source as the link. A newer fact on the same key replaces the older one: the brief shows only the newest per key, and the concierge removes facts that are wrong. Nothing about a person, and no price for a date.</li>
 	<li><strong>Where agents write.</strong> Only to trip and place pages. A run also owns its Memory <code>resource:</code> and <code>thread:</code> scopes and an <code>agent:</code> scope, which Knowledge cannot make read-only, so the instructions forbid writing there. <code>event-scout</code> writes nothing.</li>
 	<li><strong>What code writes.</strong> Only through <code>src/lib/trips/record.ts</code>, and only to a trip: the checked plan and rule-watch notes. The trip comes from the signed traveler or the workflow's input.</li>
 	<li><strong>Test runs only read.</strong> <code>KnowledgeWriteGuard</code> (<code>src/mastra/knowledge.ts</code>) removes the write tools from every run that is not on a deploy, and from deployed runs signed as the test person <code>selftest</code>.</li>
@@ -301,7 +301,7 @@
 	<li>A finding can be posted twice when Discord accepts a message but reports an error, and lost when the server stops while posting. Posting twice was judged worse.</li>
 	<li>A deploy can stop an answer in progress. The server then posts a notice and asks the traveler to say "go on" (<code>src/mastra/cut-off.ts</code>); the notice is best effort.</li>
 	<li>Profile rules and "write only to trips and places" are instructions to the model, not access limits.</li>
-	<li>Notes on place pages only grow. Nothing merges duplicates or removes stale facts yet.</li>
+	<li>Old facts stay in a place's list; only the brief hides them. Knowledge itself has no "newest per key", and agents cannot set a key that Knowledge enforces, so two agents can still write the same fact with different keys.</li>
 </ul>
 <p>Left out on purpose: booking or paying, live room and seat inventory, mail and calendar access, slash commands, live transit delays, and a separate weather agent.</p>
 

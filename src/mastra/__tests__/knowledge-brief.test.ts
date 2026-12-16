@@ -54,7 +54,7 @@ const onTrip = {
 describe('knowledgeBrief', () => {
 	beforeEach(() => {
 		createTools.mockClear()
-		read.mockClear()
+		read.mockReset()
 		for (const key of Object.keys(pages))
 			delete pages[key]
 		Object.assign(pages, {
@@ -116,7 +116,7 @@ describe('knowledgeBrief', () => {
 
 	it('says when a page under the agent\'s heading is not written yet', async () => {
 		const brief = await knowledgeBrief('food', onTrip, 'Lisbon, Portugal')
-		expect(brief).toContain('"Food"\nNot written yet.')
+		expect(brief).toContain('"Food" (place:org_1:lisbon-pt#food)\nNot written yet.')
 	})
 
 	it('reads the notes on their own when a whole read left them out', async () => {
@@ -153,5 +153,53 @@ describe('knowledgeBrief', () => {
 		await vi.advanceTimersByTimeAsync(15_000)
 		expect(await brief).toBe('')
 		vi.useRealTimers()
+	})
+
+	it('gives a place page\'s facts with only the newest on each key', async () => {
+		pages['place:org_1:lisbon-pt#getting-around'] = {
+			page: { body: '' },
+			sequence: {
+				items: [
+					{
+						ref: 'g@new',
+						version: 2,
+						occurredAt: '2027-01-02T09:00:00.000Z',
+						title: 'Zapping costs €1.77 a ride',
+						links: [
+							{ url: 'https://carris.pt/fares' },
+						],
+						properties: { key: 'zapping-fare' },
+					},
+					{
+						ref: 'g@tram',
+						version: 1,
+						occurredAt: '2026-12-20T09:00:00.000Z',
+						title: 'Tram 28E runs every 12 minutes',
+						links: [
+							{ url: 'https://carris.pt/28e' },
+						],
+						properties: { key: 'tram-28e' },
+					},
+					{
+						ref: 'g@old',
+						version: 1,
+						occurredAt: '2026-12-05T09:00:00.000Z',
+						title: 'Zapping costs €1.72 a ride',
+						links: [
+							{ url: 'https://carris.pt/fares' },
+						],
+						properties: { key: 'zapping-fare' },
+					},
+				],
+			},
+		}
+		const brief = await knowledgeBrief('transport', onTrip, 'Lisbon, Portugal')
+		expect(brief).toContain('- 2027-01-02 zapping-fare: Zapping costs €1.77 a ride <https://carris.pt/fares> (@new v2)')
+		expect(brief).toContain('tram-28e: Tram 28E runs every 12 minutes')
+		expect(brief).not.toContain('€1.72')
+		expect(read).toHaveBeenCalledWith({
+			page: 'place:org_1:lisbon-pt#getting-around',
+			sequence: { limit: 100 },
+		}, {})
 	})
 })
