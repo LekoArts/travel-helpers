@@ -1,5 +1,8 @@
 packages:
   - .
 
+patchedDependencies:
+  '@mastra/platform': patches/@mastra__platform.patch
+
 onlyBuiltDependencies:
   - esbuild

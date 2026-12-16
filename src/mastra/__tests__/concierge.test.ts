@@ -80,6 +80,11 @@ describe('whereYouAre', () => {
 })
 
 describe('concierge rules', () => {
+	it('has steps enough to read, write and still answer', async () => {
+		const options = await concierge.getDefaultOptions()
+		expect(options.maxSteps).toBe(30)
+	})
+
 	it('puts trip facts on the trip and only stated, lasting facts on a profile', async () => {
 		const text = await concierge.getInstructions()
 		expect(text).toContain('everything booked, chosen or set for this trip')

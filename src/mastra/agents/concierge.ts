@@ -105,4 +105,7 @@ How you work:
 		web_fetch: webFetchTool,
 		web_search: webSearchTool,
 	},
+	// Channel runs pass no step limit, and the default of 5 ended a first trip post after four
+	// rounds of Knowledge reads and writes with no text, so nothing was posted.
+	defaultOptions: { maxSteps: 30 },
 })
