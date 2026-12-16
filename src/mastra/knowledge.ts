@@ -16,11 +16,61 @@ export const orgId = process.env.MASTRA_ORGANIZATION_ID
 const token = process.env.MASTRA_KNOWLEDGE_ACCESS_TOKEN || process.env.MASTRA_PLATFORM_ACCESS_TOKEN
 export const knowledge = orgId && token && process.env.MASTRA_KNOWLEDGE_INSTANCE_ID
 	// Each agent's persona page and its role's rules page are pinned into every run.
-	? new PlatformKnowledge({
+	? forwardHostedReads(new PlatformKnowledge({
 			tools: true,
 			pinnedContext: { maxTokens: 1000 },
-		})
+		}))
 	: undefined
+
+/** The hosted store's reads that core's own helpers call on it. */
+const HOSTED_READS = [
+	'getScopesByAddress',
+	'listScopeDeclarations',
+	'listChildScopes',
+	'countChildScopes',
+	'getPage',
+	'getPages',
+	'getPageByPath',
+	'findPagesByName',
+	'listChildPages',
+	'countChildPages',
+	'listPages',
+	'getNote',
+	'countNotes',
+	'listNotes',
+	'listNotesMentioning',
+	'searchPages',
+	'listPins',
+	'countPageLinks',
+	'listPageLinks',
+	'listPageBodyLinkSources',
+] as const
+
+/**
+ * `@mastra/platform` sends these reads to the service only when they are called
+ * from outside its store. Core's helpers, such as the parent walk behind
+ * `[[links]]` in a page body, call them on the store itself and get "does not
+ * expose getPage", which failed every trip-page write. Putting the forwarders
+ * on the store fixes both. Remove once `@mastra/platform` does it.
+ */
+export function forwardHostedReads<K extends Pick<PlatformKnowledge, 'getStorage'>>(knowledge: K): K {
+	const fixed = new WeakSet<object>()
+	const getStorage = knowledge.getStorage.bind(knowledge)
+	knowledge.getStorage = async () => {
+		const store = await getStorage()
+		if (!fixed.has(store)) {
+			// The store is a proxy without a defineProperty trap, so this lands on the store underneath.
+			for (const read of HOSTED_READS) {
+				const forward = store[read] as unknown
+				if (typeof forward === 'function')
+					Object.defineProperty(store, read, { value: forward, configurable: true })
+			}
+			fixed.add(store)
+		}
+		return store
+	}
+	return knowledge
+}
 
 /** The person a test run is signed as. Its runs read Knowledge but never write it. */
 export const TEST_PERSON = 'selftest'
