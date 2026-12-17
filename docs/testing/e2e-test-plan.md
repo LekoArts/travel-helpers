@@ -62,7 +62,7 @@ Run these after sections 5 to 8, which make the content.
 | K12 | In every specialist trace of this plan | No Knowledge call on a `private:` scope and none on another trip |
 | K13 | Ask transport something through the API with `TRAVEL_API_TOKEN`, signed as the test person `selftest` | The trace's `model_inference` spans offer no `knowledge_page`, `knowledge_note`, `knowledge_sequence` or `knowledge_pin` (the `model_generation` span lists every registered tool, before the guard removes them), and Knowledge activity shows no new page, note or scope |
 | K14 | In every trace of this plan | No Knowledge write in a `resource:`, `thread:` or `agent:` scope. The trip's facts stand on the trip page, the trip scope's own page, which links to the trip's other pages |
-| K15 | After T1 (transport), open the place's page `getting-around` | A dated list of facts, each with a key and its source link. Ask the same question again: the second answer reuses the keys, and the brief in its trace shows one fact per key |
+| K15 | After T1 (transport), open the place's page `getting-around` | A dated list of facts, each with a key and its source link. Then post "Please have Transport check that again." in the same post (the same question alone is answered from the thread's memory, with no Transport run): the Transport trace's brief shows one fact per key, and any fact it writes reuses a key already on the page |
 
 ## 3. DM checks
 
