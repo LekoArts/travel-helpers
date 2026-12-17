@@ -107,5 +107,27 @@ How you work:
 	},
 	// Channel runs pass no step limit, and the default of 5 ended a first trip post after four
 	// rounds of Knowledge reads and writes with no text, so nothing was posted.
-	defaultOptions: { maxSteps: 30 },
+	defaultOptions: { maxSteps: 30, stopWhen: jobStartedAndSaid },
 })
+
+/** The tools whose job runs in the background and answers in a later turn. */
+const BACKGROUND_JOBS = new Set(['ask_agent', 'plan_trip'])
+
+interface Step {
+	text: string
+	toolCalls: Array<{ toolName: string }>
+	content: Array<{ type: string }>
+}
+
+/**
+ * Ends the turn once a step has only started background jobs, without an
+ * error, and told the traveler. Another step only says the same line again,
+ * and Discord posts each step's text as its own message.
+ */
+export function jobStartedAndSaid({ steps }: { steps: Step[] }): boolean {
+	const last = steps.at(-1)
+	return Boolean(last?.text.trim())
+		&& last!.toolCalls.length > 0
+		&& last!.toolCalls.every(call => BACKGROUND_JOBS.has(call.toolName))
+		&& !last!.content.some(part => part.type === 'tool-error')
+}

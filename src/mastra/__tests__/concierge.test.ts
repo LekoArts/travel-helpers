@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { concierge, whereYouAre } from '../agents/concierge'
+import { concierge, jobStartedAndSaid, whereYouAre } from '../agents/concierge'
 
 vi.mock('../knowledge', async importOriginal => ({
 	...await importOriginal<typeof import('../knowledge')>(),
@@ -104,5 +104,52 @@ describe('concierge rules', () => {
 		expect(text).toContain('Never judge from your own estimate whether places are too far apart')
 		expect(text).toContain('never say again that the job is under way')
 		expect(text).toContain('Never present as settled what the travelers have not chosen')
+	})
+})
+
+describe('jobStartedAndSaid', () => {
+	const step = (text: string, tools: string[], content: Array<{ type: string }> = []) =>
+		({
+			text,
+			toolCalls: tools.map(toolName => ({ toolName })),
+			content,
+		})
+
+	it('ends the turn once a job is started and the traveler was told', () => {
+		expect(jobStartedAndSaid({
+			steps: [
+				step('Transport is on it, 3 to 5 minutes.', ['ask_agent', 'ask_agent']),
+			],
+		})).toBe(true)
+		expect(jobStartedAndSaid({
+			steps: [
+				step('Planning the days, about 10 minutes.', ['plan_trip']),
+			],
+		})).toBe(true)
+	})
+
+	it('goes on when nothing was said, another tool was called, or the start failed', () => {
+		expect(jobStartedAndSaid({
+			steps: [
+				step('', ['ask_agent']),
+			],
+		})).toBe(false)
+		expect(jobStartedAndSaid({
+			steps: [
+				step('Checking.', ['ask_agent', 'weather']),
+			],
+		})).toBe(false)
+		expect(jobStartedAndSaid({
+			steps: [
+				step('Checking.', []),
+			],
+		})).toBe(false)
+		expect(jobStartedAndSaid({
+			steps: [
+				step('Transport is on it.', ['ask_agent'], [
+					{ type: 'tool-error' },
+				]),
+			],
+		})).toBe(false)
 	})
 })
