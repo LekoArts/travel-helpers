@@ -112,26 +112,7 @@ export const mastra = new Mastra({
 					new MastraPlatformExporter(),
 				],
 				spanOutputProcessors: [
-					// The defaults, less a field named exactly `key`: that is a place fact's key,
-					// which a trace has to show. No secret is kept under that name.
-					new SensitiveDataFilter({
-						sensitiveFields: [
-							'password',
-							'token',
-							'secret',
-							'apikey',
-							'auth',
-							'authorization',
-							'bearer',
-							'bearertoken',
-							'jwt',
-							'credential',
-							'clientsecret',
-							'privatekey',
-							'refresh',
-							'ssn',
-						],
-					}),
+					new SensitiveDataFilter(),
 				],
 			},
 		},
